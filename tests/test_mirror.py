@@ -7489,7 +7489,8 @@ class G7(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/alpha"])
                 self.assertEqual(rc, 2, url)
                 self.assertIn("This skill never writes to GitHub", out)
-                self.assertIn(" push --mirror ", out)                       # the line itself: G7.8
+                self.assertIn(" 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'", out)   # the line itself: G7.8
+                self.assertNotIn("--mirror", out)
             self.assertEqual(w.gh.log[n:], [], "the refused restore talked to GitHub")
             self.assertEqual(w.gh.writes(), [])
             if mirror.has_git_lfs():
@@ -7646,10 +7647,13 @@ class G7(unittest.TestCase):
     def test_G7_8_the_line_to_put_a_copy_back_on_github_runs_as_printed(self):
         """M132 (a reviewer's read, 2026-11-25): restore --to refuses GitHub and said how to do it yourself with a
         clone over the forge's address, which asks for a login the text never names, and "cd <that folder>". Now it
-        gives one line that runs as printed: git pushes the copy as a mirror from the copy's own folder in the forge
-        (on this computer, no login there) to the new, empty GitHub repository, each part through shlex.quote. It
-        sends what the old pair would have sent. Run here against a local bare folder standing in for the new home,
-        through git's own insteadOf, with no call to GitHub."""
+        gives one line that runs as printed: git pushes the copy's branches and tags by name from the copy's own
+        folder in the forge (on this computer, no login there) to the new, empty GitHub repository, each part through
+        shlex.quote. It sends what the old pair would have sent. Run here against a local bare folder standing in for
+        the new home, through git's own insteadOf, with no call to GitHub. The line was a push with --mirror until
+        the maintainer's ruling of 2026-11-27: on a repository that already held names, --mirror took away every name
+        the copy lacked and wrote over the rest; now nothing there is taken away, and git refuses, in its own words,
+        each name of the copy's that it cannot only move forward."""
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
             one = w.gh.commit("someone/alpha", {"a": b"1"})
@@ -7672,9 +7676,13 @@ class G7(unittest.TestCase):
             rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/alpha"])
             self.assertEqual(rc, 2, out)
             self.assertIn("This skill never writes to GitHub", out)
-            self.assertIn("make a new, empty repository there", out)
+            self.assertIn("make a new, empty repository there (made with no README or licence file in it)", out)
+            self.assertIn("Where that repository already holds a name of the copy's, git refuses that name and says so, "
+                          "unless the change only moves a branch forward; nothing there is taken away.", out)
+            self.assertNotIn("--mirror", out)
             lines = [l for l in out.splitlines() if l.startswith("  ")]
-            self.assertEqual(lines, [f"  git --git-dir {shlex.quote(folder)} push --mirror {shlex.quote(url)}"], out)
+            self.assertEqual(lines, [f"  git --git-dir {shlex.quote(folder)} push {shlex.quote(url)} "
+                                     "'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'"], out)
             self.assertNotIn("<", out)                                 # nothing for the person to fill in
             self.assertNotIn("clone", out)
             # Run as printed, in an empty folder, nothing added but git's own address rewrite to the stand-in home.
@@ -7702,6 +7710,35 @@ class G7(unittest.TestCase):
             home2 = bare_home(root, "new2")
             subprocess.run(["git", "--git-dir", old, "push", "-q", "--mirror", home2], check=True, capture_output=True)
             self.assertEqual(git_all_refs(home), git_all_refs(home2))
+            # A far side that already holds names: a branch of the copy's name at a commit of its own (main), a tag of
+            # the copy's name at that commit (v1), and a branch the copy lacks (theirs). The same line, as printed:
+            # nothing there is taken away or moved, git refuses main and v1 in its own words, every other name goes up.
+            full = bare_home(root, "held")
+            far = tempfile.mkdtemp(prefix="wsm-far-")
+            TEMPS.append(far)
+            g = lambda *a: subprocess.run(["git", "-C", far, "-c", "user.email=a@example.invalid", "-c", "user.name=a",
+                                           *a], check=True, capture_output=True, text=True)
+            g("init", "-q", "-b", "main")
+            with open(os.path.join(far, "README"), "w") as fh:
+                fh.write("theirs\n")
+            g("add", "README")
+            g("commit", "-q", "-m", "theirs")
+            g("tag", "v1")
+            g("branch", "theirs")
+            g("push", "-q", full, "refs/heads/main:refs/heads/main", "refs/heads/theirs:refs/heads/theirs",
+              "refs/tags/v1:refs/tags/v1")
+            before = git_all_refs(full)
+            r = subprocess.run(["bash", "-c", lines[0].strip()], cwd=here, capture_output=True, text=True,
+                               env=dict(road, GIT_CONFIG_KEY_0=f"url.{full}.insteadOf"), stdin=subprocess.DEVNULL)
+            self.assertNotEqual(r.returncode, 0, r.stderr)
+            after = git_all_refs(full)
+            self.assertEqual({n: after.get(n) for n in before}, before, r.stderr)       # nothing taken away or moved
+            for name in ("main", "v1"):
+                self.assertRegex(r.stderr, r"\[rejected\][^\n]*\b" + name + r" -> " + name + r"\b", r.stderr)
+            self.assertEqual({n: v for n, v in after.items() if n not in before},
+                             {n: v for n, v in held.items() if n not in before}, r.stderr)   # every other name went up
+            self.assertEqual(os.listdir(here), [])
+            self.assertEqual(git_all_refs(folder), held, "the line changed the copy")
             self.assertEqual(w.gh.log[n:], [], "the refused restore talked to GitHub")
             self.assertEqual(w.gh.writes(), [])
             # No copy, or a folder this tool does not print as it is: no line, and what to do.

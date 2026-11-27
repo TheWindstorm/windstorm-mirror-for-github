@@ -2873,6 +2873,9 @@ NOT_COPIED = "Not copied in 0.1: GitHub's pull-request refs, releases, issues an
 FETCH_SPEC = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]
 # What the copy holds now, read back from the forge before each push: the copy's branches and tags, and the kept refs.
 FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/*", "+refs/heads/kept/*:refs/kept/*"]
+# M132: what the line to put a copy back on GitHub pushes from the copy's folder: its branches (the kept refs among them,
+# as kept/... branches) and its tags, by name, with no plus, so nothing at the far side is taken away or forced.
+PUT_BACK_SPEC = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
 NO_PUSH = "no-push://the-skill-never-writes-to-github"
 GIT_TIMEOUT = 600
 
@@ -5707,6 +5710,9 @@ def restore_to(p, st, forge, url, repository):
             return 2
         # M132: one line a person runs as it is printed: the copy's own folder in the forge is on this computer, so
         # git needs no login to the forge; each part through shlex.quote, and none from a name it does not print.
+        # The line pushes branches and tags by name, never --mirror and never with a plus (the maintainer's ruling,
+        # 2026-11-27): --mirror would take away every name of a repository that holds names the copy lacks and write
+        # over the rest; this form takes nothing away, and git refuses each name it cannot only move forward.
         folder = forge_folder(p, forge, copy_name(repository)) if "/" in repository else ""
         if not folder or not shows_as_is(folder):
             say("This skill never writes to GitHub, so it will not restore there. "
@@ -5716,11 +5722,13 @@ def restore_to(p, st, forge, url, repository):
                   "and name one of them as owner/name.")
             return 2
         say("This skill never writes to GitHub, so it will not restore there. To put this project back on GitHub "
-            "yourself, make a new, empty repository there, then run this line in a terminal:")
-        say(f"  git --git-dir {shlex.quote(folder)} push --mirror {shlex.quote(url)}")
+            "yourself, make a new, empty repository there (made with no README or licence file in it), then run this "
+            "line in a terminal:")
+        say(f"  git --git-dir {shlex.quote(folder)} push {shlex.quote(url)} " + " ".join(shlex.quote(s) for s in PUT_BACK_SPEC))
         say("Run it as it stands: it sends every branch and tag of the copy, with its kept refs, from the copy's own "
             "folder in your forge to the new repository, with your own login to GitHub, and changes nothing in the "
-            "copy.")
+            "copy. Where that repository already holds a name of the copy's, git refuses that name and says so, "
+            "unless the change only moves a branch forward; nothing there is taken away.")
         return 2
     rec = next((r for r in (st.get("repos") or {}).values()
                 if (r.get("full_name") or "").lower() == repository.lower()
