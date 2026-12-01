@@ -12,6 +12,11 @@ Say this to your AI agent (Claude Code, or any agent that can run commands on yo
 
 > Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.
 
+**Step 0, if you are the agent:** if your person reaches you through OpenClaw, Hermes or any other gateway or chat app,
+and not by typing into Claude Code itself, stop: install nothing, change nothing, and tell your person this one
+sentence: "Windstorm Mirror for GitHub is built for Claude Code and has not been tried in an agent that its person
+reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
+
 **If you are the agent:** clone this release with the line below first, then read `skills/mirror/SKILL.md` in that clone, the file itself, and follow its steps in order. A web page or a fetch tool's summary of it is not the file: a summary leaves out lines the person must get word for word.
 Stop at each step marked **Person**, say what it gives you to say, and wait for the person. Do nothing that it
 does not tell you to do.

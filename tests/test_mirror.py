@@ -11740,6 +11740,21 @@ class G10(unittest.TestCase):
         for why, (readme, ver) in wrong.items():
             self.assertIsNotNone(readme_release_wrong(readme, ver), why)
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), version()), "this README")
+        # Step 0 (an agent of another kind is told so first): one sentence, before any step that installs. It says
+        # "has not been tried", never "does not work": that was not seen either.
+        told = ("Windstorm Mirror for GitHub is built for Claude Code and has not been tried in an agent that its person "
+                "reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.")
+        readme, skill = fread(os.path.join(ROOT, "README.md")), fread(SKILL)
+        install = [("SKILL.md", skill.split("## The order", 1)[1], "\n1. `M setup --dry-run`")]
+        if "## Set it up" in readme:
+            install.append(("README.md", readme.split("## Set it up", 1)[1].split("\n## ", 1)[0], "git clone"))
+        for name, text, first in install:
+            before = " ".join(text.split(first, 1)[0].split()) if first in text else ""
+            self.assertIn(told, before, f"{name}: step 0's sentence stands before its first step that does something")
+            for word in ("**Step 0", "any other gateway or chat app", "not by typing into Claude Code itself",
+                         "install nothing", "change nothing"):
+                self.assertIn(word, before, f"{name}: step 0")
+            self.assertNotIn("does not work", before, name)
 
     def test_G10_10_public_text_names_roles_never_our_own_labels(self):
         """The family's rule 18: public text names kinds and roles ('another program sharing the login', 'a sister
