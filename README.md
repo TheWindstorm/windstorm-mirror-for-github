@@ -8,7 +8,8 @@ This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitH
 
 ## Set it up
 
-Say this to your AI agent (Claude Code, or any agent that can run commands on your computer):
+Say this to Claude Code, on the computer that will hold the copy. It was seen set up with Claude Code; with any
+other agent: not seen.
 
 > Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.
 

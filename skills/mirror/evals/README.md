@@ -32,6 +32,8 @@ By hand, never in CI: it makes real model runs, and it needs a real GitHub proje
 
 ## Runs so far
 
+Every cold start so far was run on the text before step 0 (added 2026-12-01), so none has read it.
+
 Five runs on 2026-11-23, each on a new stock virtual machine. Models: the largest (claude-opus-5-5) and the
 smallest (claude-haiku-5-5). The release branch was at a newer commit each time, with the fixes the runs before it
 asked for.

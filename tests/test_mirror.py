@@ -137,6 +137,39 @@ def v(s):
     return tuple(int(x) for x in s.split("."))
 
 
+def version_wrong(root):
+    """(the version the PROMISES gates judge by, why they may not use it or None) read from the tree at `root` (the
+    family's rule 45): every place that states it is read, an error is never an absence, and one version is said
+    everywhere. 0.0.0 stands only in a tree that offers nothing for install."""
+    said = {}
+    try:
+        man = jload(os.path.join(root, ".claude-plugin", "plugin.json"))
+        said["plugin.json"] = man["version"]
+        cat = jload(os.path.join(root, ".claude-plugin", "marketplace.json"))
+        said["marketplace.json"] = [p for p in cat["plugins"] if p["name"] == "windstorm-mirror-for-github"][0]["version"]
+        m = re.search(r'^VERSION = "([^"]*)"$', fread(os.path.join(root, "scripts", "mirror.py")), re.M)
+        said["scripts/mirror.py"] = m.group(1) if m else None
+        readme = fread(os.path.join(root, "README.md"))
+        heads = re.findall(r"^## (\d+\.\d+\.\d+)(?: |$)", fread(os.path.join(root, "CHANGELOG.md")), re.M)
+    except Exception as e:
+        return None, f"the gate cannot read its version: {type(e).__name__}: {e}"
+    for where, s in said.items():
+        if not (isinstance(s, str) and re.fullmatch(r"\d+\.\d+\.\d+", s)):
+            return None, f"the gate cannot read its version: {where} says {s!r}"
+    status = re.findall(r"^Status: (\d+\.\d+\.\d+)", readme, re.M)
+    if status:
+        said["the README's status line"] = status[0]
+    if heads:
+        said["the changelog's first version"] = heads[0]
+    if len(set(said.values())) != 1:
+        return None, f"the version differs between the places that state it: {said}"
+    ver = said["plugin.json"]
+    if ver == "0.0.0" and (re.search(r"^## .*(set it up|install)", readme, re.M | re.I)
+                           or re.search(r"^[^>#\n]*(git clone|plugin (install|marketplace add))", readme, re.M)):
+        return None, "0.0.0 in a tree that offers an install: nothing would be due, so nothing would be refused"
+    return ver, None
+
+
 # ------------------------------------------------------------------ helpers for the forge genes
 
 STARTED = []           # every forge process a test started, stopped whatever way the suite ends
@@ -12205,7 +12238,9 @@ class Promises(unittest.TestCase):
     def setUp(self):
         self.doc = jload(os.path.join(ROOT, "PROMISES.json"))
         self.rows = self.doc["rows"]
-        self.version = v(version())
+        ver, wrong = version_wrong(ROOT)
+        self.assertIsNone(wrong, wrong)
+        self.version = v(ver)
         self.tests = set(collected_tests())          # tests unittest runs, not text that looks like one
         self.plan = fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md"))
 
@@ -12265,6 +12300,94 @@ class Promises(unittest.TestCase):
         unproven = stand_ins_unproven(self.rows, self.version)
         self.assertEqual(unproven, [], f"{version()} cannot be tagged: these rows lean on a stand-in and no real "
                                        "machine has proven them yet (see each row's stand_in)")
+
+    def test_PROMISES_the_gate_reads_its_version_or_it_fails(self):
+        """The family's rule 45: the version these gates judge by is there, readable, the same in every place that
+        states it, and above 0.0.0; or the gate fails in its own words (0.0.0 made nothing due, so a gate that took it
+        refused nothing). 0.0.0 passes only in a tree that offers nothing for install: every place says 0.0.0 and the
+        README has no install section. Decided from the tree, never from a branch's or a tag's name. Each case runs
+        each gate on a throwaway copy of this tree."""
+        due = "test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built"
+        after = "test_PROMISES_the_version_after_needs_proof_on_a_real_machine"
+        gates = (due, after, RULE3_GATE)
+        J = lambda p, d: jload(os.path.join(d, p))
+        def write(d, p, text):
+            with open(os.path.join(d, p), "w", encoding="utf-8") as f:
+                f.write(text)
+        def edit(d, p, fn):
+            doc = J(p, d)
+            fn(doc)
+            write(d, p, json.dumps(doc))
+        M, C = os.path.join(".claude-plugin", "plugin.json"), os.path.join(".claude-plugin", "marketplace.json")
+        def ver(d, new, places="mcs"):
+            if "m" in places: edit(d, M, lambda x: x.update(version=new))
+            if "c" in places: edit(d, C, lambda x: x["plugins"][0].update(version=new))
+            if "s" in places:
+                p = os.path.join(d, "scripts", "mirror.py")
+                write(d, os.path.join("scripts", "mirror.py"), re.sub(r'(?m)^VERSION = ".*"$', f'VERSION = "{new}"', fread(p)))
+        def nothing_offered(d):
+            ver(d, "0.0.0")
+            write(d, "README.md", "# Windstorm Mirror for GitHub\n\n## Status: not released\n\nNothing here can be installed yet.\n")
+            write(d, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n")
+        def offered(d):
+            nothing_offered(d)
+            write(d, "README.md", fread(os.path.join(d, "README.md")) + "\n## Set it up\n\ngit clone https://github.com/x/y\n")
+        def zeros_kept(d):
+            ver(d, "0.0.0"); offered(d)
+        def plant(d, **k):
+            row = dict(next(r for r in self.rows if r.get("test")), id="X9999", exception="", issue="", moved_why="",
+                       moved_by_person="", stand_in="GitHub", **k)
+            edit(d, "PROMISES.json", lambda x: x["rows"].append(row))
+        def released(d, **k):                            # a tree that offers an install, at 0.1.0 in every place
+            ver(d, "0.1.0")
+            write(d, "README.md", "Status: 0.1.0 (2026-11-25)\n\n## Set it up\n\ngit clone --branch v0.1.0 https://github.com/x/y\n")
+            write(d, "CHANGELOG.md", "# Changelog\n\n## 0.1.0 (2026-11-25)\n")
+            plant(d, **k)
+        read, zero = "the gate cannot read its version", "0.0.0 in a tree that offers an install"
+        differ = "the version differs between the places that state it"
+        cases = {
+            "manifest gone": (lambda d: os.remove(os.path.join(d, M)), {g: read for g in gates}),
+            "no version key": (lambda d: edit(d, M, lambda x: x.pop("version")), {g: read for g in gates}),
+            "version empty": (lambda d: ver(d, "", "m"), {g: read for g in gates}),
+            "version not a string": (lambda d: edit(d, M, lambda x: x.update(version=0)), {g: read for g in gates}),
+            "manifest not JSON": (lambda d: write(d, M, "{ not json"), {g: read for g in gates}),
+            "manifest is a list": (lambda d: write(d, M, "[]"), {g: read for g in gates}),
+            "not a version": (lambda d: ver(d, "0.1", "m"), {g: read for g in gates}),
+            "catalog gone": (lambda d: os.remove(os.path.join(d, C)), {g: read for g in gates}),
+            "script has no VERSION line": (lambda d: write(d, os.path.join("scripts", "mirror.py"), re.sub(
+                r'(?m)^VERSION = .*$', 'VERSION = __import__("json").__name__', fread(os.path.join(d, "scripts", "mirror.py")))), {g: read for g in gates}),
+            "README gone": (lambda d: os.remove(os.path.join(d, "README.md")), {g: read for g in gates}),
+            "the catalog says another": (lambda d: ver(d, "9.9.9", "c"), {g: differ for g in gates}),
+            "the script says another": (lambda d: ver(d, "9.9.9", "s"), {g: differ for g in gates}),
+            "the README says another": (lambda d: write(d, "README.md", re.sub(r"(?m)^Status: \S+", "Status: 9.9.9", fread(os.path.join(d, "README.md")))), {g: differ for g in gates}),
+            "the changelog says another": (lambda d: write(d, "CHANGELOG.md", "# Changelog\n\n## 9.9.9 (2026-11-25)\n\n" + fread(os.path.join(d, "CHANGELOG.md"))), {g: differ for g in gates}),
+            "the manifest alone at 0.0.0": (lambda d: (released(d, ship_in="0.0.9", first_ship_in="0.0.9", proven="x"), ver(d, "0.0.0", "m")), {g: differ for g in gates}),
+            "0.0.0 and the install section stays": (offered, {g: zero for g in gates}),
+            "0.0.0 in every place, the real README": (lambda d: ver(d, "0.0.0"), {g: (zero, differ) for g in gates}),
+            "0.0.0 and nothing offered": (nothing_offered, {g: None for g in gates}),
+            "due and not built": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0", test="", proven="x"), {due: "X9999"}),
+            "shipped, not proven": (lambda d: released(d, ship_in="0.0.9", first_ship_in="0.0.9", proven=""), {after: "X9999", RULE3_GATE: "X9999"}),
+        }
+        env = {k: val for k, val in os.environ.items() if k != "WSM_TEST_REPORT"}
+        for case, (mutate, want) in cases.items():
+            with tempfile.TemporaryDirectory(prefix="wsm-ver-") as tmp:
+                d = os.path.join(tmp, "t")
+                os.mkdir(d)
+                for f in (".claude-plugin", "scripts", "skills", "docs", "tests"):
+                    shutil.copytree(os.path.join(ROOT, f), os.path.join(d, f), ignore=shutil.ignore_patterns("__pycache__"))
+                for f in ("DNA-STRAND-MASTER-PLAN.md", "PROMISES.json", "README.md", "CHANGELOG.md"):
+                    shutil.copy(os.path.join(ROOT, f), os.path.join(d, f))
+                mutate(d)
+                for g, words in want.items():
+                    r = subprocess.run([sys.executable, "-I", os.path.join(d, "tests", "test_mirror.py"), "--gate-only", g],
+                                       capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=300)
+                    said = r.stdout + r.stderr[-3000:]
+                    if words is None:
+                        self.assertEqual(r.returncode, 0, f"{case}: {g} refused a tree that offers nothing\n{said}")
+                    else:
+                        self.assertNotEqual(r.returncode, 0, f"{case}: {g} let it through\n{said}")
+                        words = (words,) if isinstance(words, str) else words
+                        self.assertTrue(any(w in said for w in words), f"{case}: {g} refused, but not in its words\n{said}")
 
     def test_PROMISES_a_date_moves_only_with_a_reason_and_a_persons_row_only_by_their_word(self):
         for r in self.rows:

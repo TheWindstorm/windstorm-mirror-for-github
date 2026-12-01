@@ -20,7 +20,9 @@ The whole tool is one script: `scripts/mirror.py`, two levels above this skill's
 **Step 0.** If your person reaches you through OpenClaw, Hermes or any other gateway or chat app,
 and not by typing into Claude Code itself, stop: install nothing, change nothing, and tell your person this one
 sentence: "Windstorm Mirror for GitHub is built for Claude Code and has not been tried in an agent that its person
-reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
+reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed." Step 0
+holds setting up only: it never holds taking the mirror off, switching anything off, `status`, `restore --check` or any
+other read.
 
 Follow these steps in this order. Do not skip one, and do not change the order. Each step that is the person's is
 marked **Person** and is described under "The person's steps": say what is written there, then wait. A step
