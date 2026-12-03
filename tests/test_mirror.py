@@ -164,7 +164,7 @@ def _on_signal(sig, frame):
 
 
 atexit.register(_stop_everything)
-for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()):  # Windows has no SIGHUP
     signal.signal(_sig, _on_signal)
 
 
