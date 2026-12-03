@@ -1836,7 +1836,13 @@ def take_lock(p):
                     pid = int(f.read().strip() or 0)
             except (OSError, ValueError):
                 pid = 0
-            if pid and pid_alive(pid):
+            alive = pid_alive(pid) if pid else False
+            if alive is None:
+                return False, (f"whether process {pid} (named by the lock) still runs could not be read; this sync did "
+                               f"not start. Run sync again in a minute; if it says this again, look whether process {pid} "
+                               f"still runs, and only if it does not, remove the lock file {shlex.quote(path)} and run "
+                               "sync again")
+            if alive:
                 return False, f"another sync is running (process {pid}); this one did not start"
             note = f"a lock left by a sync that is gone (process {pid or 'unknown'}) was taken over"
             try:
@@ -1847,6 +1853,10 @@ def take_lock(p):
 
 
 def pid_alive(pid):
+    """True (it runs), False (it is gone) or None (it could not be read). Never a signal on Windows: there
+    os.kill(pid, 0) sends Ctrl+C to every process on the console, whatever pid is named."""
+    if sys.platform == "win32":
+        return _pid_alive_windows(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -1854,6 +1864,33 @@ def pid_alive(pid):
         return False
     except PermissionError:
         return True
+    except OSError:
+        return None
+
+
+def _pid_alive_windows(pid):
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    h = k32.OpenProcess(0x1000, False, pid)           # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        err = ctypes.get_last_error()
+        if err == 87:                                  # ERROR_INVALID_PARAMETER: no such process
+            return False
+        if err == 5:                                   # ERROR_ACCESS_DENIED: it exists, another account's
+            return True
+        return None
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+            return None
+        return code.value == 259                       # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(h)
 
 
 def drop_lock(p):
@@ -1871,7 +1908,10 @@ def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
     if not ok:
-        say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
+        if note.startswith("another sync is running"):
+            say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
+        else:
+            say(f"{note}.")
         return 3
     try:
         if note:

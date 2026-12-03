@@ -164,7 +164,7 @@ def _on_signal(sig, frame):
 
 
 atexit.register(_stop_everything)
-for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()):  # Windows has no SIGHUP
     signal.signal(_sig, _on_signal)
 
 
@@ -1990,6 +1990,25 @@ class G4(unittest.TestCase):
             self.assertIn(f"a lock left by a sync that is gone (process {gone.pid}) was taken over", out)
             self.assertIn("Run setup first.", out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its sync")
+            # The check is no signal. On Windows os.kill(pid, 0) sent Ctrl+C to the
+            # whole console and ended this run here; reaching the next lines on Windows is that proof.
+            self.assertIs(mirror.pid_alive(os.getpid()), True)
+            self.assertIs(mirror.pid_alive(gone.pid), False)
+            # A check that could not be read is not a "gone" (the family's rule after the 502): the lock is kept.
+            mirror.write_file(lock, str(gone.pid), 0o600)
+            real = mirror.pid_alive
+            mirror.pid_alive = lambda pid: None
+            try:
+                rc, out = quiet(mirror.main, ["sync"])
+            finally:
+                mirror.pid_alive = real
+            self.assertEqual(rc, 3)
+            self.assertIn(f"whether process {gone.pid} (named by the lock) still runs could not be read; "
+                          f"this sync did not start. Run sync again in a minute; if it says this again, look whether "
+                          f"process {gone.pid} still runs, and only if it does not, remove the lock file "
+                          f"{shlex.quote(lock)} and run sync again.", out)
+            self.assertTrue(os.path.exists(lock), "a lock was taken over on a read that failed")
+            os.remove(lock)
 
     def test_G4_4_a_sync_spends_few_api_calls_and_stops_above_a_floor(self):
         with World(self) as w:
