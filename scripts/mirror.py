@@ -1838,7 +1838,10 @@ def take_lock(p):
                 pid = 0
             alive = pid_alive(pid) if pid else False
             if alive is None:
-                return False, f"whether process {pid} (named by the lock) still runs could not be read; this sync did not start"
+                return False, (f"whether process {pid} (named by the lock) still runs could not be read; this sync did "
+                               f"not start. Run sync again in a minute; if it says this again, look whether process {pid} "
+                               f"still runs, and only if it does not, remove the lock file {shlex.quote(path)} and run "
+                               "sync again")
             if alive:
                 return False, f"another sync is running (process {pid}); this one did not start"
             note = f"a lock left by a sync that is gone (process {pid or 'unknown'}) was taken over"

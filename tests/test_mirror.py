@@ -2004,7 +2004,9 @@ class G4(unittest.TestCase):
                 mirror.pid_alive = real
             self.assertEqual(rc, 3)
             self.assertIn(f"whether process {gone.pid} (named by the lock) still runs could not be read; "
-                          "this sync did not start", out)
+                          f"this sync did not start. Run sync again in a minute; if it says this again, look whether "
+                          f"process {gone.pid} still runs, and only if it does not, remove the lock file "
+                          f"{shlex.quote(lock)} and run sync again.", out)
             self.assertTrue(os.path.exists(lock), "a lock was taken over on a read that failed")
             os.remove(lock)
 
