@@ -1693,7 +1693,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-04 UTC, a Mac with an Intel processor on macOS 13.7.8 (build 22H730), the system's Python 3.9.6 (Xcode's), a test account on a Mac kept for testing, with passwordless sudo, its session at the Mac's screen made over VNC for the sitting (a Microsoft AutoUpdate window seen running in that session); the tool at 6581dfb84492434190bc964f6ded46d90c6c02c8 (mirror.py sha256 b002811a4721e46f), no GitHub key and no copies; the script that walked (sha256 6e1562b86b3f170a), the helper that starts the forge by hand (a75745d70ed85051; nothing was started by hand), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 b64486533cd193f2: setup ended 0 with launchd holding the forge's job running; setup run again three times while the forge ran: each ended 0, and launchd held the forge's job running with a new pid each time and the forge answering; after uninstall (ended 0) both jobs printed 113 and no forge process was left. macOS showed its notice 'Background Items Added', naming python3 and not the skill, twice during setup. Its last clause, again at that commit, 2026-12-04 UTC, on a Mac with Apple silicon on macOS 27.2.1 (build 26B131), in a test account on a Mac kept for testing, never logged in at the Mac's screen, with ~/Library/LaunchAgents and ~/Library/Application Support not there before (the M143 sitting's masked log, sha256 9f8b63d85e581356): setup ended 1, having written the forge's launch agent file, with launchctl answering 125 for both jobs and no forge process; uninstall ended 0 and named as gone that file and ~/Library/LaunchAgents, 'an empty folder setup made', and both read not there after. Not seen: a job still there at 30 s, and a read that answers neither.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#132",
@@ -2253,7 +2253,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-04 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account on a Mac kept for testing, reached by key over ssh only, never logged in at the Mac's screen (launchctl answered 125 for its domain); the tool at 6581dfb84492434190bc964f6ded46d90c6c02c8 (mirror.py sha256 b002811a4721e46f), no GitHub key and no copies; the script that walked (sha256 6c0c82911d55b630), the helper that starts the forge by hand (a75745d70ed85051; nothing was started by hand), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 9f8b63d85e581356: setup --dry-run ended 0 and said, as 8 of 12, that the forge's service cannot start now because this account is not logged in at this Mac's screen, and on a Mac the forge starts only in a login session at the screen, with the step to log in to this account at this Mac's screen, then run setup; setup ended 1 with that cause and step; status then ended 1 and said that the forge does not answer because this account is not logged in at this Mac's screen, with the step to log in there, then run setup again, and the whole command, and that the sync timer is not loaded because this account is not logged in at the Mac's screen; no line said \"run setup again\" alone. Not seen: status with both jobs' files in place (in this account setup stops before the sync's file is written).",
    "moved_by_person": "",
    "exception": "",
    "issue": "#171",
@@ -3370,6 +3370,22 @@
    "moved_why": "",
    "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04 cloud image: uninstall --delete-copies, stopped part-way, listed the cache folder as gone and then again as the cache repositories the skill made.",
    "promise": "Uninstall's list of what is gone names each thing once: the cache folder is not named a second time with its count of cache repositories."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "id": "M215",
+   "codon": "G1.26",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-04 UTC, on a Mac with an Intel processor on macOS 13.7.8, in a test account logged in at the Mac's screen: setup (it ended 0) made macOS show twice the notice 'Background Items Added: \"python3\" is an item that can run in the background. You can manage this in Login Items Settings.'; nothing the skill prints and nothing in the README names it. Switching it off: not walked.",
+   "promise": "On a Mac, the README's Mac section says that macOS shows the skill's launch agents as a background item named python3, not by the skill's name (its notice 'Background Items Added', and Login Items Settings), and says what switching python3 off there does to the forge and the sync, as walked on a Mac before 0.1.1's tag. status names that case where an account can read it without root; whether it can is not yet read, and if it cannot, this row says so and the README's sentence is the cure."
   }
  ],
  "declined": []

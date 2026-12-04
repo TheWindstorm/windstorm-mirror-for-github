@@ -188,8 +188,8 @@ The copy is as private as this computer. Anyone who can read this account's file
 
 ## Seen to work
 
-With 0.1.0's own tool, Linux is seen. On a Mac, setup, status and uninstall are seen with it, in a test account
-with no key; a sync and a restore on a Mac are not seen yet.
+As of 2026-12-04, with 0.1.0's own tool, Linux is seen. On a Mac, setup, status and uninstall are seen with it, in
+test accounts with no key; a sync and a restore on a Mac are not seen yet.
 
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
@@ -208,6 +208,11 @@ with no key; a sync and a restore on a Mac are not seen yet.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
   login on and FileVault off. The skill itself was not run there.
+- **macOS 13.7.8 on Intel: a test account that can use sudo, on a Mac that carries Apple's developer tools** (its
+  python3 3.9.6), logged in at the Mac's screen for the sitting, with no GitHub key. Seen with 0.1.0's own tool
+  (2026-12-04): setup, setup run again three times while the forge ran (each time launchd ran the forge again), and
+  uninstall, after which neither of the skill's jobs was left. macOS showed its notice "Background Items Added" for
+  python3, not by the skill's name.
 - **macOS 27.2.1 on Apple Silicon: a test account that is not an administrator, on a Mac that carries Apple's
   developer tools** (its python3 3.9.6), logged in at the Mac's screen, with no GitHub key. Seen with 0.1.0's own
   tool (2026-11-24), and before it with an earlier version (2026-11-23): the skill's dry run, setup (the pinned
@@ -217,6 +222,9 @@ with no key; a sync and a restore on a Mac are not seen yet.
   in by itself. On that Mac the developer tools' Python lives in folders that belong to another account, so
   setup named them and `status` gave them as problems: status was seen answering 1 there, for that reason, and
   only that Mac's administrator can change those folders.
+  Seen again on that Mac (2026-12-04), in a test account never logged in at its screen and reached by key only:
+  the dry run, setup and status each said the forge starts only once that account is logged in at the Mac's screen,
+  with that step, and uninstall took what setup wrote.
   No copy from GitHub has yet been made on a Mac by a person's own account: on GitHub's macOS runners the tests
   make first copies and run restore --check with the real pinned Gitea, against a stand-in for GitHub.
 - **The plugin commands above**, with no GitHub key and no GitHub login: Claude Code 2.1.280 in a Linux account,
@@ -347,6 +355,37 @@ they run the copy of the script that setup made in the folder above, not the plu
 takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
 with that command. Nothing of the skill's acts on your Claude Code sessions, and nothing runs from the plugin's old
 folder: a command run from there stops and names the copy setup made.
+
+## Report a problem
+
+Open an issue at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues. Put in it:
+
+- the command you ran, every line it printed, and its exit code (`echo $?` right after it);
+- your system and its version (on a Mac, `sw_vers`; on Linux, the first lines of `/etc/os-release`),
+  `python3 --version`, `claude --version`, and the skill's version, from the line below that fits.
+
+The skill's version, once setup has run:
+
+```bash
+python3 -I ~/.local/share/windstorm-mirror/mirror.py --version
+```
+
+On a Mac:
+
+```bash
+python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" --version
+```
+
+If setup has not run, in the folder you downloaded the skill into:
+
+```bash
+python3 -I scripts/mirror.py --version
+```
+
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.0`.
+
+An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
+your home folder).
 
 ## Family
 
