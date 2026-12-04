@@ -335,8 +335,11 @@ python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" uninstall
 This removes the service, the timer and their links, Gitea, the settings and every key, and each folder setup
 made that is empty now. It switches lingering off only if setup
 switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and the
-last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end. Run twice,
-it is safe. `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
+last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
+says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (from the
+folder you downloaded the skill into: python3 -I scripts/mirror.py uninstall), and it changes nothing more.
+`uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
 after you type how many copies it holds.
 
 Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
