@@ -6031,7 +6031,7 @@ class G6(unittest.TestCase):
                     else:
                         self.assertEqual(rc, 0, out)
                         self.assertIn(f"Setup would give the '{mirror.MIRROR_USER}' account that owns the copies a new "
-                                      f"key of its own in {mk}, readable by you only, in place of the key file there "
+                                      f"key of its own in {mk}, readable only by your account and this computer's administrators, in place of the key file there "
                                       "now, which could not be read: ", out)
                         self.assertIn("; that file is written over.", out)
                     self.assertEqual(kept_mark(mk), mark)
@@ -6721,7 +6721,7 @@ class G6(unittest.TestCase):
         word that the skill holds none. Without --new-password, setup changes nothing of the account and says the
         skill holds no password for it, with the one step. With it (the person's own word), the account gets a new
         password by the forge's own token on standard output and the password in a request's body on 127.0.0.1, the
-        token taken away before setup ends, kept in the file, readable by the person only, never a byte said; no
+        token taken away before setup ends, kept in the file, readable only by the person's account and the computer's administrators, never a byte said; no
         process's command line or environment ever holds it. A password file that could not be read is a stop that
         names it and one step, with or without the option, and is never written over."""
         def api(port, method, path, body=None, basic=None, token=None):
@@ -6776,7 +6776,7 @@ class G6(unittest.TestCase):
             rc, out = w.home.setup("--dry-run", "--new-password")
             self.assertEqual(rc, 0, out)
             self.assertIn(f"Setup would give your Gitea account '{person}' a new password, kept in {p['password']}, "
-                          "readable by you only; a password you set for it yourself stops working.", out)
+                          "readable only by your account and this computer's administrators; a password you set for it yourself stops working.", out)
             self.assertFalse(os.path.exists(p["password"]), out)
             self.assertEqual(api(port, "GET", "/user", basic=f"{person}:{own}")[0], 200)
             # (3) with the option: every process's command line and environment is read as it starts
@@ -6794,8 +6794,8 @@ class G6(unittest.TestCase):
                 subprocess.Popen.__init__ = real_init
                 mirror.SETUP_WAIT = wait
             self.assertEqual(rc, 0, out)
-            self.assertIn(f"Your Gitea account '{person}' has a new password, in {p['password']} (readable by you "
-                          "only). A password you set for it yourself no longer works.", out)
+            self.assertIn(f"Your Gitea account '{person}' has a new password, in {p['password']} (readable only by "
+                          "your account and this computer's administrators). A password you set for it yourself no longer works.", out)
             self.assertEqual(os.stat(p["password"]).st_mode & 0o777, 0o600)
             kept = fread(p["password"]).strip()
             self.assertTrue(kept and kept not in out and own not in out, "never a byte said")
@@ -6909,7 +6909,7 @@ class G6(unittest.TestCase):
                     self.assertNotEqual(now, kept)
                     self.assertEqual(api(port, "GET", "/user", basic=f"{person}:{now}")[0], 200)
                     self.assertIn(f"Your Gitea account '{person}' has a new password, in {p['password']} (readable "
-                                  "by you only). A password you set for it yourself no longer works.", out)
+                                  "only by your account and this computer's administrators). A password you set for it yourself no longer works.", out)
                     self.assertIn(("Whether the key named windstorm-mirror-password-" if world == "unread" else
                                    "The key named windstorm-mirror-password-"), out)
                     self.assertIn(("that setup made for the change still stands could not be read (the forge "
@@ -7851,7 +7851,7 @@ class G7(unittest.TestCase):
             TEMPS.append(folder)
             rc, out = quiet(mirror.main, ["backup", folder])
             self.assertEqual(rc, 0, out)
-            self.assertIn("readable by you only", out)
+            self.assertIn("readable only by your account and this computer's administrators", out)
             self.assertIn("It holds the forge's own secrets", out)
             files = os.listdir(folder)
             self.assertEqual(len(files), 1)
@@ -11780,6 +11780,34 @@ class G10(unittest.TestCase):
                 self.assertNotIn(b"\r\n", data, f"{name} holds CRLF in this checkout")
                 seen += 1
         self.assertGreater(seen, 10)
+
+    def test_G10_16_no_text_says_a_file_is_readable_by_the_persons_account_alone(self):
+        """Root on Linux and macOS, and every administrator on Windows, read a file of mode 600 or a profile folder
+        just the same; on a home computer a second person often has such an account. So no text of ours (README,
+        SKILL.md, the plan, the promises, the tool's own words) says a file or folder is readable by the person's
+        account alone, nor that no other account can read or change it: it says "your account and this computer's
+        administrators". A line that names the bits or entries themselves is exact and is not such a claim. Python
+        strings split over lines
+        are joined before the read, and so are wrapped lines. The list names you, they, them, their and the person. "What only you do", an act and not an access, is not
+        such a claim."""
+        who = r"(you|they|them|your account|their account|the person|the person's account)"
+        claim = re.compile(
+            rf"only {who}( can| may| could)? (read|enter|open|see|write|change)"
+            r"|(no other (account|user|person)|nobody else|no one else)( on this computer)? (can|may|could) "
+            rf"(read|enter|open|see|write|change)|by {who} (only|alone)|\b(you|they) alone\b"
+            rf"|(readable|read|writable|written) only by {who}\b(?!'s account and| and)", re.I)
+        found, seen = [], 0
+        for top, dirs, files in os.walk(ROOT):
+            dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__", ".pytest_cache", "tests"))
+            for f in sorted(files):
+                if not f.endswith((".md", ".py", ".json")):
+                    continue
+                name = os.path.relpath(os.path.join(top, f), ROOT)
+                text = re.sub(r"\s+", " ", re.sub(r'"\s*\n\s*f?"', "", fread(os.path.join(top, f))))
+                seen += 1
+                found += [f"{name}: ...{text[max(0, m.start() - 50):m.end() + 30]}..." for m in claim.finditer(text)]
+        self.assertGreater(seen, 5)
+        self.assertEqual(found, [], "these say a file is readable by the person's account alone")
 
     def test_G10_14_the_tagged_readme_states_the_release_and_clones_the_tag(self):
         """M67 (the family's rule 15, at the tag, 2026-11-23): the README that is tagged states the release and its

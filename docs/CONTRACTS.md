@@ -104,7 +104,7 @@ Seen:
 - With the forge stopped, `gitea dump --type tar.gz` wrote 111,203 bytes holding `app.ini`, `custom`, `data` (with
   the SQLite database file itself), `gitea-db.sql`, `log` and `repos`.
 - `app.ini` holds the forge's own secrets, so the backup file is as secret as the forge. G7.4 keeps it readable
-  by the person only, and says so.
+  only by the person's account and the computer's administrators, and says so.
 - On another computer, with the same binary (checksum checked):
   - the dump was unpacked, `data/` copied as it was, `repos/` copied into `data/gitea-repositories/`, and the
     paths and port in `app.ini` rewritten;

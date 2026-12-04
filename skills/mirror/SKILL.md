@@ -121,7 +121,7 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   asks. `sync` and `status` give only their number; do not print or repeat those names unasked.
 - A key expires or is refused: the person makes a new one (same page) and runs `key set <owner>` again, in a
   terminal window of their own, as in step 4.
-- `M backup <folder>`: the forge's own backup in one file only the person can read. It holds the forge's secrets;
+- `M backup <folder>`: the forge's own backup in one file only the person's account and the computer's administrators can read. It holds the forge's secrets;
   say so. On a new computer: `M setup --from <that file>`, then new keys.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
   a project back on GitHub, the person pushes it themselves (the skill prints how).

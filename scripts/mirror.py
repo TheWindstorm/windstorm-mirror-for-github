@@ -274,7 +274,7 @@ def load_state(p):
 
 
 def write_private(path, text):
-    """A file only the person can read: made 0600 before anything is written into it."""
+    """A file only the person's account and the computer's administrators can read: made 0600 before anything is written into it."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     write_file(path, text, 0o600)
 
@@ -283,7 +283,7 @@ def put_whole(path, text, mode):
     """M161 (G4.10): written whole under a temporary name of this write's own, then put in place, so two writes of
     one file at once never meet in one temporary file: the file holds one writer's bytes, whole. Whatever the umask, the
     temporary file is made new (never one left by an earlier run) with its own mode, before a byte is written, so no
-    other account can read a key in it."""
+    other account but this computer's administrators can read a key in it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".tmp")
     try:
@@ -1382,7 +1382,7 @@ def new_forge_password(p, st, name):
     os.replace(held, p["password"])
     claim(p["password"])                       # in the record under its own name (seen: setup after it stopped on it)
     unclaim(p, [os.path.abspath(held)])
-    said = (f"Your Gitea account '{name}' has a new password, in {p['password']} (readable by you only). A password "
+    said = (f"Your Gitea account '{name}' has a new password, in {p['password']} (readable only by your account and this computer's administrators). A password "
             "you set for it yourself no longer works.")
     step = "take it away in Gitea's settings of that account (Applications), signing in with the new password."
     # Only the key this run made is taken away: read from the account's own list, by its name and the last eight
@@ -2849,7 +2849,7 @@ def cmd_key_set(args):
     s.setdefault("owners", {})[owner] = {"kind": kind}
     write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
     say(f"The key for {owner} ({'your account' if kind == 'user' else 'organisation'}) is kept in "
-        f"{key_path(p, owner)}, readable by you only. It is used for {owner}'s repositories and nothing else.")
+        f"{key_path(p, owner)}, readable only by your account and this computer's administrators. It is used for {owner}'s repositories and nothing else.")
     if not load_state(p).get("go"):
         say("Once a key is kept for every owner to copy, the go for the first copy is yours, here in this window: run "
             f"{own_command(p, 'go')}. It shows what will be copied and waits for your Enter.")
@@ -4891,27 +4891,27 @@ def setup_plan(p, st, new_password=False):
     plan.append("prepare the forge's database (gitea migrate)")
     if not st.get("person"):
         plan.append(f"make your Gitea account '{person_name()}' (administrator) and save its first password in "
-                    f"{p['password']}, readable by you only")
+                    f"{p['password']}, readable only by your account and this computer's administrators")
     elif new_password:
-        plan.append(f"give your Gitea account '{st['person']}' a new password, kept in {p['password']}, readable by "
-                    "you only; a password you set for it yourself stops working")
+        plan.append(f"give your Gitea account '{st['person']}' a new password, kept in {p['password']}, readable only by "
+                    "your account and this computer's administrators; a password you set for it yourself stops working")
     elif not os.path.exists(p["password"]):
         plan.append(f"leave your Gitea account '{st['person']}' as it is, from before: setup does not change it or "
                     "its password, and the skill holds no password for it; if you do not know its password, the one "
                     f"step: {own_command(p, 'setup', '--new-password')}")
     if not st.get("mirror_user"):
         plan.append(f"make the '{MIRROR_USER}' account that owns the copies, with a key of its own in "
-                    f"{p['mirror_key']}, readable by you only")
+                    f"{p['mirror_key']}, readable only by your account and this computer's administrators")
     elif not os.path.exists(p["mirror_key"]):
         plan.append(f"give the '{st['mirror_user']}' account that owns the copies a new key of its own in "
-                    f"{p['mirror_key']}, readable by you only (its key went with uninstall)")
+                    f"{p['mirror_key']}, readable only by your account and this computer's administrators (its key went with uninstall)")
     else:
         # M156 (G6.23), its second case: the dry run names the write-over setup makes of a
         # kept key that could not be read (seen 2026-11-26 in a made home: at mode 000, the dry run said nothing)
         answer, why = key_file_read(p["mirror_key"], FORGE_KEY_FORM)
         if answer == "could not be read":
             plan.append(f"give the '{st['mirror_user']}' account that owns the copies a new key of its own in "
-                        f"{p['mirror_key']}, readable by you only, in place of the key file there now, which could not "
+                        f"{p['mirror_key']}, readable only by your account and this computer's administrators, in place of the key file there now, which could not "
                         f"be read: {why}; that file is written over")
     plan.append(f"copy this script to {p['script']}")
     if system()[0] == "darwin" and mac_no_screen():                    # M143: a step that works there
@@ -5101,8 +5101,8 @@ def cmd_setup(args):
         name = person_name()
         if name not in users:
             write_private(p["password"], create_user(p, name, admin=True) + "\n")
-            say(f"Your Gitea account '{name}' is made. Its first password is in {p['password']} (readable by you "
-                "only).")
+            say(f"Your Gitea account '{name}' is made. Its first password is in {p['password']} (readable only by "
+                "your account and this computer's administrators).")
         elif not os.path.exists(p["password"]) and not new_password:
             pw_said = no_password_line(p, name)           # M175: among setup's last lines, below
         elif not new_password:
@@ -5871,7 +5871,7 @@ def safe_extract(archive, into):
 
 def cmd_backup(args):
     """G7.4: the forge's own dump, plus the skill's state and settings (never its keys), in one file only the
-    person can read."""
+    person's account and the computer's administrators can read."""
     p = paths()
     st = load_state(p)
     if not st.get("port"):
@@ -5928,7 +5928,7 @@ def make_backup(p, st, folder):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     n = sum(1 for r in (st.get("repos") or {}).values() if r.get("forge_id"))
-    say(f"backup: {name} ({os.path.getsize(name) // 1024} KB, {n} copies), readable by you only.")
+    say(f"backup: {name} ({os.path.getsize(name) // 1024} KB, {n} copies), readable only by your account and this computer's administrators.")
     say("It holds the forge's own secrets, so keep it as private as the forge. Your GitHub keys are not in it.")
     if not started:
         say("problem: the forge's service did not start again after the backup; run setup to start it")
@@ -7186,7 +7186,7 @@ def main(argv=None):
     rs.set_defaults(fn=cmd_restore)
     e = sub.add_parser("expose", help="what opening the forge to other computers would mean (changes nothing)")
     e.set_defaults(fn=cmd_expose)
-    b = sub.add_parser("backup", help="the forge's own backup plus the skill's settings, readable by you only")
+    b = sub.add_parser("backup", help="the forge's own backup plus the skill's settings, readable only by your account and this computer's administrators")
     b.add_argument("folder")
     b.set_defaults(fn=cmd_backup)
     u = sub.add_parser("upgrade-forge", help="move the forge to the Gitea this release pins (a backup first)")

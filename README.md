@@ -88,7 +88,7 @@ pre-push hook of yours does not check that push.
   (127.0.0.1), with sign-up closed. Setup needs no administrator rights. Setup and its dry run check the program
   against the pinned SHA-256 each time they run; the service's start does not check it again.
 - It makes two Gitea accounts: yours, and `mirror`, which owns the copies. Each password and each key is kept in a
-  file that only you can read. If you leave and come back, setup leaves your account and its password as they are,
+  file that only your account and this computer's administrators can read. If you leave and come back, setup leaves your account and its password as they are,
   and says when it holds no password for it; `setup --new-password`, which is yours to type, then gives your account
   a new one, kept in that file (a password you set for it yourself stops working).
 - It runs Gitea as your own service, and syncs every 15 minutes. On Linux that is a systemd user unit, with the
@@ -119,7 +119,7 @@ pre-push hook of yours does not check that push.
   own that others may write in, setup closes. One of yours, it never changes; when another account on this computer
   can really reach it and write in it, setup, its dry run, the go's lines and `status` name it, with the one
   command that closes it (`chmod go-w` and the folder), until it is closed. A folder in your own group with nobody
-  else in it is not named, nor anything inside a home only you can enter. A folder on the way that is not yours is
+  else in it is not named, nor anything inside a home only your account and this computer's administrators can enter. A folder on the way that is not yours is
   named with whose it is and no command: you cannot change it, only the computer's administrator can. Two names
   with one user number are one account; an account whose groups cannot be read is said as that, and the others are
   still worked out. What is read is the folders' mode bits and who is in their groups; access
@@ -146,7 +146,7 @@ pre-push hook of yours does not check that push.
   logs in to GitHub for you.
 - **Give each key to the skill yourself, after setup, in a terminal window of your own**, with `key set`, not through your
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
-  key is then kept in a file only your account can read. An agent that runs as you could read that file; the
+  key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
 - **Watch each key's end date yourself**, on GitHub's key page. 0.1.0 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could. A
