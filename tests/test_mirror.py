@@ -11757,6 +11757,30 @@ class G10(unittest.TestCase):
             self.assertNotIn("Unreleased", heads[:1])
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), ver), "the README")
 
+    def test_G10_15_every_text_file_is_checked_out_with_lf_line_ends(self):
+        """A clone on Windows keeps the bytes we tested. Git for Windows (and GitHub's Windows runners) check text
+        out with CRLF unless the repository says otherwise; a carriage return in SKILL.md's frontmatter, or in a
+        line a test reads, changes what is read. The repository names LF for every text file; nothing in this
+        checkout is CRLF, and no file in it is a binary that the line would touch. The tree is walked on disk
+        (git is not run here: a person's git config would run with it)."""
+        path = os.path.join(ROOT, ".gitattributes")
+        self.assertTrue(os.path.isfile(path), "the repository has no .gitattributes")
+        lines = [l.strip() for l in fread(path).splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        self.assertIn("* text=auto eol=lf", lines)
+        seen = 0
+        for top, dirs, files in os.walk(ROOT):
+            dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__", ".pytest_cache"))
+            for f in sorted(files):
+                name = os.path.relpath(os.path.join(top, f), ROOT)
+                if f.endswith(".pyc") or name == ".git":
+                    continue
+                self.assertFalse(f.lower().endswith((".cmd", ".bat")), f"{name} would need a CRLF exception")
+                data = fread_bytes(os.path.join(top, f))
+                self.assertNotIn(b"\0", data, f"{name} is a binary the line would touch")
+                self.assertNotIn(b"\r\n", data, f"{name} holds CRLF in this checkout")
+                seen += 1
+        self.assertGreater(seen, 10)
+
     def test_G10_14_the_tagged_readme_states_the_release_and_clones_the_tag(self):
         """M67 (the family's rule 15, at the tag, 2026-11-23): the README that is tagged states the release and its
         clone lines name the tag, never the branch, so a person cloning from it gets what was tagged. Seen to refuse
