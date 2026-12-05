@@ -390,6 +390,11 @@ taken is written under `declined` with the reason.
 A row whose test leans on a stand-in for GitHub, git, Gitea or Claude Code is seen on a real machine before the
 tag of its version, not after.
 
+A row may wait for a real report instead: its `filed` field then says, by the maintainer's word or the owner's
+and with the date, that it waits for one. A filed row is due in no version while it is not built; once built, its
+test must still pass, and the gate does not ask it for a real machine's line. A real report or sighting empties
+`filed` in the commit that gives the row its version or its line.
+
 ## Invariants
 
 These hold across every gene. A change that breaks one is a plan change first.
