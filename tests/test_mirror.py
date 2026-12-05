@@ -12186,10 +12186,16 @@ time.sleep(600)
 def stand_ins_unproven(rows, at):
     """T2: the rows due at version `at` whose test leans on a stand-in and that no real machine has proven."""
     return [r["id"] for r in rows if v(r["ship_in"]) <= at and r.get("stand_in", "none") != "none"
-            and not r.get("proven") and not exception_named(r.get("exception"))]
+            and not r.get("proven") and not exception_named(r.get("exception")) and not is_filed(r)]
 
 
 WHOSE_WORD = ("By the maintainer's word, ", "By the owner's word, ")
+FILED_SENTENCE = ("'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" "
+                  "or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is "
+                  "due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is "
+                  "not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives "
+                  "the row its version or its 'proven' line.")
+FILED_X = "By the maintainer's word, 2026-12-05: waits for a real report. A what-if from reading; no machine has shown it."
 
 
 def git_commit_of(root):
@@ -12229,7 +12235,7 @@ def to_build_wrong(plan, rows, ver):
             for r in mine:
                 if r.get("test"):
                     wrong.append((t, f"{r['id']} is marked built"))
-                elif v(r.get("ship_in") or "0.0.0") <= v(ver):
+                elif not is_filed(r) and v(r.get("ship_in") or "0.0.0") <= v(ver):
                     wrong.append((t, f"{r['id']} is due in {r.get('ship_in')}, not after {ver}"))
     return wrong
 
@@ -12287,6 +12293,38 @@ def exception_named(text):
     """M56: an exception counts only when it says whose word it was, by role, and something after it."""
     return any((text or "").startswith(w) and len(text) > len(w) for w in WHOSE_WORD)
 
+
+FILED_FORM = re.compile(r"(By the maintainer's word, |By the owner's word, )(\d{4}-\d{2}-\d{2}): waits for a real report\. \S")
+
+
+def is_filed(r):
+    """A filed row (the family's one form for a row that waits for a real report): the one question is whether its
+    'filed' holds text. An unbuilt filed row is due in no version, whatever 'ship_in' says; a built one keeps its
+    test, which must pass as any built row's, and 'proven' is not asked of it while it is filed."""
+    return bool((r.get("filed") or "").strip())
+
+
+def filed_wrong(rows):
+    """Each filed row whose text is not in the one form: whose word it was, by role, a date, then "waits for a real
+    report." and a clause; a row the person saw is filed only by the owner's word. Returns [why]."""
+    out = []
+    for r in rows:
+        if not is_filed(r):
+            continue
+        m = FILED_FORM.match(r["filed"])
+        if not m:
+            out.append(f"{r['id']}: its 'filed' does not begin \"By the maintainer's word, YYYY-MM-DD: waits for a "
+                       "real report.\" (or the owner's word) and a clause")
+            continue
+        try:
+            time.strptime(m.group(2), "%Y-%m-%d")
+        except ValueError:
+            out.append(f"{r['id']}: its 'filed' names no real date ({m.group(2)})")
+        if r.get("owner") == "person" and m.group(1) != WHOSE_WORD[1]:
+            out.append(f"{r['id']}: its 'filed' is the maintainer's word, but a row the person saw is filed only "
+                       "by the owner's word")
+    return out
+
 class Promises(unittest.TestCase):
     """PROMISES.json holds what real machines, and the people using them, showed must change, and the version
     each change is due in. A lesson is a gate, not a note: these tests refuse a version while a promise due in it
@@ -12312,6 +12350,26 @@ class Promises(unittest.TestCase):
             self.assertIn(r["owner"], ("person", "maintainer"), r["id"])
             self.assertIn(f"| {r['codon']} |", self.plan, f"{r['id']}: codon {r['codon']} is not in the plan")
 
+    def test_PROMISES_a_filed_row_has_one_form(self):
+        """A filed row waits for a real report. Its text says whose word it was, by role, and the date, then "waits
+        for a real report." and one clause; a row the person saw is filed only by the owner's word; 'filed' absent
+        or empty is a row not filed. how_to_use says it in one sentence."""
+        good = "By the maintainer's word, 2026-12-05: waits for a real report. A what-if from reading."
+        row = {"id": "X1", "owner": "maintainer", "filed": good}
+        self.assertEqual(filed_wrong([row]), [])
+        self.assertEqual(filed_wrong([dict(row, filed="")]), [])
+        self.assertEqual(filed_wrong([{"id": "X1", "owner": "maintainer"}]), [])
+        for bad in ("waits for a real report. A what-if.", "By the maintainer's word: waits for a real report. x",
+                    "By the maintainer's word, 2026-13-45: waits for a real report. x",
+                    "By the maintainer's word, 2026-12-05: a what-if.", "By the maintainer's word, 2026-12-05: waits for a real report.",
+                    "By Bob's word, 2026-12-05: waits for a real report. x"):
+            self.assertEqual(len(filed_wrong([dict(row, filed=bad)])), 1, bad)
+        self.assertEqual(len(filed_wrong([dict(row, owner="person")])), 1)
+        self.assertEqual(filed_wrong([dict(row, owner="person", filed=good.replace("maintainer's", "owner's"))]), [])
+        self.assertTrue(is_filed(row) and not is_filed(dict(row, filed="  ")) and not is_filed({}))
+        self.assertEqual(filed_wrong(self.rows), [])
+        self.assertIn(FILED_SENTENCE, self.doc["how_to_use"])
+
     def test_PROMISES_a_lesson_not_taken_is_written_down_with_its_reason(self):
         for d in self.doc.get("declined", []):
             self.assertTrue(d.get("heard") and d.get("why"), "a declined lesson needs what was heard and why it was not taken")
@@ -12328,7 +12386,11 @@ class Promises(unittest.TestCase):
                 self.assertIn(f"`{r['test']}`", self.plan, f"{r['id']}: its test is not named in the plan")
 
     def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built(self):
+        wrong = filed_wrong(self.rows)
+        self.assertEqual(wrong, [], "a filed row not in the one form:\n" + "\n".join(wrong))
         for r in self.rows:
+            if is_filed(r) and not r.get("test"):
+                continue                                  # unbuilt and filed: due in no version
             if v(r["ship_in"]) <= self.version:
                 self.assertIn(r.get("test"), self.tests,
                               f"{r['id']} ({r['promise'][:60]}...) is due in {r['ship_in']} and has no test. "
@@ -12336,7 +12398,11 @@ class Promises(unittest.TestCase):
                 self.assertIn(f"`{r['test']}`", self.plan, f"{r['id']}: its test is not named in the plan")
 
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
+        wrong = filed_wrong(self.rows)
+        self.assertEqual(wrong, [], "a filed row not in the one form:\n" + "\n".join(wrong))
         for r in self.rows:
+            if is_filed(r):
+                continue                                  # filed: 'proven' is not asked while it waits
             if v(r["ship_in"]) < self.version:
                 self.assertTrue(r.get("proven"), f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet")
 
@@ -12354,6 +12420,10 @@ class Promises(unittest.TestCase):
         self.assertEqual(stand_ins_unproven([dict(made_up, stand_in="none")], v("0.1.0")), [])
         # A named exception, by the maintainer's word or the owner's (M56), lets the tag go before the real sighting.
         self.assertEqual(stand_ins_unproven([dict(made_up, exception="By the maintainer's word, ...")], v("0.1.0")), [])
+        filed = "By the maintainer's word, 2026-12-05: waits for a real report. Built and tested; not seen."
+        self.assertEqual(stand_ins_unproven([dict(made_up, filed=filed)], v("0.1.0")), [])
+        wrong = filed_wrong(self.rows)
+        self.assertEqual(wrong, [], "a filed row not in the one form:\n" + "\n".join(wrong))
         unproven = stand_ins_unproven(self.rows, self.version)
         self.assertEqual(unproven, [], f"{version()} cannot be tagged: these rows lean on a stand-in and no real "
                                        "machine has proven them yet (see each row's stand_in)")
@@ -12424,6 +12494,19 @@ class Promises(unittest.TestCase):
             "0.0.0 and nothing offered": (nothing_offered, {g: None for g in gates}),
             "due and not built": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0", test="", proven="x"), {due: "X9999"}),
             "shipped, not proven": (lambda d: released(d, ship_in="0.0.9", first_ship_in="0.0.9", proven=""), {after: "X9999", RULE3_GATE: "X9999"}),
+            # a filed row (the family's one form): each refused before the gate knew 'filed'
+            "filed without its opening": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0", test="", proven="x",
+                                          filed="waits for a real report. A what-if."), {due: "X9999: its 'filed'"}),
+            "filed with no date": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0", test="", proven="x",
+                                   filed=FILED_X.replace("2026-12-05", "")), {due: "X9999: its 'filed'"}),
+            "a person's row filed by the maintainer's word": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0",
+                                   test="", proven="x", owner="person", filed=FILED_X), {due: "filed only by the owner's word"}),
+            "due and not built, filed": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0", test="", proven="x",
+                                         filed=FILED_X), {due: None}),
+            "built and filed, its test not one the runner runs": (lambda d: released(d, ship_in="0.1.0", first_ship_in="0.1.0",
+                                   test="test_not_one_the_runner_runs", proven="x", filed=FILED_X), {due: "X9999"}),
+            "shipped, not proven, filed": (lambda d: released(d, ship_in="0.0.9", first_ship_in="0.0.9", proven="",
+                                           filed=FILED_X), {after: None, RULE3_GATE: None}),
         }
         env = {k: val for k, val in os.environ.items() if k != "WSM_TEST_REPORT"}
         for case, (mutate, want) in cases.items():
@@ -12644,12 +12727,22 @@ class Strand(unittest.TestCase):
             "left as text in a string": rest.replace("\nclass G2(unittest.TestCase):", as_text, 1),
         }
         env = {k: val for k, val in os.environ.items() if k != "WSM_TEST_REPORT"}
-        for case, text in cases.items():
-            self.assertTrue(case == "left as it is" or text != src, f"{case}: the case was not planted")
+        doc = jload(os.path.join(ROOT, "PROMISES.json"))
+        mine = [r for r in doc["rows"] if r.get("test") == name]
+        self.assertTrue(mine, f"no row names {name}")
+        for r in mine:                                    # a filed row's test is held exactly as any built row's
+            r["filed"] = FILED_X
+        filed_doc = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
+        for (case, text), filed in [(c, f) for f in (False, True) for c in cases.items()]:
+            case = case + (", its row filed" if filed else "")
+            self.assertTrue(case.startswith("left as it is") or text != src, f"{case}: the case was not planted")
             with tempfile.TemporaryDirectory(prefix="wsm-gate-") as d:
                 for f in ("scripts", "skills", "docs", ".claude-plugin", "DNA-STRAND-MASTER-PLAN.md", "PROMISES.json",
                           "README.md", "CHANGELOG.md"):
-                    if os.path.exists(os.path.join(ROOT, f)):
+                    if f == "PROMISES.json" and filed:
+                        with open(os.path.join(d, f), "w", encoding="utf-8") as fh:
+                            fh.write(filed_doc)
+                    elif os.path.exists(os.path.join(ROOT, f)):
                         os.symlink(os.path.join(ROOT, f), os.path.join(d, f))
                 os.makedirs(os.path.join(d, "tests"))
                 os.symlink(os.path.join(ROOT, "tests", "fake_github.py"), os.path.join(d, "tests", "fake_github.py"))
@@ -12659,9 +12752,9 @@ class Strand(unittest.TestCase):
                 r = subprocess.run([sys.executable, "-I", copy, "--gate-only", name], capture_output=True, text=True,
                                    env=env, stdin=subprocess.DEVNULL, timeout=300)
                 said = r.stdout + r.stderr[-2000:]
-                if case == "left as it is":
+                if case.startswith("left as it is"):
                     self.assertEqual(r.returncode, 0, said)
-                elif case == "skipped inside with an honest reason" and _no_gitea_here():
+                elif case.startswith("skipped inside with an honest reason") and _no_gitea_here():
                     # So it is here (no real Gitea in this account): "not run here", never a pass. In CI the
                     # condition never holds, so there it is refused, and the join needs a pass on some job.
                     self.assertEqual(r.returncode, 0, said)

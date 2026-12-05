@@ -8,7 +8,8 @@
   "A row is never deleted. A promise that turns out wrong is closed by a row that says why.",
   "A lesson that was heard and not taken goes under 'declined' with the reason, so that nothing is dropped without a word.",
   "'exception' is empty, except by the maintainer's word or the owner's: a row due in a version, leaning on a stand-in, that can only be seen for real after the tag (or waits on something only the owner can give) says here, in the words of whoever set it, why, and when it is seen. It begins \"By the maintainer's word, \" or \"By the owner's word, \" and says whose word it really was: the owner is the person whose project this is, the maintainer is who rules day to day; an owner's exception is moved only by the owner, a maintainer's by the maintainer or the owner. Its version may then be tagged before 'proven' is filled; the version after it still needs 'proven'.",
-  "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it."
+  "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it.",
+  "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line."
  ],
  "rows": [
   {
