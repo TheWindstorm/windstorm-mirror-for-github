@@ -104,6 +104,72 @@ class _PassableAbove:
 from fake_github import FakeGitHub  # noqa: E402
 
 
+# M228 (T1): a test that holds a refusal with planted cases says, for each planted case, that it was refused, one
+# line each on stderr, which the job log keeps. The line names the running test, so it cannot name another one, and
+# the job log can be counted by name. The log is public: a value shaped like a key, a token or a password is named,
+# never printed.
+PLANTED_LINE = re.compile(r"^PLANTED (test_\w+) \| ", re.M)
+NOT_REFUSED_HERE_LINE = re.compile(r"^NOT REFUSED HERE (test_\w+) \| ", re.M)
+_written = set()
+
+
+def plants(n):
+    """How many planted cases the test below says were refused, each on its own PLANTED line, where every case
+    runs (CI). M228's own test runs the test and counts the lines."""
+    def mark(fn):
+        fn.planted = n
+        return fn
+    return mark
+
+
+def not_printable(text):
+    """The text with every value shaped like a key, a token or a password named instead of printed."""
+    text = mirror.KEY_SHAPE.sub("<a key, not printed>", str(text))
+    text = re.sub(r"-----BEGIN [A-Z ]*-----.*", "<a key, not printed>", text, flags=re.S)
+    return mirror.redact(text)
+
+
+def said_with(out, mark):
+    """The first line of `out` that holds `mark`, or nothing when no line does."""
+    return next((line for line in out.splitlines() if mark in line), "")
+
+
+def running_test():
+    """The name of the test method this call is made from, read from the call stack."""
+    f = sys._getframe(1)
+    while f is not None:
+        me = f.f_locals.get("self")
+        if isinstance(me, unittest.TestCase) and f.f_code.co_name == getattr(me, "_testMethodName", None):
+            return f.f_code.co_name
+        f = f.f_back
+    raise AssertionError("called from no running test")
+
+
+def _say(head, name, case, words):
+    lead = "" if name in _written else "\n"           # the runner's own line may stand open before the first
+    _written.add(name)
+    sys.stderr.write(f"{lead}{head} {name} | {not_printable(case)} | {not_printable(words)[:160]}\n")
+    sys.stderr.flush()
+
+
+def planted_refused(case, refusal):
+    """A planted case was refused: `refusal` is what the code under test gave back (words, a list of what it
+    refused, an exception). Nothing, or an empty answer, means the case was accepted: that fails the test and no
+    line is written. Returns the refusal."""
+    name = running_test()
+    if refusal is None or refusal is False or (isinstance(refusal, (str, list, tuple, dict, set)) and not refusal):
+        raise AssertionError(f"{case}: planted, but accepted ({refusal!r})")
+    words = str(refusal) if isinstance(refusal, (str, BaseException)) else repr(refusal)
+    first = next((line.strip() for line in words.splitlines() if line.strip()), "")
+    _say("PLANTED", name, case, f"refused: {type(refusal).__name__}: {first}")
+    return refusal
+
+
+def not_refused_here(case, why):
+    """A planted case this machine cannot refuse (it needs what is not here): said, never counted as refused."""
+    _say("NOT REFUSED HERE", running_test(), case, f"not run here: {why}")
+
+
 def refuse_words(unit):
     """systemctl's words for a stop a unit's RefuseManualStop=yes refuses, on standard error. RECORDED on systemd
     255 (a stock Ubuntu 24.04 guest, 2026-11-26), the forge's unit's two lines word for word."""
@@ -9435,6 +9501,7 @@ class G9(unittest.TestCase):
         self.assertIsNone(re.search(r'(subprocess\.\w+|run)\(\s*f?"(sudo|doas|pkexec|su) ', src))
         self.assertIn("needs no administrator rights", fread(os.path.join(ROOT, "README.md")))
 
+    @plants(21)
     def test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install(self):
         """WSM_HOME is a person's setting. Setup and uninstall refuse it when this computer's service for the skill
         runs another home's copy: nothing changed, the home that install uses said, and the one next step."""
@@ -9461,15 +9528,18 @@ class G9(unittest.TestCase):
                     for q in (mirror.paths(other), mirror.paths(None)):         # each service's copy is there, as it runs (M144)
                         os.makedirs(os.path.dirname(q["script"]), exist_ok=True)
                         shutil.copyfile(SCRIPT, q["script"])
-                    for text, want in ((service_text(other), f"WSM_HOME={shlex.quote(other)} python3 -I "
-                                        f"{shlex.quote(mirror.paths(other)['script'])}"),
-                                       (service_text(None), "unset WSM_HOME, then run python3 -I "
-                                        f"{shlex.quote(mirror.paths(None)['script'])}"),
-                                       ("[Service]\n", "could not be read")):
+                    for kind, text, want in (("another home's service", service_text(other),
+                                              f"WSM_HOME={shlex.quote(other)} python3 -I "
+                                              f"{shlex.quote(mirror.paths(other)['script'])}"),
+                                             ("the service of the copy with no home set", service_text(None),
+                                              "unset WSM_HOME, then run python3 -I "
+                                              f"{shlex.quote(mirror.paths(None)['script'])}"),
+                                             ("a service file with no start line", "[Service]\n", "could not be read")):
                         with open(f, "w") as fh:
                             fh.write(text)
                         for cmd in (["setup", "--linger"], ["setup", "--dry-run"], ["uninstall"]):
                             rc, out = quiet(mirror.main, cmd)
+                            case = f"{name[0]}: {kind}, {' '.join(cmd)}"
                             if text == "[Service]\n" and mirror.system()[0] == "darwin":
                                 # M150/M152: not a property list, so the tool's own reader could not read it either:
                                 # the step is the move, never "read that file"; uninstall, with launchd's answer for
@@ -9480,6 +9550,7 @@ class G9(unittest.TestCase):
                                     self.assertEqual(rc, 3, (cmd, out))
                                     self.assertIn("Nothing was removed and nothing was taken off.", out)
                                     self.assertEqual(fread(f), text)
+                                    planted_refused(case, said_with(out, "Nothing was removed"))
                                     continue
                             if text == "[Service]\n" and mirror.system()[0] != "darwin":
                                 # M153 (G9.17): on Linux the unit opens and systemd shows no start line: it runs
@@ -9496,12 +9567,14 @@ class G9(unittest.TestCase):
                                     self.assertEqual(rc, 2, (cmd, out))
                                     self.assertIn("move it out of that folder", out)
                                     self.assertIn("Nothing was changed.", out)
+                                    planted_refused(case, said_with(out, "Nothing was changed."))
                                 continue
                             self.assertEqual(rc, 2, (cmd, out))
                             self.assertIn("Nothing was changed.", out)
                             self.assertIn(want, out)
                             self.assertEqual(fread(f), text)
                             self.assertFalse(os.path.exists(p["data"]), "nothing made")
+                            planted_refused(case, said_with(out, "Nothing was changed."))
                     # The control: the service of this home's own copy, as the skill wrote it, is no reason to stop.
                     with open(f, "w") as fh:
                         fh.write(service_text(os.environ["WSM_HOME"]))
@@ -9520,6 +9593,8 @@ class G9(unittest.TestCase):
                         rc, out = quiet(mirror.main, cmd)
                         if cmd[0] == "setup":
                             self.assertNotEqual(rc, 0, (cmd, out))
+                            planted_refused(f"{name[0]}: the service file changed since it was written, setup",
+                                            said_with(out, "not as the skill wrote it"))
                         else:
                             self.assertEqual(rc, 0, (cmd, out))
                             self.assertIn("It is switched off; look at it, and keep or delete it as you choose.", out)
@@ -9538,6 +9613,8 @@ class G9(unittest.TestCase):
                         rc, out = quiet(mirror.main, ["setup", "--dry-run"])
                         self.assertEqual(rc, 2, out)
                         self.assertIn(f"Stopped: {p['data']} is not yours alone (other accounts can write in it)", out)
+                        planted_refused(f"{name[0]}: a data folder other accounts can write in, setup",
+                                        said_with(out, "is not yours alone"))
                     finally:
                         os.chmod(p["data"], mode & 0o777)
         finally:
@@ -11846,13 +11923,20 @@ class G10(unittest.TestCase):
                 self.assertIn(word, before, f"{name}: step 0")
             self.assertNotIn("does not work", before, name)
 
+    @plants(13)
     def test_G10_10_public_text_names_roles_never_our_own_labels(self):
         """The family's rule 18: public text names kinds and roles ('another program sharing the login', 'a sister
-        skill'), never our own labels for how we work. The words are built here so this file does not hold them."""
-        ours = [re.compile(r"\b" + w + r"\b", re.I) for w in ("la" + "nes?", "fl" + "eet", "test-" + "now", "board-" + "say",
-                                                           "bo" + "ss", "(?:his|her) (?:words?|rulings?)", "ve" + "ron",
-                                                           "her" + "dr", "(?:windy|kit) ?0")]
-        ours += [re.compile(r"\b" + w + r"\b") for w in ("Gr" + "ant", "Ru" + "ss", "Al" + "ex", "Bi" + "ll")]   # names
+        skill'), never our own labels for how we work. The words are built here so this file does not hold them.
+        M228: each pattern is planted, as a line made from the pattern itself, and seen refused by the same reader
+        the scan uses; the log names the pattern by its number, never the word."""
+        ours = own_labels()
+        self.assertEqual(len(ours), 13, "the scan's patterns could not be read")
+        for i, p in enumerate(ours, 1):
+            line = sample_of(p)
+            self.assertTrue(p.search(line), f"pattern {i} of {len(ours)}: no line could be made from it to plant")
+            hits = labels_found({"planted.md": "a first line\n" + line + "\n"}, ours)
+            self.assertIn(("planted.md:2", i), hits, f"pattern {i}: the reader misses a planted line")
+            planted_refused(f"pattern {i} of {len(ours)}", [w for w, n in hits if n == i])
         files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split()
         if not files:                                  # a copy with no .git (a test box): every file but caches
             files = [os.path.relpath(os.path.join(d, n), ROOT) for d, ds, ns in os.walk(ROOT)
@@ -11866,11 +11950,10 @@ class G10(unittest.TestCase):
                 text = fread(os.path.join(ROOT, name))
             except UnicodeDecodeError:
                 continue
-            for n, line in enumerate(text.splitlines(), 1):
-                if any(p.search(line) for p in ours):
-                    found.append(f"{name}:{n}")
+            found += sorted({w for w, _ in labels_found({name: text}, ours)})
         self.assertEqual(found, [])
 
+    @plants(5)
     def test_G10_12_a_ruling_says_whose_word_it_was_by_role(self):
         """M56 (the family's rule 18 and principle 9, 2026-11-23): a ruling says whose word it really was, by role.
         The owner is the person whose project this is; the maintainer is who rules day to day. An exception begins
@@ -11880,8 +11963,12 @@ class G10(unittest.TestCase):
         made_up = {"id": "X1", "ship_in": "0.1.0", "stand_in": "GitHub", "proven": ""}
         for named in ("By the maintainer's word, 2026-11-23: why, and when.", "By the owner's word, 2026-11-23: why."):
             self.assertEqual(stand_ins_unproven([dict(made_up, exception=named)], v("0.1.0")), [], named)
-        for not_named in ("By the owner's word", "By h" + "is word, why.", "By a la" + "ne's word, why.", "why, and when.", " "):
-            self.assertEqual(stand_ins_unproven([dict(made_up, exception=not_named)], v("0.1.0")), ["X1"], not_named)
+        for case, not_named in (("the role, and nothing after it", "By the owner's word"),
+                                ("a word that names no role", "By h" + "is word, why."),
+                                ("one of our own labels in place of a role", "By a la" + "ne's word, why."),
+                                ("no one's word", "why, and when."), ("blank", " ")):
+            self.assertEqual(planted_refused(case, stand_ins_unproven([dict(made_up, exception=not_named)], v("0.1.0"))),
+                             ["X1"], case)
         for r in rows["rows"]:
             for k in ("exception", "moved_why"):
                 if r.get(k) and r[k].startswith("By "):
@@ -11894,6 +11981,7 @@ class G10(unittest.TestCase):
             self.assertIn(f'"{w}"', rule)
         self.assertIn("an owner's exception is moved only by the owner, a maintainer's by the maintainer or the owner", rule)
 
+    @plants(8)
     def test_G10_13_our_own_catalog_entry_is_pinned_once_a_version_is_released(self):
         """M57 (the family's rule 16, corrected 2026-11-23): this repository's own catalog file stays, and its entry
         never hands out unreleased code under a released label. `./` stands only while no version older than this one
@@ -11906,23 +11994,26 @@ class G10(unittest.TestCase):
               ({"source": "./"}, "0.1.0", ["0.1.0 (2026-11-24)"]),
               (url("v0.1.0"), "0.1.0", ["0.1.0 (2026-11-24)"]),
               (url("v0.1.0"), "0.1.1", ["0.1.1 (2026-12-01)", "0.1.0 (2026-11-24)"])]
-        wrong = [({"source": "./"}, "0.1.1", ["0.1.1 (2026-12-01)", "0.1.0 (2026-11-24)"]),
-                 (url("v0.1.1"), "0.1.0", ["0.1.0 (2026-11-24)"]),
-                 (url("v0.1.1"), "0.1.0", ["0.1.1 (2026-12-01)", "0.1.0 (2026-11-24)"]),
-                 (url("v0.0.9"), "0.1.0", ["0.1.0 (2026-11-24)"]),
-                 (url("0.1.0"), "0.1.0", ["0.1.0 (2026-11-24)"]),
-                 (url("v0.1.0", sha="abc123"), "0.1.0", ["0.1.0 (2026-11-24)"]),
-                 (url("v0.1.0", u="http://github.com/TheWindstorm/windstorm-mirror-for-github.git"), "0.1.0", ["0.1.0"]),
-                 ({"source": "https://github.com/TheWindstorm/windstorm-mirror-for-github.git"}, "0.1.0", ["0.1.0"])]
+        wrong = [("'./' after a release", {"source": "./"}, "0.1.1", ["0.1.1 (2026-12-01)", "0.1.0 (2026-11-24)"]),
+                 ("a ref not released", url("v0.1.1"), "0.1.0", ["0.1.0 (2026-11-24)"]),
+                 ("a ref newer than this version", url("v0.1.1"), "0.1.0", ["0.1.1 (2026-12-01)", "0.1.0 (2026-11-24)"]),
+                 ("a ref no release has", url("v0.0.9"), "0.1.0", ["0.1.0 (2026-11-24)"]),
+                 ("a ref without its v", url("0.1.0"), "0.1.0", ["0.1.0 (2026-11-24)"]),
+                 ("a short sha", url("v0.1.0", sha="abc123"), "0.1.0", ["0.1.0 (2026-11-24)"]),
+                 ("an http url", url("v0.1.0", u="http://github.com/TheWindstorm/windstorm-mirror-for-github.git"),
+                  "0.1.0", ["0.1.0"]),
+                 ("a bare url string", {"source": "https://github.com/TheWindstorm/windstorm-mirror-for-github.git"},
+                  "0.1.0", ["0.1.0"])]
         for e, ver, heads in ok:
             self.assertIsNone(catalog_entry_wrong(e, ver, heads), (e, ver))
-        for e, ver, heads in wrong:
-            self.assertIsNotNone(catalog_entry_wrong(e, ver, heads), (e, ver))
+        for case, e, ver, heads in wrong:
+            planted_refused(case, catalog_entry_wrong(e, ver, heads))
         entry = [p for p in jload(os.path.join(ROOT, ".claude-plugin", "marketplace.json"))["plugins"]
                  if p["name"] == "windstorm-mirror-for-github"][0]
         heads = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
         self.assertIsNone(catalog_entry_wrong(entry, version(), heads, git_commit_of(ROOT)))
 
+    @plants(3)
     def test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to(self):
         """M57, rule 16 (seen 2026-11-23 on Claude Code 2.1.323 and 2.1.330): an annotated tag's own id as the sha is
         refused, and a ref that disagrees with its sha is installed by the sha without a word. In a real clone with
@@ -11941,11 +12032,12 @@ class G10(unittest.TestCase):
             pin = lambda sha, ref="v0.1.0": {"source": {"source": "url", "ref": ref, "sha": sha,
                                                         "url": "https://github.com/TheWindstorm/windstorm-mirror-for-github.git"}}
             self.assertIsNone(catalog_entry_wrong(pin(commit), "0.1.0", heads, git_commit_of(d)))
-            for sha in (tag_id, first):
-                why = catalog_entry_wrong(pin(sha), "0.1.0", heads, git_commit_of(d))
-                self.assertIsNotNone(why, sha); self.assertIn(commit, why)
+            for case, sha in (("the annotated tag's own id", tag_id), ("another commit", first)):
+                why = planted_refused(case, catalog_entry_wrong(pin(sha), "0.1.0", heads, git_commit_of(d)))
+                self.assertIn(commit, why)
             g("tag", "-d", "v0.1.0")
-            self.assertIn("not in this clone", catalog_entry_wrong(pin(commit), "0.1.0", heads, git_commit_of(d)) or "")
+            self.assertIn("not in this clone", planted_refused("a tag not in this clone", catalog_entry_wrong(
+                pin(commit), "0.1.0", heads, git_commit_of(d))))
 
     def test_G10_11_the_cold_starts_are_the_first_evals_as_cases(self):
         """The family's rule 13: the cold-start runs, written as cases, are the first evals. Each case loads in
@@ -12183,6 +12275,30 @@ time.sleep(600)
             shutil.rmtree(marker, ignore_errors=True)
 
 
+def own_labels():
+    """G10.10's patterns: our own labels and names, which public text never holds. Built here so this file does
+    not hold the words."""
+    ours = [re.compile(r"\b" + w + r"\b", re.I) for w in ("la" + "nes?", "fl" + "eet", "test-" + "now", "board-" + "say",
+                                                       "bo" + "ss", "(?:his|her) (?:words?|rulings?)", "ve" + "ron",
+                                                       "her" + "dr", "(?:windy|kit) ?0")]
+    ours += [re.compile(r"\b" + w + r"\b") for w in ("Gr" + "ant", "Ru" + "ss", "Al" + "ex", "Bi" + "ll")]   # names
+    return ours
+
+
+def labels_found(texts, ours):
+    """[(name:line, pattern number from 1)] for each line of each text a pattern finds."""
+    return [(f"{name}:{n}", i) for name in sorted(texts) for n, line in enumerate(texts[name].splitlines(), 1)
+            for i, p in enumerate(ours, 1) if p.search(line)]
+
+
+def sample_of(pattern):
+    """A line made from the pattern itself (its first choice of each group, every optional letter kept), so a
+    planted case needs no word this file does not already hold."""
+    s = pattern.pattern.replace(r"\b", "")
+    s = re.sub(r"\(\?:([^|)]*)(?:\|[^)]*)?\)", r"\1", s)
+    return re.sub(r"(.)\?", r"\1", s)
+
+
 def stand_ins_unproven(rows, at):
     """T2: the rows due at version `at` whose test leans on a stand-in and that no real machine has proven."""
     return [r["id"] for r in rows if v(r["ship_in"]) <= at and r.get("stand_in", "none") != "none"
@@ -12406,6 +12522,7 @@ class Promises(unittest.TestCase):
             if v(r["ship_in"]) < self.version:
                 self.assertTrue(r.get("proven"), f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet")
 
+    @plants(1)
     def test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag(self):
         """Rule 3 (the family's): a row whose test leans on a stand-in's idea of how GitHub, the service manager,
         a Mac or an older Python answers is seen to hold on a real machine before its version is tagged, not only
@@ -12414,7 +12531,8 @@ class Promises(unittest.TestCase):
         for r in self.rows:
             self.assertTrue(r.get("stand_in"), f"{r['id']}: say what its test stands in for, or 'none'")
         made_up = {"id": "X1", "ship_in": "0.1.0", "stand_in": "GitHub", "proven": ""}
-        self.assertEqual(stand_ins_unproven([made_up], v("0.1.0")), ["X1"])
+        self.assertEqual(planted_refused("a row due, leaning on a stand-in, with no proven line",
+                                         stand_ins_unproven([made_up], v("0.1.0"))), ["X1"])
         self.assertEqual(stand_ins_unproven([made_up], v("0.0.0")), [])
         self.assertEqual(stand_ins_unproven([dict(made_up, proven="2026-11-23, a stock VM")], v("0.1.0")), [])
         self.assertEqual(stand_ins_unproven([dict(made_up, stand_in="none")], v("0.1.0")), [])
@@ -12627,13 +12745,15 @@ class Strand(unittest.TestCase):
         self.assertEqual(named - real - to_build, set(), "the plan names tests that do not exist")
         self.assertEqual(codon_tests - named, set(), "tests with no codon in the plan")
 
+    @plants(1)
     def test_T8_every_row_number_a_text_names_is_a_row(self):
         """The family's rule 34 (2026-11-25, M130): every row number this tree's README, plan, rows, scripts or tests
         name is a row in this same tree's PROMISES.json (seen: M124 and M127 named here, and their rows only on the
         rows branch). Seen red first on a planted number, here, every run."""
         ids = {r["id"] for r in jload(os.path.join(ROOT, "PROMISES.json"))["rows"]}
         planted = "M" + str(10 ** 6)                          # built here, so this file names no such row
-        self.assertEqual(rows_not_here({"planted.md": f"as row {planted} says; rows M93-M98"}, {"M93", "M98"}),
+        self.assertEqual(planted_refused("a row number no row holds", rows_not_here(
+            {"planted.md": f"as row {planted} says; rows M93-M98"}, {"M93", "M98"})),
                          [(planted, "planted.md:1")], "the reader misses a planted number")
         texts = {}
         for top, dirs, files in os.walk(ROOT):
@@ -12649,6 +12769,7 @@ class Strand(unittest.TestCase):
         self.assertIn(os.path.join("scripts", "mirror.py"), texts)
         self.assertEqual(rows_not_here(texts, ids), [], "a text names a row this tree's PROMISES.json does not hold")
 
+    @plants(3)
     def test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else(self):
         """M131 (a reviewer's read of CI, 2026-11-25): with the rule 3 gate red by design in every leg, a second red
         in a leg (G9.8, once) stood behind it. The legs run the whole suite but that one test, and a job of its own
@@ -12661,11 +12782,13 @@ class Strand(unittest.TestCase):
         self.assertEqual(whole - apart, {RULE3_GATE}, "the flag sets apart another test, or none")
         self.assertIn(RULE3_GATE, plan_proofs() | row_tests())
         # The flag takes nothing else: no name, no --gate-only beside it.
-        for extra in (["G1"], ["--gate-only", "test_T3_a_commits_checks_run_once"]):
+        for case, extra in (("the flag with a test's name beside it", ["G1"]),
+                            ("the flag with --gate-only beside it", ["--gate-only", "test_T3_a_commits_checks_run_once"])):
             r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), APART_FLAG, *extra],
                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
                                env={k: v for k, v in os.environ.items() if k != "WSM_TEST_REPORT"})
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr[-800:])
+            planted_refused(case, r.stderr.strip())
         # The join leaves it out only when every report says it was set apart.
         with tempfile.TemporaryDirectory(prefix="wsm-join-") as d:
             proofs = sorted((plan_proofs() | row_tests()) - {RULE3_GATE})
@@ -12679,6 +12802,8 @@ class Strand(unittest.TestCase):
                 self.assertEqual(join_reports([report(1, [RULE3_GATE]), report(2, [RULE3_GATE])], 2), 0)
                 self.assertEqual(join_reports([report(3, [RULE3_GATE]), report(4, [])], 2), 1)
             self.assertIn(f"GATE: {RULE3_GATE} passed on none", out.getvalue())
+            planted_refused("one job's report that did not set it apart",
+                            [x for x in out.getvalue().splitlines() if x.startswith("GATE:")])
         # The workflow: every leg sets it apart, one job of its own runs it, the join waits on the legs.
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
         jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
@@ -12688,6 +12813,80 @@ class Strand(unittest.TestCase):
         self.assertIn(f"run: python -I tests/test_mirror.py -v --gate-only {RULE3_GATE}\n", job["rule-3-gate"])
         self.assertNotIn("needs:", job["rule-3-gate"])
         self.assertEqual(wf.count(APART_FLAG), 2)
+
+    def test_T1_each_planted_case_says_in_the_log_that_it_was_refused(self):
+        """M228 (2026-12-05): the tests that hold a refusal with planted cases printed only 'ok', so no job log
+        showed a planted case refused. Each such test says how many cases it plants; one run of them all, by name,
+        must write exactly that many PLANTED lines for each, by its name, and pass. A planted case that is accepted
+        fails and writes no line; a value shaped like a key is never printed (the log is public)."""
+        key = "ghp_" + "K4" * 18                               # made up here, the shape of a real one
+
+        class Planted(unittest.TestCase):
+            def case_accepted(self):
+                planted_refused("a case the code accepted", [])
+
+            def case_key(self):
+                planted_refused("a case that plants a key", f"refused: {key} is not this account's")
+                planted_refused("a password", "password: not-a-real-one")
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(
+                unittest.TestSuite([Planted("case_accepted"), Planted("case_key")]))
+        said = err.getvalue()
+        self.assertEqual([t.id().rsplit(".", 1)[-1] for t, _ in r.failures], ["case_accepted"])
+        self.assertIn("planted, but accepted", r.failures[0][1])
+        self.assertNotIn("a case the code accepted", said)
+        self.assertEqual(re.findall(r"^PLANTED (\w+) \| ", said, re.M), ["case_key", "case_key"])
+        self.assertNotIn(key, said)
+        self.assertNotIn("not-a-real-one", said)
+        self.assertIn("<a key, not printed>", said)
+        # Each test that says how many it plants, run once, all together, by name.
+        tests = collected_tests()
+        want = {n: getattr(c, n).planted for n, c in tests.items() if hasattr(getattr(c, n), "planted")}
+        self.assertEqual(sorted(want), sorted(PLANTED_TESTS), "a test plants cases and says no count, or the reverse")
+        for n in want:                                    # a second check, on the source: the helper is called
+            self.assertIn("planted_refused(", inspect.getsource(getattr(tests[n], n)), n)
+        with tempfile.TemporaryDirectory(prefix="wsm-planted-") as d:
+            seen = os.path.join(d, "outcome.json")
+            env = {k: val for k, val in os.environ.items() if k != "WSM_TEST_REPORT"}
+            env["WSM_OUTCOME"] = seen
+            r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
+                                *[f"{tests[n].__name__}.{n}" for n in sorted(want)]],
+                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=1800)
+            outcome = jload(seen)
+        planted = PLANTED_LINE.findall(r.stderr)
+        not_here = NOT_REFUSED_HERE_LINE.findall(r.stderr)
+        required = bool(os.environ.get("WSM_REQUIRE_GITEA"))
+        skipped_here = []
+        for n, count in sorted(want.items()):
+            o = outcome.get(n) or "never ran"
+            reason = o[len("skipped: "):] if o.startswith("skipped: ") else None
+            if not required and reason in HONEST_SKIPS and HONEST_SKIPS[reason]():
+                self.assertLessEqual(planted.count(n) + not_here.count(n), count, n)   # it stopped part-way
+                skipped_here.append(n)
+                continue
+            if n != RULE3_GATE:            # the rule 3 gate's colour is its own job's (T9); its lines count here
+                self.assertEqual(o, "passed", f"{n}\n{r.stderr[-3000:]}")
+            if required:
+                self.assertEqual((planted.count(n), not_here.count(n)), (count, 0), n)
+            else:
+                self.assertEqual(planted.count(n) + not_here.count(n), count, n)
+                skipped_here += [n] * not_here.count(n)
+        self.assertEqual(sorted(set(planted + not_here) - set(want)), [], "a line names a test that says no count")
+        self.assertNotIn(key, r.stderr)
+        # The outcome file is written only when WSM_OUTCOME names it: a run without it writes nothing new.
+        with tempfile.TemporaryDirectory(prefix="wsm-planted-") as d:
+            env = {k: val for k, val in os.environ.items() if k not in ("WSM_TEST_REPORT", "WSM_OUTCOME")}
+            env.update(TMPDIR=d, HOME=d)
+            quiet_run = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
+                                        "Package.test_the_script_and_the_plugin_carry_the_same_version"],
+                                       capture_output=True, text=True, env=env, cwd=d, stdin=subprocess.DEVNULL,
+                                       timeout=300)
+            self.assertEqual(quiet_run.returncode, 0, quiet_run.stderr[-2000:])
+            self.assertEqual(os.listdir(d), [], "a run without WSM_OUTCOME wrote a file")
+        if skipped_here:                                  # never a pass: what this machine could not refuse
+            raise unittest.SkipTest("no real pinned Gitea for this system")
 
     def test_T3_a_commits_checks_run_once(self):
         """M43 (the family's rule 17, 2026-11-23): one stack of pull requests queued 17 runs, each commit twice,
@@ -12700,6 +12899,7 @@ class Strand(unittest.TestCase):
         self.assertEqual([l.strip() for l in block.splitlines() if l.strip()],
                          ["pull_request:", "push:", "branches: [main, 'release-*']"])
 
+    @plants(16)
     def test_the_gate_refuses_every_way_a_test_can_hide(self):
         """M19: one real test, hidden each way a sister skill found, in a throwaway copy of the suite. The gate
         (`--gate-only`) must refuse each one, and accept the copy left as it is."""
@@ -12759,9 +12959,11 @@ class Strand(unittest.TestCase):
                     # condition never holds, so there it is refused, and the join needs a pass on some job.
                     self.assertEqual(r.returncode, 0, said)
                     self.assertIn("Not run here (1)", r.stdout, said)
+                    not_refused_here(case, "no real pinned Gitea for this system")
                 else:
                     self.assertNotEqual(r.returncode, 0, f"{case}: the gate let it through\n{said}")
                     self.assertIn("GATE:", r.stdout, f"{case}: refused, but not by the gate\n{said}")
+                    planted_refused(case, [x for x in r.stdout.splitlines() if x.startswith("GATE:")])
 
     def test_no_codon_is_used_twice_in_the_plan(self):
         import collections
@@ -12932,6 +13134,15 @@ def row_tests():
 # T9 (M131): the family's rule 3 gate runs in a job of its own, so the legs' colour says the suite and that job's
 # colour says the proofs on real machines. Only this one test can be set apart, and only with this flag.
 RULE3_GATE = "test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag"
+# M228: the tests that hold a refusal with planted cases (rows M19, M40, M45, M56, M57, M75, M130 and M131)
+PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
+                 "test_G10_10_public_text_names_roles_never_our_own_labels",
+                 "test_G10_12_a_ruling_says_whose_word_it_was_by_role",
+                 "test_G10_13_our_own_catalog_entry_is_pinned_once_a_version_is_released",
+                 "test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to",
+                 "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
+                 "test_T8_every_row_number_a_text_names_is_a_row",
+                 "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else")
 APART_FLAG = "--without-rule3-gate"
 
 
@@ -12992,6 +13203,9 @@ def main(argv):
     else:
         suite = without(unittest.defaultTestLoader.loadTestsFromModule(me), RULE3_GATE if apart else None)
     result = unittest.TextTestRunner(verbosity=verbosity, resultclass=Recorder, stream=sys.stderr).run(suite)
+    if os.environ.get("WSM_OUTCOME"):                 # M228: what the runner saw of each test, for the test that asks
+        with open(os.environ["WSM_OUTCOME"], "w", encoding="utf-8") as f:
+            json.dump(result.outcome, f)
     if args and not gate_only:
         print("A part of the suite was run, so the gate was not applied.", file=sys.stderr)
         return 0 if result.wasSuccessful() else 1
