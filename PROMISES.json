@@ -3610,6 +3610,38 @@
    "moved_why": "",
    "seen": "2026-12-05 UTC, read in this repository and on Linux (Python 3.12.3): the suite has no time limit of its own, and it stops what it started with terminate(), then kill() after 10 seconds, on the started process alone. A planted program that had started a child of its own, stopped that way, left its child alive; stopped as a process group, it left nothing. A forge stopped by force could leave its own git processes the same way.",
    "promise": "The gate has a time limit of its own. When it is reached, the gate ends the whole tree of processes the suite started, never the started process alone: a process group on Linux and macOS, a Job Object on Windows. It then fails with words that name the limit. Its test plants a program that leaves a child running and reads that the child is gone after the limit, on every system the gate runs on."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M230",
+   "codon": "G10.17",
+   "seen": "2026-12-05 UTC, the family's rule 46: a person's own Claude Code session installed skills of the family into another person's agent that is reached through a chat app, as that agent's account, after reading each README's first 60 lines. This README's first 20 lines speak only to the agent inside such a gateway (its step 0), and say nothing to a session that installs for someone else.",
+   "promise": "Within the README's first 20 lines, a sentence tells any reader, a session installing for someone else included, that the skill is built for a person's own Claude Code, has not been tried inside an agent that its person reaches through a chat app (OpenClaw, Hermes or another gateway), and that nothing of it should be installed into one. A test reads that sentence there. Once the skill has been seen inside such an agent, the sentence says what was seen instead."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M231",
+   "codon": "G10.18",
+   "seen": "2026-12-05 UTC, read in this repository against the family's rule 46: in a session with no person in it (print mode, an sdk entrypoint, no terminal), no hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook (no 'hooks' in .claude-plugin/plugin.json, no hooks file or folder), and no test read that.",
+   "promise": "The plugin ships no hook, so in a session with no person in it nothing of the skill speaks to the model unasked; a test reads that the manifest names no hooks and that no hooks file or folder is in the plugin. A hook added later tells such a session apart by Claude Code's own facts (print mode, an sdk entrypoint, no terminal), never by a gateway's name, and there hands the model no words meant for a person at a terminal, swallows no prompt and names no command that only such a person can type."
   }
  ],
  "declined": []
