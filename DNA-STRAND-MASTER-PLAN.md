@@ -451,6 +451,7 @@ planned for the version being released stays unbuilt (the maintainer's ruling, 2
 | T8 | Every row number this tree's README, plan, rows, scripts or tests name is a row in this same tree's PROMISES.json; the reader is proven on a planted number each run (the family's rule 34; M130). | `test_T8_every_row_number_a_text_names_is_a_row` |
 | T9 | The rule 3 gate runs in a CI job of its own: the legs run the whole suite apart from that one test, by a flag that sets apart that test only and takes nothing else, and the join leaves it out only when every leg says so (M131). | `test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else` |
 | T10 | Each row's test is its own: the gate refuses a test that two rows name, save one exception held by its name with its reason in the same line, never a pattern (M142). | `test_T10_no_test_is_named_by_two_rows` *(to build)* |
+| T11 | The gate has a time limit of its own, and at the limit it ends the whole tree of processes the suite started, never the started process alone (a process group on Linux and macOS, a Job Object on Windows), then fails naming the limit; its test plants a program that leaves a child running and reads that the child is gone (the family's rule 14; M229). | `test_T11_the_gate_limit_ends_the_whole_tree` *(to build)* |
 
 ## Proven by hand on real machines, not by a test
 
