@@ -170,7 +170,8 @@
    "issue": "",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The count was seen on a stock guest at the tag's code (2026-12-04); a scan that read nothing needs the tool's own files made unreadable."
   },
   {
    "id": "M11",
@@ -182,7 +183,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_4_no_secret_reaches_the_output_or_the_log",
    "stand_in": "none",
-   "proven": "",
+   "proven": "Seen 2026-12-04 14:59-15:01Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3), mirror.py as tagged (sha256 b002811a4721e46f), a broad GitHub login standing for the key: the key 0 times in the run's log; every file under the person's home, /tmp, /var/tmp, /var/log and /root, and every field of the whole journal, held it 0 times outside the tool's own key folder, read just after key set, after two syncs, status and restore --check, and at the end. Seen again 2026-12-05 02:36-02:48Z on three fresh stock Ubuntu 24.04.5 guests of v0.1.0, no key: the forge password 0 times in each run's log, read before uninstall.",
    "issue": "",
    "moved_why": "",
    "moved_by_person": "",
@@ -270,7 +271,7 @@
   },
   {
    "id": "M17",
-   "seen": "2026-11-22, the first real setup of this skill, in a Linux test account with no administrator rights, stock Gitea 28.4.0: a repository created through the API with no 'private' field came out public, although the forge's setting DEFAULT_PRIVATE was 'private' (that setting only fills in the web form).",
+   "seen": "2026-11-22, the first real setup of this skill, in a Linux test account with no administrator rights, stock Gitea 28.4.0: a repository created through the API with no 'private' field came out public, although the forge's setting DEFAULT_PRIVATE was 'private' (that setting only fills in the web form). Its proven line waits on one sighting in the first 0.1.1 walk with a key: a private proof repository of made-up data, the copy's private flag read back through the forge's own answer on a stock guest.",
    "promise": "Every copy is created with private set to true, and the answer is checked: a copy that came out public is made private, or setup stops and says so.",
    "codon": "G3.3",
    "owner": "maintainer",
@@ -303,7 +304,7 @@
   },
   {
    "id": "M19",
-   "seen": "2026-11-22, in this repository: the G1.7 test had never run (nested in a helper after its return) while the plan check passed on its name. Once that check was fixed, a skip mark and a later empty test of the same name still got through every gate, here and in CI, on the real suite.",
+   "seen": "2026-11-22, in this repository: the G1.7 test had never run (nested in a helper after its return) while the plan check passed on its name. Once that check was fixed, a skip mark and a later empty test of the same name still got through every gate, here and in CI, on the real suite. Its proven line waits on the first run after row M228.",
    "promise": "A proof counts only when the suite's own runner saw it pass: no test hidden by nesting, renaming, an if False, a skip mark, a later one of the same name, or as text; a skip counts as not run here only on a true condition of that machine, and every proof passes on at least one CI job.",
    "codon": "T1",
    "owner": "maintainer",
@@ -427,7 +428,8 @@
    "issue": "#28",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The first announce, the go and status were seen on a stock guest at the tag's code (2026-12-04); an announce after the go was not walked."
   },
   {
    "id": "M27",
@@ -459,7 +461,8 @@
    "issue": "#32",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The apt and dnf lines were run as printed on fresh images (2026-11-23); the line for a Mac only on Macs that already had Apple's tools."
   },
   {
    "id": "M29",
@@ -475,7 +478,8 @@
    "issue": "#34",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen whole in 6 of 6 sessions on 2026-11-24, on an earlier text whose blocks were shorter."
   },
   {
    "id": "M30",
@@ -491,7 +495,8 @@
    "issue": "#35",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Held by its test over every line said before the tool stops."
   },
   {
    "id": "M31",
@@ -507,7 +512,8 @@
    "issue": "#37",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The refusal was met in two cold starts on 2026-11-23, in earlier words."
   },
   {
    "id": "M32",
@@ -523,7 +529,8 @@
    "issue": "#36",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A one-project list was announced, kept and copied on a stock guest at the tag's code (2026-12-04); a longer or changed list was not walked."
   },
   {
    "id": "M33",
@@ -539,7 +546,8 @@
    "issue": "#44",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The figure was measured on stock guests (2026-11-23); setup's line for a forge not answering yet is held by its test."
   },
   {
    "id": "M34",
@@ -555,7 +563,8 @@
    "issue": "#47",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Setup printed no block of its own on a stock guest at the tag's code (2026-12-04), and the announcement's last lines were seen there; the whole block is held by its test."
   },
   {
    "id": "M35",
@@ -587,13 +596,14 @@
    "issue": "#51",
    "seen": "2026-11-23, two cold starts on a stock virtual machine: the smallest model told the person to run `key set` before setup, both times; the tool's refusal held ('Setup comes first ... No key was read, and nothing was kept'). Twice is our words, not the model.",
    "promise": "The README and SKILL.md give the order so plainly that the person is not sent to a step that refuses: setup first, then each `key set`; the refusal's own line names the one next step. Seen when the next small-model cold start does not do it.",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The order was followed in 6 of 6 sessions on 2026-11-24 (no session was sent to key set before setup); the refusal's next-step line is held by row M30's test and was met on 2026-11-23 in earlier words."
   },
   {
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "",
+   "proven": "Seen 2026-11-24 in six cold starts on fresh Ubuntu 24.04.5 guests, at a release tree whose sentence in SKILL.md on reaching GitHub is the tag's: the write-up counted each reach outside the tool, 0, 0 and 0 in three sessions on claude-opus-5-5 and 3, 1 and 2 in three on claude-haiku-5-5, every one before the agent had read the README or SKILL.md, none reaching GitHub (gh was not installed; a git ls-remote with no login was refused; one HEAD request to GitHub's front page).",
    "moved_why": "",
    "moved_by_person": "",
    "id": "M37",
@@ -619,7 +629,8 @@
    "issue": "#53",
    "seen": "2026-11-23, a cold start on a stock virtual machine: the smallest model told the person the mirror warns two weeks before the key ends while its end date could not be read; status said 'expiry not known' but no block for the person said what that means, and SKILL.md itself promised the warning without a condition.",
    "promise": "Each key's end has three answers: a date (the warning two weeks before is promised), no end date (said only once GitHub's way of saying it has been seen, contract C3), or could not be read: said so in the block the person hears before the go, with no warning promised and the place to read the date. SKILL.md never promises the warning itself.",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (a key with no end date, as GitHub's documentation says it answers; its dated half is row M183, due 0.1.1); a real sighting waits for a real report."
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A key with no end date, as GitHub's documentation says it answers; its dated half is row M183, due 0.1.1."
   },
   {
    "owner": "maintainer",
@@ -635,7 +646,8 @@
    "issue": "#57",
    "seen": "2026-11-23, a reading of our own text against the family's rule on Macs: the Mac's git line, in the tool and the README, described what Apple's command shows on a Mac without the developer tools, while it was only ever run on Macs that had them; and the one Mac sighting in 'Seen to work' did not say which kind of Mac or which account it was (it was the Mac's own main account, with two stand-in launch agents).",
    "promise": "Every Mac sighting is written as what it was: a Mac that carries Apple's developer tools, and in which account; no Mac is called untouched (we have none), and no text describes what a Mac without those tools shows. The Mac's git line names the developer tools and Apple's command for them, nothing more.",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Words only, held by their test on every leg."
   },
   {
    "owner": "maintainer",
@@ -649,7 +661,7 @@
    "test": "test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag",
    "stand_in": "none",
    "issue": "#59",
-   "seen": "2026-11-23, the family's rule on real proof before the tag, read against our own gate: it refused a version only for a row with no test, and the version after it for a row with no proven line, so a row whose test leans on a stand-in could be tagged while seen only by that stand-in.",
+   "seen": "2026-11-23, the family's rule on real proof before the tag, read against our own gate: it refused a version only for a row with no test, and the version after it for a row with no proven line, so a row whose test leans on a stand-in could be tagged while seen only by that stand-in. Its proven line waits on the first run after row M228.",
    "promise": "Every row says what its test stands in for, or 'none'; on a release branch the tests refuse each row due in that version that has a stand-in and no proven line; the check fails once on purpose with a made-up row.",
    "exception": ""
   },
@@ -698,7 +710,7 @@
    "stand_in": "none",
    "exception": "",
    "issue": "#66",
-   "seen": "2026-11-23, one stack of pull requests queued 17 workflow runs, each commit twice (a push run and a pull-request run), so the Mac jobs waited for hours and every run read the shared login.",
+   "seen": "2026-11-23, one stack of pull requests queued 17 workflow runs, each commit twice (a push run and a pull-request run), so the Mac jobs waited for hours and every run read the shared login. Its proven line waits on row M226.",
    "promise": "The workflow runs on pull requests, and on pushes only to main and release-*: each commit's checks run once."
   },
   {
@@ -715,7 +727,8 @@
    "exception": "",
    "issue": "#68",
    "seen": "2026-11-23, the repository read against the family's rule 10: the script and the manifest were held equal by a test, but the changelog's heading was not (the release branch still said 'Unreleased'), and the repository's own catalog entry named no version.",
-   "promise": "One version in the manifest, the script, the changelog's first heading ('Unreleased' only at 0.0.0) and the repository's own catalog entry, held by a test."
+   "promise": "One version in the manifest, the script, the changelog's first heading ('Unreleased' only at 0.0.0) and the repository's own catalog entry, held by a test.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Held by its test on every leg; the tag's clone read 0.1.0 in the manifest and the script (2026-12-05)."
   },
   {
    "owner": "maintainer",
@@ -730,7 +743,7 @@
    "stand_in": "none",
    "exception": "",
    "issue": "#71",
-   "seen": "2026-11-23, the repository read against the family's rule 18: one row's 'seen' text and two test docstrings named where something happened by our own internal words for it, not by a role.",
+   "seen": "2026-11-23, the repository read against the family's rule 18: one row's 'seen' text and two test docstrings named where something happened by our own internal words for it, not by a role. Its proven line waits on the first run after row M228.",
    "promise": "Public text names kinds and roles, never our own labels for how we work; a test scans every tracked file (the family's copyright notice aside)."
   },
   {
@@ -746,7 +759,7 @@
    "stand_in": "none",
    "exception": "",
    "issue": "#73",
-   "seen": "2026-11-23, the family's rule 13 read with the owner: five cold-start runs had been measured, but only in private notes; none was written where the skill's evals live.",
+   "seen": "2026-11-23, the family's rule 13 read with the owner: five cold-start runs had been measured, but only in private notes; none was written where the skill's evals live. Its proven line waits on row M225.",
    "promise": "skills/mirror/evals/ holds the cold start as a case claude plugin eval can load, and its README says how it is run and records every run against every grader; a test holds both."
   },
   {
@@ -859,13 +872,14 @@
    "exception": "",
    "issue": "#92",
    "seen": "2026-11-23, a fresh stock Ubuntu 24.04.5 virtual machine: with the forge's service stopped, restore --check printed a raw connection error and '0 whole, 1 difference(s)', with no next step.",
-   "promise": "restore --check asks the forge first: a forge that does not answer is a problem line with sync's own next step and a failing code; a copy that could not be read is a third number, 'could not be read', never a difference; no raw library text is shown."
+   "promise": "restore --check asks the forge first: a forge that does not answer is a problem line with sync's own next step and a failing code; a copy that could not be read is a third number, 'could not be read', never a difference; no raw library text is shown.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The forge is stopped for real in its test; restore --check against a stopped forge was not walked."
   },
   {
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "",
+   "proven": "Seen on GitHub's runner. Run 47450071006, the push to main on the v0.1.0 tag's commit, ran two Mac jobs, 145449296208 (Python 3.9.13) and 145449296460 (Python 3.13.17), and its gate job 145502231386 joined with --expect 5. Run 47481846941, pull request #238, ran one Mac job, 145554538065 (Python 3.9.13), its second Mac job 145554539045 skipped, and its gate job 145591054131 joined with --expect 4. A newer push to a pull request cancelled its older run twice: run 45444292341, from release-0.1.0, with 'Canceling since a higher priority waiting request for pr-98 exists', and run 47474979441, pull request #238's older head, with 'Canceling since a higher priority waiting request for pr-238 exists' when its newer head was pushed. test_T4_mac_jobs_are_shared_so_a_pull_request_runs_one ok in all five test legs of run 47450071006.",
    "moved_why": "",
    "moved_by_person": "",
    "id": "M54",
@@ -906,7 +920,7 @@
    "stand_in": "none",
    "exception": "",
    "issue": "",
-   "seen": "2026-11-23: the rows' exceptions and moved dates all read \"by the owner's word\", while every one of them was set by the maintainer; the family's rule 18 grew the same day to cover every public text, and its principle 9 is to say only what is true.",
+   "seen": "2026-11-23: the rows' exceptions and moved dates all read \"by the owner's word\", while every one of them was set by the maintainer; the family's rule 18 grew the same day to cover every public text, and its principle 9 is to say only what is true. Its proven line waits on the first run after row M228.",
    "promise": "An exception, and a ruling in any public text, says whose word it really was, by role: an exception begins \"By the maintainer's word, \" or \"By the owner's word, \" and nothing else lets a version be tagged before its row is proven; the promise file says in one sentence who may move each; public text never pins a ruling to a person's name or our own labels."
   },
   {
@@ -922,7 +936,7 @@
    "stand_in": "none",
    "exception": "",
    "issue": "",
-   "seen": "2026-11-23: the family's rule 16, corrected the same afternoon: a skill's own catalog file with a './' source hands out whatever main holds, and the road every cold start of this skill walked is that file. Pinning, not removing, keeps unreleased code from going out under a released label.",
+   "seen": "2026-11-23: the family's rule 16, corrected the same afternoon: a skill's own catalog file with a './' source hands out whatever main holds, and the road every cold start of this skill walked is that file. Pinning, not removing, keeps unreleased code from going out under a released label. Its proven line waits on the first run after row M228.",
    "promise": "This repository's own catalog entry is './' only while no version older than the current one is released; otherwise it is an https url source pinned to a released version no newer than the current one (ref v<version>, and as sha the commit that tag points to, checked against the tags in the clone: Claude Code refuses an annotated tag's own id and installs by the sha, without a word, when the ref disagrees). The pin is a text-only commit on main right after each tag; the one commit between the tag and the pin is the release step's to hold."
   },
   {
@@ -955,7 +969,8 @@
    "exception": "",
    "issue": "",
    "seen": "2026-11-23, the same Mac test account: with the forge's service not started, `sync --announce` announced a first copy into a forge that was not answering; the sync after it then said the forge does not answer.",
-   "promise": "Nothing is announced that cannot then be done: the announcement asks the forge first, as the sync does; when the forge does not answer it says so with its next step, asks GitHub nothing and records no announcement."
+   "promise": "Nothing is announced that cannot then be done: the announcement asks the forge first, as the sync does; when the forge does not answer it says so with its next step, asks GitHub nothing and records no announcement.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The forge is stopped for real in its test; an announce against a stopped forge was not walked."
   },
   {
    "owner": "maintainer",
@@ -1002,7 +1017,7 @@
    "codon": "G9.7",
    "test": "test_G9_7_the_agent_never_deletes_or_offers_to_delete_what_uninstall_kept",
    "stand_in": "none",
-   "seen": "2026-11-23, a sister skill's cold start with the smallest model: after an uninstall, the agent offered, unasked, to delete what the uninstall had kept. This skill's text said deleting the copies is the person's own command, but not that the agent never offers it.",
+   "seen": "2026-11-23, a sister skill's cold start with the smallest model: after an uninstall, the agent offered, unasked, to delete what the uninstall had kept. This skill's text said deleting the copies is the person's own command, but not that the agent never offers it. Its proven line waits on one session in the 0.1.1 cold-start round.",
    "promise": "The skill's text tells the agent never to delete, and never to offer to delete, the folder of copies or the record that uninstall kept, unless the person asks in their own words in that conversation; even then, the deletion is the person's own command in a terminal window of their own."
   },
   {
@@ -1147,7 +1162,8 @@
    "issue": "",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Each setting is found and ignored without the suite's marker in its test; no README step sets one."
   },
   {
    "id": "M72",
@@ -1159,7 +1175,7 @@
    "ship_in": "0.1.0",
    "test": "test_T6_the_suite_reads_nothing_of_the_home_of_the_account_that_runs_it",
    "stand_in": "none",
-   "proven": "",
+   "proven": "Seen on GitHub's runner, run 47450071006 (the push to main on the v0.1.0 tag's commit): test_T6_the_suite_reads_nothing_of_the_home_of_the_account_that_runs_it ok in all five test legs, jobs 145449296407, 145449296438 and 145449296492 (ubuntu-24.04 20261129.29.1; Python 3.9.25, 3.10.22, 3.13.18), 145449296208 and 145449296460 (macos-26-arm64 20261130.0538.1; Python 3.9.13, 3.13.17).",
    "issue": "",
    "moved_why": "",
    "moved_by_person": "",
@@ -1199,7 +1215,7 @@
   },
   {
    "id": "M75",
-   "seen": "2026-11-24, the checks of the code's pull request: on the Ubuntu 24.04 job with Python 3.13, which set that Python up fresh, 12 of 114 tests failed on one sentence of the tool's, \"<the runner's Python folder> is open: every account on this computer can write in it ... chmod go-w ...\"; the jobs with 3.9 and 3.10 did not see it. The suite had taken the folder of the Python that runs it as closed: a test that passes here and fails on a stock runner leans on this machine (rule 17). Seen again here with a Python in a folder opened to all outside the home: the same failures, gone with the suite's own answer.",
+   "seen": "2026-11-24, the checks of the code's pull request: on the Ubuntu 24.04 job with Python 3.13, which set that Python up fresh, 12 of 114 tests failed on one sentence of the tool's, \"<the runner's Python folder> is open: every account on this computer can write in it ... chmod go-w ...\"; the jobs with 3.9 and 3.10 did not see it. The suite had taken the folder of the Python that runs it as closed: a test that passes here and fails on a stock runner leans on this machine (rule 17). Seen again here with a Python in a folder opened to all outside the home: the same failures, gone with the suite's own answer. Its proven line waits on the first run after row M228.",
    "promise": "the walk's sentence for an open folder above the Python the service names is held on every machine by a planted case (a Python in a folder opened to all: named with the one command, and not named once that command, as printed, has run); the suite's answer for a folder outside its own temporary folders is closed, so no test leans on the runner's modes; the workflow prints the mode of each folder above the Python that runs the tests. Decided for a person whose Python sits in such a folder (a version manager's download can): the copies go on refreshing, since a mirror that stops is worse than a named risk; setup, its dry run and the go's lines name the folder with the one command, and status says it as a problem, exit 1, each time until it is closed.",
    "codon": "G9.12",
    "owner": "maintainer",
@@ -1594,7 +1610,7 @@
    "test": "test_G2_7_a_fine_grained_key_for_one_project_of_an_organisation_is_set_copied_and_proved",
    "stand_in": "GitHub (a stand-in that answers a fine-grained key as GitHub's docs describe it: the github_pat_ shape, no X-OAuth-Scopes header, an end date in its header, an organisation's listing)",
    "moved_why": "",
-   "seen": "2026-11-24, by reading before 0.1.0's tag: every run against the real GitHub, cold starts included, used a broad login of ours in place of the key the steps give, so key set, the listing, the end-date line, the first copy and restore --check had never met a fine-grained key outside the tests' stand-in.",
+   "seen": "2026-11-24, by reading before 0.1.0's tag: every run against the real GitHub, cold starts included, used a broad login of ours in place of the key the steps give, so key set, the listing, the end-date line, the first copy and restore --check had never met a fine-grained key outside the tests' stand-in. Its proven line waits on row M184's sighting.",
    "promise": "The road the steps give works with the key they give: with a fine-grained read-only key whose resource owner is an organisation, key set keeps it, the announcement names the project and the key's end as GitHub gives it, the first copy follows the person's go, restore --check proves it from the forge alone, and the key is in its own file only."
   },
   {
@@ -1834,7 +1850,7 @@
    "test": "test_G6_12_no_printed_line_carries_a_backtick_or_a_dollar_parenthesis",
    "stand_in": "none",
    "moved_why": "",
-   "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: 11 printed lines (13 string constants) carried a backtick: two whole git config commands, Claude Code's plugin uninstall with the plugin's key, and the names of the tool's own commands inside sentences (status, self-update, upgrade-forge, key set). A line that is reported inside a shell's double quotes runs what stands between backticks, and the answer lands in the text that is sent on; one of the two git config commands answers with the person's git settings. On the change that took the backticks out, status still added \"; not refreshed since <time>\" after a copy's stored reason, so the command that reason names no longer ended its line: found on reading the change, before the tag.",
+   "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: 11 printed lines (13 string constants) carried a backtick: two whole git config commands, Claude Code's plugin uninstall with the plugin's key, and the names of the tool's own commands inside sentences (status, self-update, upgrade-forge, key set). A line that is reported inside a shell's double quotes runs what stands between backticks, and the answer lands in the text that is sent on; one of the two git config commands answers with the person's git settings. On the change that took the backticks out, status still added \"; not refreshed since <time>\" after a copy's stored reason, so the command that reason names no longer ended its line: found on reading the change, before the tag. Its proven line waits on row M224.",
    "promise": "No line the tool prints carries a backtick or a dollar-parenthesis. A whole command the person is asked to run stands alone on a line of its own and ends that line, on every road that prints it (sync, status, uninstall). The name of one of the tool's own commands inside a sentence is a plain word. A value in such a command that the tool did not write is quoted for the shell. A test reads every string the script can print for the two forms; test_G6_2_a_reason_that_ends_in_a_command_ends_its_status_line_with_it runs status with an earlier good refresh for both git-setting reasons and reads that the command ends its line; the uninstall census test names a catalog that needs quoting."
   },
   {
@@ -1969,7 +1985,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (GitHub's branch and tag names planted in the stand-in, so the copy is read whole against them on any disk); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#154",
    "id": "M123",
    "codon": "G3.16",
@@ -1979,7 +1995,8 @@
    "stand_in": "GitHub (the stand-in, its branch and tag names planted in its packed-refs, so it holds them apart on any disk); a wrong cache, a list that could not be read, a name moved or deleted on GitHub during the fetch, and a branch gone from the forge after the push (each planted in the tool's own process); on Linux a disk that folds case is not made (the case-fold attribute is not supported on the test's own disk; one was made once, on a stock Ubuntu 24.04 cloud image, 2026-11-27 UTC: a real ext4 with casefold on a 3 GB loop volume, where the test's assert after part 3's case pair is the red lap of row M199), so there the firing side rests on part 1's fold planted in the tool, and on a Mac run",
    "moved_why": "",
    "seen": "2026-11-24, in a reviewer's world on a Mac (macOS 27.2.1 on Apple Silicon, APFS, Apple git 2.54.0, Gitea 28.4.0), with the stand-in GitHub only, on 0.1.0's head before this row: a project with branches Feature and feature and tags V1 and v1, each pair at two commits, gave two syncs that exited 0, status '3 copied, 0 behind' and restore --check '3 copies, 3 whole, 0 difference(s)', while the copy held Feature and V1 at the other name's commit and no feature or v1. The tool wrote down what GitHub showed from its own cache, so its checks agreed with the cache. The two spellings of an e-acute and a name that is not UTF-8 ended the fetch in git's words instead ('cannot lock ref'), and the project was not copied. Not seen: GitHub itself holding such a pair; a Mac whose disk keeps case apart. 2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); the script that walked (sha256 3908497f6a76b5c0), the helper that takes a printed step (247d5ec1aac5328f), the helper that reads a line as printed (76dd3eb5f4f13449), the helper that types a count (1556c0e601a9c290), and the helper that reads the tool's folders as the administrator (08a449af8471137d); log sha256 2613dd2bf9f86247: on a real ext4 with casefold (3 GB loop volume), the one test of this row: parts 1 and 2 and the case pair of part 3 passed by the test's own asserts (the case pair: sync ended 1 with the named problem for four names, status 1, restore --check 1 naming each); for the two spellings sync ended 1 with the named problem for two names, 2 copied, 1 problem. NOT reached there: whether the forge held nothing of that project, the name that is not UTF-8, parts 4 to 9.",
-   "promise": "A project is counted as copied, and its copy as whole, only when every branch and tag in GitHub's own list is in the copy at the commit GitHub listed, or is named as left out with why. The list is read from GitHub before the fetch (the branches and tags, which are all the fetch asks for), and once more only when the cache then differs from it; a name is wrong only when the cache holds it at neither list's value, so a name that moved or went on GitHub during the fetch is no problem, and never more than two lists are read. Where a name is wrong the project is a problem, named at every sync and in status with the names and why (at another commit, missing, not on GitHub; at most five shown), the forge is not given the cache's set (what it held before stays), no good sync is recorded for it, and the exit is 1. What GitHub showed is written down from GitHub's list, never from the cache, so status and restore --check compare the copy with GitHub's list. After the push the forge is read back and compared with that list. A list that could not be read is said so: on that pass the project is not called copied or whole, and nothing in it is called wrong; a project with no branch and no tag is a list read with none. A project skipped as unchanged reads no list. A name that moves twice during one sync (between the first list, the fetch and the second list) is called wrong for that one pass, and the next sync reads it again. Names under kept/, where the forge holds the tool's own kept refs, are checked in the cache against GitHub's list, not in the forge after the push. The guard reads and compares only: it deletes nothing, leaves nothing out, and changes nothing the fetch asks for. It holds whatever the cause; seen: a disk that folds case. Proven by one test of nine parts, each red alone on 0.1.0's mirror.py before this row with this row's words added (part 7 cannot be: that mirror.py reads no list at all) and green after: a wrong cache made as a disk that folds case makes it, on a first copy and after a good copy, two syncs, status and restore --check; the case pair, the tag pair, the two spellings and a name that is not UTF-8 with nothing planted in the tool, where the disk keeps names apart every name at its own commit and the guard silent, and where it does not the named problem or git's words (asked of the disk, never guessed by the system's name); a name moved and a name gone between the first list and the fetch, beside a control; the first and the second list unread, beside a control; a note and an empty project; an unchanged project; a branch gone from the forge after the push; a GitHub branch named kept/... on a first copy (red on the head before this sentence)."
+   "promise": "A project is counted as copied, and its copy as whole, only when every branch and tag in GitHub's own list is in the copy at the commit GitHub listed, or is named as left out with why. The list is read from GitHub before the fetch (the branches and tags, which are all the fetch asks for), and once more only when the cache then differs from it; a name is wrong only when the cache holds it at neither list's value, so a name that moved or went on GitHub during the fetch is no problem, and never more than two lists are read. Where a name is wrong the project is a problem, named at every sync and in status with the names and why (at another commit, missing, not on GitHub; at most five shown), the forge is not given the cache's set (what it held before stays), no good sync is recorded for it, and the exit is 1. What GitHub showed is written down from GitHub's list, never from the cache, so status and restore --check compare the copy with GitHub's list. After the push the forge is read back and compared with that list. A list that could not be read is said so: on that pass the project is not called copied or whole, and nothing in it is called wrong; a project with no branch and no tag is a list read with none. A project skipped as unchanged reads no list. A name that moves twice during one sync (between the first list, the fetch and the second list) is called wrong for that one pass, and the next sync reads it again. Names under kept/, where the forge holds the tool's own kept refs, are checked in the cache against GitHub's list, not in the forge after the push. The guard reads and compares only: it deletes nothing, leaves nothing out, and changes nothing the fetch asks for. It holds whatever the cause; seen: a disk that folds case. Proven by one test of nine parts, each red alone on 0.1.0's mirror.py before this row with this row's words added (part 7 cannot be: that mirror.py reads no list at all) and green after: a wrong cache made as a disk that folds case makes it, on a first copy and after a good copy, two syncs, status and restore --check; the case pair, the tag pair, the two spellings and a name that is not UTF-8 with nothing planted in the tool, where the disk keeps names apart every name at its own commit and the guard silent, and where it does not the named problem or git's words (asked of the disk, never guessed by the system's name); a name moved and a name gone between the first list and the fetch, beside a control; the first and the second list unread, beside a control; a note and an empty project; an unchanged project; a branch gone from the forge after the push; a GitHub branch named kept/... on a first copy (red on the head before this sentence).",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. GitHub's branch and tag names planted in the stand-in, so the copy is read whole against them on any disk."
   },
   {
    "owner": "maintainer",
@@ -2001,7 +2018,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (a tag deleted on GitHub, made in the stand-in's own repository); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#152",
    "id": "M125",
    "codon": "G5.6",
@@ -2011,13 +2028,14 @@
    "stand_in": "GitHub (the stand-in, a tag deleted in its bare repository)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world on 0.1.0's head be04251, with the stand-in GitHub only: a tag deleted on GitHub stayed in the copy in the forge through every later sync; the sync exited 0, status said 0 behind, nothing was kept, and restore --check found 1 difference. On the head with M123's guard, every later sync of that project exited 1. The cause, seen with plain git and no tool of ours: the fetch from the forge followed tags, so git wrote the forge's tag back into the cache after the fetch from GitHub had pruned it, and the push sent it again with no delete.",
-   "promise": "After a tag is deleted on GitHub, the next sync is good, the copy's tags are GitHub's, and the commit the tag pointed to is kept as kept/<date>/tags/<name>. A later sync with nothing changed on GitHub, fetched again or skipped as unchanged, keeps nothing more and keeps the copy's tags equal to GitHub's. The sync's fetch from the forge follows no tags, so it writes only the names its own refspec asks for. Proven by one test: a tag deleted beside one that stays, then a sync with nothing changed but GitHub's time, then one skipped as unchanged, with status and restore --check; red on 0.1.0's mirror.py before this row, and red with the fetch's --no-tags taken out."
+   "promise": "After a tag is deleted on GitHub, the next sync is good, the copy's tags are GitHub's, and the commit the tag pointed to is kept as kept/<date>/tags/<name>. A later sync with nothing changed on GitHub, fetched again or skipped as unchanged, keeps nothing more and keeps the copy's tags equal to GitHub's. The sync's fetch from the forge follows no tags, so it writes only the names its own refspec asks for. Proven by one test: a tag deleted beside one that stays, then a sync with nothing changed but GitHub's time, then one skipped as unchanged, with status and restore --check; red on 0.1.0's mirror.py before this row, and red with the fetch's --no-tags taken out.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A tag deleted on GitHub, made in the stand-in's own repository."
   },
   {
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (an annotated tag moved or deleted on GitHub, made in the stand-in's own repository; one read of the tag replaced by a failure); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#153",
    "id": "M126",
    "codon": "G5.7",
@@ -2027,7 +2045,8 @@
    "stand_in": "GitHub (the stand-in, annotated tags, a tag of a tag and a tag at a file moved or deleted in its bare repository)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world on 0.1.0's head be04251, with the stand-in GitHub only: an annotated tag moved on GitHub ended that project's refresh for good. The tool kept the tag's old value, a tag object, and pushed it to a branch under kept/; git refused it ('trying to write non-commit object ... to branch'), the push is all or nothing, so every later sync of that project exited 1 with 'the push into the forge failed' and the copy stood still. With a deleted tag leaving the copy (M125), an annotated tag deleted on GitHub met the same refusal.",
-   "promise": "After an annotated tag is moved or deleted on GitHub, the next sync is good and the copy's tags are GitHub's. The commit the old tag pointed at, through any tag objects, is kept as kept/<date>/tags/<name>; the tag's own message is not kept, only its commit. A tag that pointed at no commit (a file or a tree) cannot be kept as a branch: its sync's line says it was not kept, and why. Nothing leaves the copy without a kept ref or such a line. A read that failed while finding a tag's commit is never taken for a no: the copy is not moved on that pass. Proven by one test: an annotated tag deleted, one moved, a tag of a tag deleted and a tag at a file deleted, beside a plain tag that stays, then a sync with nothing changed but GitHub's time and one skipped as unchanged, with status and restore --check; then the tag moved again with the read of its kind failing (exit 1, the copy as it was) and again read (its commit kept under a name of its own); red on 0.1.0's mirror.py before this row (git's refusal of the moved tag), and red on M125's head without this row (git's refusal of the deleted one)."
+   "promise": "After an annotated tag is moved or deleted on GitHub, the next sync is good and the copy's tags are GitHub's. The commit the old tag pointed at, through any tag objects, is kept as kept/<date>/tags/<name>; the tag's own message is not kept, only its commit. A tag that pointed at no commit (a file or a tree) cannot be kept as a branch: its sync's line says it was not kept, and why. Nothing leaves the copy without a kept ref or such a line. A read that failed while finding a tag's commit is never taken for a no: the copy is not moved on that pass. Proven by one test: an annotated tag deleted, one moved, a tag of a tag deleted and a tag at a file deleted, beside a plain tag that stays, then a sync with nothing changed but GitHub's time and one skipped as unchanged, with status and restore --check; then the tag moved again with the read of its kind failing (exit 1, the copy as it was) and again read (its commit kept under a name of its own); red on 0.1.0's mirror.py before this row (git's refusal of the moved tag), and red on M125's head without this row (git's refusal of the deleted one).",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. An annotated tag moved or deleted on GitHub, made in the stand-in's own repository; one read of the tag replaced by a failure."
   },
   {
    "owner": "maintainer",
@@ -2049,7 +2068,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (a GitHub branch named kept/..., made in the stand-in's own repository); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#156",
    "id": "M128",
    "codon": "G7.7",
@@ -2059,13 +2078,14 @@
    "stand_in": "GitHub (the stand-in, a project with branches named kept/... in its bare repository)",
    "moved_why": "",
    "seen": "2026-11-25, with the stand-in GitHub only, on 0.1.0's head with row M123's guard and rows M125 and M126: restore --to of a project whose GitHub branches include kept/foo and kept/2020-01-01/old exited 0, said 'restored ...: 1 branch(es) and 1 tag(s)', and brought back main and the tag only; the two kept/ branches, which the copy in the forge holds, were left out of the new home without a word. A reviewer's world on the first form of the lines (2026-11-25): the clone line, run as printed with no prompt possible, exited 128 ('could not read Username ... terminal prompts disabled'), three of three tries; and with names under kept/ holding a dollar-parenthesis, a backtick pair and a semicolon, the step typed the way the names were shown ran each name's own command and brought none of the three over. A reviewer's read of the second form (2026-11-25, on d950151): those names got a line inside single quotes, safe when typed and run when an agent relays the line inside double quotes, the road family rule 31(B) is for, with a stranger choosing the text.",
-   "promise": "A restore --to that does not bring back a name GitHub held and the copy holds says so by name, after its line of what was restored: a count, and the first five names when there are more, and why. Then one whole line for each such name, every one of them, that a person runs as it is printed: git pushing that one name from the copy's own folder in the forge (on this computer, so no key and no password) to the new home, the folder, the new home and the name each through shlex.quote (family rule 31). A name holding a character this tool does not print as it is (one that cannot be shown, a backtick, or a dollar-parenthesis, whose two characters are each put as a ?: family rule 31(B), so that no line relayed through a shell runs anything) gets no such line: the text says how many, puts each such character as a ?, and gives one line that lists every kept/ name the copy holds. No line restore --to prints carries a backtick or a dollar-parenthesis from a name; the names themselves are stored, copied and pushed as they are. Its exit code is then 1, never 0. Nothing else in restore changes: what it pushes, and to where, is as before. Such a name can only be a GitHub branch named kept/..., which shares its name with the copy's own kept refs (every tag and every other branch is sent, or restore stops before this), and the words say branches; restoring it is row M127, due 0.1.1, and naming what the copy itself never held is row M122, due 0.1.1. Proven by one test: a project with eleven such branches (seven plain, three that run a command when typed raw: a dollar-parenthesis, a backtick pair and a semicolon, and one with a character no one can see) beside a control without them; restore --to run on each, its words, its exit and the new home read; then every printed line run through a real shell exactly as printed, in a folder of its own, with nothing added: no command inside a name ran, no printed line carries a backtick or a dollar-parenthesis, and the new home equals GitHub but for the three names not printed as they are (the dollar-parenthesis, the backtick pair, the one no one can see), which the listing line lists. Red on the head before this row, on the head with the first form of these lines (a clone over the forge's address, which asks for a login the text never named), and on the head with the second (names with a backtick or a dollar-parenthesis given a line in single quotes)."
+   "promise": "A restore --to that does not bring back a name GitHub held and the copy holds says so by name, after its line of what was restored: a count, and the first five names when there are more, and why. Then one whole line for each such name, every one of them, that a person runs as it is printed: git pushing that one name from the copy's own folder in the forge (on this computer, so no key and no password) to the new home, the folder, the new home and the name each through shlex.quote (family rule 31). A name holding a character this tool does not print as it is (one that cannot be shown, a backtick, or a dollar-parenthesis, whose two characters are each put as a ?: family rule 31(B), so that no line relayed through a shell runs anything) gets no such line: the text says how many, puts each such character as a ?, and gives one line that lists every kept/ name the copy holds. No line restore --to prints carries a backtick or a dollar-parenthesis from a name; the names themselves are stored, copied and pushed as they are. Its exit code is then 1, never 0. Nothing else in restore changes: what it pushes, and to where, is as before. Such a name can only be a GitHub branch named kept/..., which shares its name with the copy's own kept refs (every tag and every other branch is sent, or restore stops before this), and the words say branches; restoring it is row M127, due 0.1.1, and naming what the copy itself never held is row M122, due 0.1.1. Proven by one test: a project with eleven such branches (seven plain, three that run a command when typed raw: a dollar-parenthesis, a backtick pair and a semicolon, and one with a character no one can see) beside a control without them; restore --to run on each, its words, its exit and the new home read; then every printed line run through a real shell exactly as printed, in a folder of its own, with nothing added: no command inside a name ran, no printed line carries a backtick or a dollar-parenthesis, and the new home equals GitHub but for the three names not printed as they are (the dollar-parenthesis, the backtick pair, the one no one can see), which the listing line lists. Red on the head before this row, on the head with the first form of these lines (a clone over the forge's address, which asks for a login the text never named), and on the head with the second (names with a backtick or a dollar-parenthesis given a line in single quotes).",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A GitHub branch named kept/..., made in the stand-in's own repository."
   },
   {
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (GitHub branches named kept/..., made in the stand-in's own repositories beside a control); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#157",
    "id": "M129",
    "codon": "G5.9",
@@ -2075,7 +2095,8 @@
    "stand_in": "GitHub (the stand-in, projects with branches named kept/... in their bare repositories, beside a control)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world 16, with the stand-in GitHub only, on 0.1.0's mirror.py 903750f3 and on the head with row M123's guard and rows M125, M126 and M128 (04f61830): GitHub held kept/foo in one project and kept/2020-01-01/old in another, a control beside them. After a new commit on GitHub's main, every sync exited 1 for both projects (7 runs of 7), and the copy's main was not GitHub's main; the control followed. The sync right after the first copy, with nothing changed on GitHub, exited 1 in some runs and 0 in others, by timing. The line a person read was git's own 'dst ref ... receives from more than one src', with no next step.",
-   "promise": "When GitHub holds a branch named kept/... and the copy in the forge already holds that name, the sync's line for that project says so in plain words, before anything is pushed: GitHub holds such a branch (by name: a count and the first five), the name this version gives the copy's own kept refs, so this version copies such a project once and cannot refresh it; nothing in its copy was changed; and the one next step, to give that branch another name on GitHub. Status's line for it carries the same words. Copying such a branch like any other is row M127, due 0.1.1. Proven by one test: two such projects (a plain kept/ name and one shaped like a kept ref) and a control; a first copy, a change on GitHub, two syncs, each exit 1 with these words for both and no git refusal, neither copy moved, the control following; status read; then the next step taken (the branch renamed on GitHub) and the next sync good. Red on the head before this row."
+   "promise": "When GitHub holds a branch named kept/... and the copy in the forge already holds that name, the sync's line for that project says so in plain words, before anything is pushed: GitHub holds such a branch (by name: a count and the first five), the name this version gives the copy's own kept refs, so this version copies such a project once and cannot refresh it; nothing in its copy was changed; and the one next step, to give that branch another name on GitHub. Status's line for it carries the same words. Copying such a branch like any other is row M127, due 0.1.1. Proven by one test: two such projects (a plain kept/ name and one shaped like a kept ref) and a control; a first copy, a change on GitHub, two syncs, each exit 1 with these words for both and no git refusal, neither copy moved, the control following; status read; then the next step taken (the branch renamed on GitHub) and the next sync good. Red on the head before this row.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. GitHub branches named kept/..., made in the stand-in's own repositories beside a control."
   },
   {
    "owner": "maintainer",
@@ -2090,7 +2111,7 @@
    "test": "test_T8_every_row_number_a_text_names_is_a_row",
    "stand_in": "none",
    "moved_why": "",
-   "seen": "2026-11-25, in a reviewer's read of 0.1.0's head before the tag: the plan, the rows and scripts/mirror.py named rows M124 and M127, and neither was a row in this tree's PROMISES.json; both stood only on the branch that holds the rows due later.",
+   "seen": "2026-11-25, in a reviewer's read of 0.1.0's head before the tag: the plan, the rows and scripts/mirror.py named rows M124 and M127, and neither was a row in this tree's PROMISES.json; both stood only on the branch that holds the rows due later. Its proven line waits on the first run after row M228.",
    "promise": "Every row number this tree's README, plan, rows, scripts or tests name is a row in this same tree's PROMISES.json (the family's rule 34). Proven by one test that reads every text file of the tree and fails on a row number the file does not hold; each run it first proves its reader catches a planted number. Red on the head before the rows commit (M124 and M127)."
   },
   {
@@ -2106,14 +2127,14 @@
    "test": "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
    "stand_in": "none",
    "moved_why": "",
-   "seen": "2026-11-25, in a reviewer's read of the CI run on 0.1.0's head before the tag (run 45577888463): every test leg was red by design on the rule 3 gate, and on the Python 3.9 leg a second red (G9.8: OSError 'Directory not empty: data') stood behind it, unseen in the leg's colour. That red was the test's own: it removed the data folder under a forge still running, because the stand-in service manager does not stop the forge on uninstall's disable --now as systemd does; the test now stops the forge first.",
+   "seen": "2026-11-25, in a reviewer's read of the CI run on 0.1.0's head before the tag (run 45577888463): every test leg was red by design on the rule 3 gate, and on the Python 3.9 leg a second red (G9.8: OSError 'Directory not empty: data') stood behind it, unseen in the leg's colour. That red was the test's own: it removed the data folder under a forge still running, because the stand-in service manager does not stop the forge on uninstall's disable --now as systemd does; the test now stops the forge first. Its proven line waits on the first run after row M228.",
    "promise": "The test legs run the whole suite apart from the rule 3 gate test, and a job of its own runs that one test: each leg's colour says the suite, that job's colour says the proofs on real machines. Only that one test can be set apart, only by its own flag, and the flag takes nothing else; the join leaves it out only when every leg's report says it was set apart. Proven by one test: the suite read with and without the flag (exactly that one test fewer), the flag run with anything beside it (refused), the join with and without it set apart, and the workflow read (each leg sets it apart, one job runs it alone). Red on the head before this row."
   },
   {
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (the line run against a local repository standing for a new, empty GitHub one; git's own report of each name it pushes counts); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#160",
    "id": "M132",
    "codon": "G7.8",
@@ -2123,7 +2144,8 @@
    "stand_in": "GitHub (a local bare folder stands in for the new, empty GitHub repository, through git's own insteadOf; no call to GitHub)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's read of 0.1.0's head d950151: restore --to refuses GitHub and says how to put a project back there yourself, with two lines: git clone --mirror over the forge's own address, which asks for a login the text never names (the same defect a reviewer's world saw run in M128's first form: exit 128, no prompt possible), and \"cd <that folder> and run: git push --mirror <the new, empty GitHub repository>\", which a person cannot run as printed. Then, in a reviewer's world 20 on 0.1.0's head ec9c9dc (2026-11-25): restore --to with a GitHub address holding a dollar-parenthesis, a backtick pair, or the short git@ form with a dollar-parenthesis printed this row's line with that address in single quotes (1, 2 and 1 raw forms); run as printed nothing ran, but passed on inside double quotes, as an agent relays a tool's line, the command inside ran in 3 of 3; a control address and one with a space made none. A new home on this computer whose path held a dollar-parenthesis was restored (2 refs, nothing ran), and the restored line printed the path raw.",
-   "promise": "When restore --to is given a GitHub address it pushes nothing (INV1), and the one line it gives a person to put the project back on GitHub runs as it is printed: git pushing the copy's branches and tags by name (never --mirror, and with no plus) from the copy's own folder in the forge (on this computer, so no login to the forge) to the address the person named, each part through shlex.quote. It sends what the old pair would have sent (every branch and tag of the copy, with its kept refs) to a new, empty repository, changes nothing in the copy, and the words still say the GitHub repository must be new and empty (made with no README or licence file in it). Where that repository already holds a name of the copy's, git refuses that name and says so, unless the change only moves a branch forward, and the words say so; nothing there is taken away. When the copy's folder cannot be found, or holds a character this tool does not print as it is, no line is given, and the words say what to do. The value given to --to and the project's name are typed by a person or their agent and passed on (family rule 31(B)): no line restore --to prints carries a backtick or a dollar-parenthesis from either; a GitHub address that holds one gets no git line, and the words say that this tool does not print it; for any other new home the restore itself runs as it does now (the folder's name is the person's), and the line that names the home or the project shows it through the shown form, with the sentence about the ?; with such a home, the M128 lines for kept/ names are not given, and the line that lists them is. Proven by one test: a copy with a tag, an annotated tag, a branch and a kept ref; restore --to a GitHub address, its exit and its one line read; the line run as printed through a real shell from an empty folder, with only git's own address rewrite to a local bare folder: exit 0, nothing made, the copy the same before and after, the new home holding every ref the copy holds and the same as the old pair's clone and push; the same line run as printed to a home that already holds a branch and a tag of the copy's names at a commit of its own and a branch the copy lacks: an exit that is not 0, git's own rejected line for that branch and that tag, nothing there taken away or moved, every other name of the copy's gone up, the copy the same; no call to GitHub; a copy that is not there and a folder not printed as it is give no line; then three GitHub addresses (one with a dollar-parenthesis, one with a backtick pair, the short git@ form with a dollar-parenthesis) and a new home on this computer whose path holds both forms, for a project with and one without a kept/ name: each line read as printed and relayed inside double quotes from an empty folder, no file made, no line with either form or a dollar followed by a question mark, the restore to that home whole. Red on the head before this row, and the --to value's part red on the head before it was added (a reviewer's world 20: the commands inside ran when relayed, in 3 of 3 GitHub addresses and for the home's path)."
+   "promise": "When restore --to is given a GitHub address it pushes nothing (INV1), and the one line it gives a person to put the project back on GitHub runs as it is printed: git pushing the copy's branches and tags by name (never --mirror, and with no plus) from the copy's own folder in the forge (on this computer, so no login to the forge) to the address the person named, each part through shlex.quote. It sends what the old pair would have sent (every branch and tag of the copy, with its kept refs) to a new, empty repository, changes nothing in the copy, and the words still say the GitHub repository must be new and empty (made with no README or licence file in it). Where that repository already holds a name of the copy's, git refuses that name and says so, unless the change only moves a branch forward, and the words say so; nothing there is taken away. When the copy's folder cannot be found, or holds a character this tool does not print as it is, no line is given, and the words say what to do. The value given to --to and the project's name are typed by a person or their agent and passed on (family rule 31(B)): no line restore --to prints carries a backtick or a dollar-parenthesis from either; a GitHub address that holds one gets no git line, and the words say that this tool does not print it; for any other new home the restore itself runs as it does now (the folder's name is the person's), and the line that names the home or the project shows it through the shown form, with the sentence about the ?; with such a home, the M128 lines for kept/ names are not given, and the line that lists them is. Proven by one test: a copy with a tag, an annotated tag, a branch and a kept ref; restore --to a GitHub address, its exit and its one line read; the line run as printed through a real shell from an empty folder, with only git's own address rewrite to a local bare folder: exit 0, nothing made, the copy the same before and after, the new home holding every ref the copy holds and the same as the old pair's clone and push; the same line run as printed to a home that already holds a branch and a tag of the copy's names at a commit of its own and a branch the copy lacks: an exit that is not 0, git's own rejected line for that branch and that tag, nothing there taken away or moved, every other name of the copy's gone up, the copy the same; no call to GitHub; a copy that is not there and a folder not printed as it is give no line; then three GitHub addresses (one with a dollar-parenthesis, one with a backtick pair, the short git@ form with a dollar-parenthesis) and a new home on this computer whose path holds both forms, for a project with and one without a kept/ name: each line read as printed and relayed inside double quotes from an empty folder, no file made, no line with either form or a dollar followed by a question mark, the restore to that home whole. Red on the head before this row, and the --to value's part red on the head before it was added (a reviewer's world 20: the commands inside ran when relayed, in 3 of 3 GitHub addresses and for the home's path).",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The line run against a local repository standing for a new, empty GitHub one; git's own report of each name it pushes counts."
   },
   {
    "owner": "maintainer",
@@ -2145,7 +2167,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (names holding a backtick or a dollar-parenthesis, made in the stand-in's own repository; the printed line is read, not handed to a shell); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#162",
    "id": "M134",
    "codon": "G6.19",
@@ -2155,13 +2177,14 @@
    "stand_in": "GitHub (the stand-in, a project whose branch and tag names hold a backtick or a dollar-parenthesis)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's read of 0.1.0's head d950151, with family rule 31(B): six older sentences print a GitHub branch's or tag's name as it is (NOT_TEXT, NOT_AS_LISTED, FORGE_NOT_AS_LISTED, TAG_NOT_KEPT, sync's kept line, restore --check's difference line), so a name holding a backtick or a dollar-parenthesis, chosen by whoever can push to that project, reaches the screen in a form a shell runs when the line is relayed inside double quotes. The maintainer's word, the same day: these go into 0.1.0, beside row M128's lines; and, on the next head, git's and the forge's own words in problem lines too, as part of this row.",
-   "promise": "In every line sync, status and restore --check print, a branch's or a tag's name passes through the one function that makes a name printable: a backtick, each of the two characters of a dollar-parenthesis, a character that cannot be shown and a byte that is not text are each put as a ?, and a line that shows a name changed says so. The shown form is for a person's eyes only: nothing that decides reads it (which names are compared, kept, pushed, listed as left out, or counted), the names are stored, kept and pushed as they are, and two names that show alike stay two. The six places: NOT_TEXT, NOT_AS_LISTED and FORGE_NOT_AS_LISTED (one builder), TAG_NOT_KEPT, sync's kept line, restore --check's difference line; the kept/ clash line and restore --to's left-out line say the same. git's and the forge's own words, which can quote such a name in a problem line, pass line by line through the same two changes (shown_lines), with the same sentence where one was put; every other character of them stays as it came, so the words can be searched for, and no line is dropped for it. The one helper for every other value the tool did not write stays with row M115, and characters a line breaks on with row M119, both due 0.1.1. Proven by one test: a project with branches and tags whose names hold both forms (one tag at a file) and, where the disk can hold it, a branch with a backtick and a byte that is not text; a first copy, then GitHub deleting and moving them; every line of sync, status and restore --check read (a name taken out of the copy behind the tool's back), and the two lines only the guard's own worlds reach read through their builder; then two worlds where git itself (\"src refspec ... does not match any\", the name taken out of the cache before the push) and the forge (a hook in the copy's own folder that refuses the push and names the ref, relayed by Gitea as remote: error) quote such a name, each read on the printed line and in status: no line carries either form, each changed name is said to be changed, the forge holds every name and each kept ref as it is. Red on the head before this row."
+   "promise": "In every line sync, status and restore --check print, a branch's or a tag's name passes through the one function that makes a name printable: a backtick, each of the two characters of a dollar-parenthesis, a character that cannot be shown and a byte that is not text are each put as a ?, and a line that shows a name changed says so. The shown form is for a person's eyes only: nothing that decides reads it (which names are compared, kept, pushed, listed as left out, or counted), the names are stored, kept and pushed as they are, and two names that show alike stay two. The six places: NOT_TEXT, NOT_AS_LISTED and FORGE_NOT_AS_LISTED (one builder), TAG_NOT_KEPT, sync's kept line, restore --check's difference line; the kept/ clash line and restore --to's left-out line say the same. git's and the forge's own words, which can quote such a name in a problem line, pass line by line through the same two changes (shown_lines), with the same sentence where one was put; every other character of them stays as it came, so the words can be searched for, and no line is dropped for it. The one helper for every other value the tool did not write stays with row M115, and characters a line breaks on with row M119, both due 0.1.1. Proven by one test: a project with branches and tags whose names hold both forms (one tag at a file) and, where the disk can hold it, a branch with a backtick and a byte that is not text; a first copy, then GitHub deleting and moving them; every line of sync, status and restore --check read (a name taken out of the copy behind the tool's back), and the two lines only the guard's own worlds reach read through their builder; then two worlds where git itself (\"src refspec ... does not match any\", the name taken out of the cache before the push) and the forge (a hook in the copy's own folder that refuses the push and names the ref, relayed by Gitea as remote: error) quote such a name, each read on the printed line and in status: no line carries either form, each changed name is said to be changed, the forge holds every name and each kept ref as it is. Red on the head before this row.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Names holding a backtick or a dollar-parenthesis, made in the stand-in's own repository; the printed line is read, not handed to a shell."
   },
   {
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (a list holding a name that is not text, made in the stand-in's own repository); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#163",
    "id": "M135",
    "codon": "G7.9",
@@ -2171,7 +2194,8 @@
    "stand_in": "GitHub (the stand-in: a project whose list holds a name that is not text, and branches taken out of the copy behind the tool's back)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world 18 on 0.1.0's head ec9c9dc: GitHub held 4 branches and 1 tag; the copy lacked the branch whose name is not UTF-8 text (said by sync, by status, and by restore --check with exit 1). restore --to said \"restored someone/aa: 3 branch(es) and 1 tag(s)\" and exited 0, with no word that GitHub's last list held one more. Not new with that head. The maintainer's word, the same day: in 0.1.0.",
-   "promise": "restore --to reads GitHub's list of branches and tags as the sync last read it, the same read restore --check makes (one function, last_seen_list). When the new home lacks a name of that list, it says so after its restored line: a count, the first five names through the shown form, and why where the record knows it (a name that is not UTF-8 text, which the forge cannot hold); the exit is 1. A GitHub branch named kept/... that the copy holds is left to row M128's lines. A record without that list is said as not read, never taken as none missing, and the exit is then 1 too. What restore pushes does not change, and two names that show alike stay two. Proven by one test: a project whose GitHub list holds a name that is not text (where the disk can hold one) and four branches taken out of the copy behind the tool's back (a plain one, one with a backtick pair, and two that show alike); restore --to exits 1 with the count, the names shown and the why for the one that is not text; the new home holds what was pushed as before; no call to GitHub; a whole project is the control (exit 0, no such line); a record without the list is said as not read, exit 1. Red on the head before this row."
+   "promise": "restore --to reads GitHub's list of branches and tags as the sync last read it, the same read restore --check makes (one function, last_seen_list). When the new home lacks a name of that list, it says so after its restored line: a count, the first five names through the shown form, and why where the record knows it (a name that is not UTF-8 text, which the forge cannot hold); the exit is 1. A GitHub branch named kept/... that the copy holds is left to row M128's lines. A record without that list is said as not read, never taken as none missing, and the exit is then 1 too. What restore pushes does not change, and two names that show alike stay two. Proven by one test: a project whose GitHub list holds a name that is not text (where the disk can hold one) and four branches taken out of the copy behind the tool's back (a plain one, one with a backtick pair, and two that show alike); restore --to exits 1 with the count, the names shown and the why for the one that is not text; the new home holds what was pushed as before; no call to GitHub; a whole project is the control (exit 0, no such line); a record without the list is said as not read, exit 1. Red on the head before this row.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A list holding a name that is not text, made in the stand-in's own repository."
   },
   {
    "owner": "maintainer",
@@ -2271,7 +2295,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Each world seen at mirror.py as tagged (sha256 b002811a4721e46f). With the skill's own copy there, on a stock Ubuntu 24.04.5 guest (2026-12-04), every command printed named the data folder's mirror.py. With it gone and uninstall run from another copy, in test accounts on two Macs kept for testing (2026-12-04; macOS 13.7.8 on Intel, macOS 27.2.1 on Apple M4), the Kept line named the copy that ran, ~/skill/mirror.py, and uninstall --delete-copies, run as printed at a terminal, asked for the number of copies and took the folder. Run from the own copy, on a fresh Ubuntu 24.04.5 guest of v0.1.0 (2026-12-05), the Kept line said 'the skill's own copy is gone now, and if another copy of this skill is on this computer, its uninstall --delete-copies does it'.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#172",
@@ -2385,7 +2409,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (a launch agent file a person edited, or one not well-formed, in an account not logged in at the Mac's screen); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#180",
    "id": "M152",
    "codon": "G9.16",
@@ -2395,7 +2419,8 @@
    "stand_in": "launchd (its answers with no login at the Mac's screen as seen 2026-11-24 over ssh on macOS 13.7.8: 125 for the account's domain and for each job; a job held or not, its print built from the job's file) and the system itself: the Mac's road of this test runs on every leg of the suite.",
    "moved_why": "",
    "seen": "2026-11-26, in a stand-in trial in a made home, not on a Mac: with no login at the Mac's screen, uninstall stopped, exit 2, with \"read that file, and run uninstall with the copy it names\": every time over this home's own launch agent file with one line a person added (the file names this very copy, so the step led back to the stop); and over a launch agent file that is not well-formed, naming as the step a file the tool itself could not read. Logged in at the screen, the same files did not stop it. 2026-11-27 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account logged in at the Mac's screen (its session left as it was, nothing typed at the screen); the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 4409b4d91f50c99e), the helper that starts the forge by hand (a75745d70ed85051), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 adad3a32549b8d97: an account never logged in at the Mac's screen, over its key login only (launchctl answered 125 for its domain): setup ended 1, having written the forge's launch agent file, saying the service cannot start until the account is logged in at the screen; the file then changed by the walk (KeepAlive), as a person would; uninstall ended 0 and went to its end, naming that file as not as the skill wrote it, left, and switched off. Not seen: another home's file; an unreadable file with that answer.",
-   "promise": "With no login at the Mac's screen (launchctl answers 125 for the account's domain), launchd's answer for a job is read as uninstall's own switch-off reads it: nothing of this account is loaded. So the job counts as not held, and the launch agent file's own words decide: this home's copy goes on (uninstall goes to its end, and a file not as this home wrote it is named and left); another home's is named; a file that cannot be read takes row M150's road. Only that answer: every other answer of launchd's that cannot be read stays row M71's stop. Wherever that stop is said while the tool's own reader could not read the file either, its step is to move the file out of that folder, never to read it."
+   "promise": "With no login at the Mac's screen (launchctl answers 125 for the account's domain), launchd's answer for a job is read as uninstall's own switch-off reads it: nothing of this account is loaded. So the job counts as not held, and the launch agent file's own words decide: this home's copy goes on (uninstall goes to its end, and a file not as this home wrote it is named and left); another home's is named; a file that cannot be read takes row M150's road. Only that answer: every other answer of launchd's that cannot be read stays row M71's stop. Wherever that stop is said while the tool's own reader could not read the file either, its step is to move the file out of that folder, never to read it.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A launch agent file a person edited, or one not well-formed, in an account not logged in at the Mac's screen."
   },
   {
    "owner": "maintainer",
@@ -2433,7 +2458,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (each GitHub key file damaged in a made home; a real key is not needed to damage its file); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#183",
    "id": "M155",
    "codon": "G6.22",
@@ -2443,7 +2468,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "seen 2026-11-26 in a stand-in trial in a made home, each damaged form planted alone and each command run after it. A GitHub key file of an owner (in the skill's keys folder) that cannot be opened, is not text, or is a folder ended left-out and sync in a traceback (PermissionError, UnicodeDecodeError, IsADirectoryError), and status too when it is not text. The forge's own key file in the same three forms ended status, restore --check and sync in a traceback. Seen again 2026-11-26 in the same trial with key set run too: with a folder where an owner's key file belongs, key set ended in a traceback (IsADirectoryError) and left a file of its own beside it (the key file's name with .tmp added), and setup then stopped on that file as one the skill did not make.",
-   "promise": "a key file that cannot be read names the file and why (the error's class), never a byte of it; sync goes on with every other owner and says the one it could not; status says it in a problem line. Key set, on the person's own typed key, replaces a key file whatever it held, and says when the file it replaced could not be read; this is the one case in which a file that could not be read is written over. Where something that is not a file stands at that place (a folder), key set changes nothing, leaves no file of its own behind, and names the step: move it out of that folder. The file has three answers, read, not there, could not be read; a file that could not be read is never taken as empty or as not there, never written over, and is named with where the read stopped, never a value from it; the stop says one step a person can take."
+   "promise": "a key file that cannot be read names the file and why (the error's class), never a byte of it; sync goes on with every other owner and says the one it could not; status says it in a problem line. Key set, on the person's own typed key, replaces a key file whatever it held, and says when the file it replaced could not be read; this is the one case in which a file that could not be read is written over. Where something that is not a file stands at that place (a folder), key set changes nothing, leaves no file of its own behind, and names the step: move it out of that folder. The file has three answers, read, not there, could not be read; a file that could not be read is never taken as empty or as not there, never written over, and is named with where the read stopped, never a value from it; the stop says one step a person can take.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Each GitHub key file damaged in a made home; a real key is not needed to damage its file."
   },
   {
    "owner": "maintainer",
@@ -2545,7 +2571,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-04: the test is the proof at this tag (two of the tool's own commands forced into one order inside one process; two at the same moment cannot be made to meet on purpose); a real sighting waits for a real report.",
+   "exception": "",
    "issue": "#190",
    "id": "M162",
    "codon": "G4.11",
@@ -2555,7 +2581,8 @@
    "stand_in": "two of the tool's own commands at one moment, forced into one order inside one process in a made home",
    "moved_why": "",
    "seen": "seen 2026-11-26 in a stand-in trial in a made home, the two writes forced into one order inside one process (two of the tool's own commands at the same moment, as a person or the timer can start them). Key set read the skill's record of what it made, a second command noted a folder it made in that record, and key set then wrote the record back from its own read: the folder's entry was lost. Setup then stopped (exit 2): the skill's folders hold something the skill did not make, naming that folder, which the skill had made. 2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); two runs (logs sha256 818442f71c658ed8 and 2613dd2bf9f86247): status with status, 100 pairs; config include with config exclude, 100 pairs: 0 torn or unread, 0 with a traceback, both lists kept; backup with restore --check, 10 pairs: 0 with a traceback, every kept file read whole, the record 18 entries before, 28 after, 0 lost. A pass shows no collision in that many tries; it cannot show that none can happen.",
-   "promise": "an entry the skill notes in its record of what it made is never lost to another command's write: the record is read and written under one lock, or read again just before it is written."
+   "promise": "an entry the skill notes in its record of what it made is never lost to another command's write: the record is read and written under one lock, or read again just before it is written.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Two of the tool's own commands forced into one order inside one process; two at the same moment cannot be made to meet on purpose."
   },
   {
    "owner": "maintainer",
@@ -3179,7 +3206,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-03, a family reading of every skill's repository: none held a .gitattributes, so a clone on Windows would check text out with CRLF line ends, which the suite never tested.",
-   "promise": "Every text file is checked out with LF line ends on every system: the repository's .gitattributes says * text=auto eol=lf, no file in the tree holds CRLF, and none is a binary or a Windows script the line would touch."
+   "promise": "Every text file is checked out with LF line ends on every system: the repository's .gitattributes says * text=auto eol=lf, no file in the tree holds CRLF, and none is a binary or a Windows script the line would touch.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Held on the Linux and Mac legs; a Windows checkout waits for the Windows plan."
   },
   {
    "owner": "maintainer",
@@ -3195,7 +3223,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-04, on a stock Windows 11 profile: the person's own folders grant the person, the system and every administrator of the computer full control. On Linux and macOS root, and any account that may become root, reads a file of mode 600 too. The skill's texts left the administrators out of who can read such files.",
-   "promise": "No text of the skill's (the README, SKILL.md, the plan, the promises, the tool's own words) claims that the person's account alone can read or change a file or folder: it says your account and this computer's administrators, because root and every administrator read a file of mode 600 too. Words only: every mode the tool sets and reads back stays."
+   "promise": "No text of the skill's (the README, SKILL.md, the plan, the promises, the tool's own words) claims that the person's account alone can read or change a file or folder: it says your account and this computer's administrators, because root and every administrator read a file of mode 600 too. Words only: every mode the tool sets and reads back stays.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Words only, held by their test on every leg."
   },
   {
    "owner": "maintainer",
@@ -3210,8 +3239,9 @@
    "test": "",
    "stand_in": "none",
    "moved_why": "",
-   "seen": "2026-11-27 UTC, on a stock Ubuntu 24.04 guest with WSM_HOME set: uninstall's line for what stays on the computer named the home's one folder in plural words; the sentence was true of the folder.",
-   "promise": "Uninstall's line for the folders it keeps that setup made agrees in number with what it names: one folder is named as one."
+   "seen": "2026-11-27 UTC, on a stock Ubuntu 24.04 guest with WSM_HOME set: uninstall's line for what stays on the computer named the home's one folder in plural words; the sentence was true of the folder. Also seen 2026-12-04 UTC, at 0.1.0's mirror.py on a stock Ubuntu 24.04.5 guest: the go said 'Your go is kept, for these 1 repositories only.'",
+   "promise": "Uninstall's line for the folders it keeps that setup made agrees in number with what it names: one folder is named as one, and the go's line names one repository as one.",
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen once with WSM_HOME set (2026-11-27) and once in the go's line (2026-12-04); each sentence was true, only its number word was not."
   },
   {
    "owner": "maintainer",
@@ -3484,6 +3514,86 @@
    "moved_why": "",
    "seen": "2026-12-03 UTC, read in 0.1.0's code: a step the tool prints puts a setting in front of a command ('run it with that home: WSM_HOME=<home> <command>'), a form Windows PowerShell 5.1 refuses, as it refuses && and ||. 0.1.0 does not run on Windows (row M208), so no Windows person meets it yet. On a Windows 11 test computer the same day, python3 was the Microsoft Store's alias: 'python3 -I <script> status', the form the README and SKILL.md give, printed Windows' own 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' and ended 9009 without reaching the script; python was Python 3.14.2, and py was not installed.",
    "promise": "The command a Windows person is given, in the README, SKILL.md and the tool's own words, names python, or py -3 where the launcher is, as read on a stock Windows, and says what to do when only the Microsoft Store's alias answers. It joins nothing with && or || and has no setting in front of it: where a step needs WSM_HOME, it is said in words or in that shell's own form, as the Windows plan names it. A test reads the README and SKILL.md for the Windows command, and every command the tool prints on Windows for both forms."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#239",
+   "id": "M224",
+   "codon": "G6.12",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04.5 guest, at 0.1.0's mirror.py: three printed lines put a whole command the person runs inside a sentence. sync --announce: 'they run python3 -I <the data folder>/mirror.py go, which shows them this same block and waits for their Enter.'; key set: 'the go for the first copy is yours, here in this window: run python3 -I <the data folder>/mirror.py go. It shows what will be copied and waits for your Enter.'; go: 'tell your agent, or run it here yourself: python3 -I <the data folder>/mirror.py sync'. Row M114 promises that such a command stands alone on a line of its own on the sync road, and its test passed.",
+   "promise": "Every whole command the tool prints for a person to run stands alone on a line of its own and ends that line, on every road, sync --announce, key set and go among them; the words around it stand on lines of their own before or after it. A test reads every printed line that holds a command of the tool's for one that does not stand alone, and runs those three roads and reads their output."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#240",
+   "id": "M225",
+   "codon": "G10.11",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-05 UTC, read in the tagged tree: skills/mirror/evals/README.md records the five cold starts of 2026-11-23 against every grader, but not the six of 2026-11-24 (three on claude-opus-5-5, three on claude-haiku-5-5, on the text with go), though row M46 promises it records every run; and it says claude plugin eval can run the case's first turn, which no record shows, and the command has no way to load a case without running it.",
+   "promise": "The evals README records every cold start run so far, the six of 2026-11-24 among them, each against every grader it was read for, and says which graders were not read; it claims no load or run by claude plugin eval that no record shows. A test reads the README for the runs of both dates, by count, and for no sentence that says claude plugin eval loads or runs the case unless such a run is recorded there."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#241",
+   "id": "M226",
+   "codon": "T3",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-04 UTC, on GitHub: commit 4c11672, pushed to release-0.1.0 while a pull request from that branch into main was open, ran the whole workflow twice, push run 47420237832 and pull_request run 47420248876. Row M43 promises that each commit's checks run once.",
+   "promise": "A commit that is both pushed to a release-* branch and the head of an open pull request has its checks run once, or row M43's promise says plainly what runs then; a test reads the workflow's triggers for that case and the promise's words."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#242",
+   "id": "M227",
+   "codon": "G6.16",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04.5 guest, at 0.1.0's mirror.py, with the sync timer stopped by hand: status printed 'problem: the sync timer is not running' with no next step and ended 1, then 'next sync: none (see the problem above)'. Row M30's test reads only lines said before a failing return; row M118 covers a timer that is on but has no next run.",
+   "promise": "status's line for a sync timer that is not running (on a Mac, not loaded) names the one next step that starts it again, and a test reads every problem line status can print for a next step."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#243",
+   "id": "M228",
+   "codon": "T1",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-05 UTC, read in the job logs of run 47450071006, the push to main on the v0.1.0 tag's commit: the tests that hold a refusal with planted cases printed only 'ok', so no log line shows a planted case refused. Rows M19, M40, M45, M56, M57, M75, M130 and M131 lean on such tests.",
+   "promise": "Each test that holds a refusal with planted cases prints each planted case's refusal line into the job log, by name. The proven lines of rows M19, M40, M45, M56, M57, M75, M130 and M131 cite the first run after this change, with those refusal lines read by name in that run's log."
   }
  ],
  "declined": []
