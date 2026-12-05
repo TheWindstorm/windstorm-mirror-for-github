@@ -153,6 +153,7 @@ Commands: `setup`, `key set <owner>`, `sync`, `status`, `restore`, `backup`, `up
 | G1.26 | On a Mac, the README says that macOS shows the skill's launch agents as a background item named python3, not by the skill's name, and says what switching it off in Login Items does to the forge and the sync, as walked on a Mac before 0.1.1's tag; status names that case where an account can read it without root (row M215, due 0.1.1) | *(to build)* |
 | G1.27 | Setup makes the data and settings folders 700, and closes one of the skill's own places that is already open to group or others, saying so in one line, for a new mirror and an older one; status names a loose one in a problem line with its one step. | *(to build)* |
 | G1.28 | On Windows, every command's first act says in the tool's own words what is not there yet and when, ends non-zero and makes nothing, before any lock or process read; its streams are UTF-8 first, and every command it prints there stands in Windows' own shell form. | *(to build)* |
+| G1.29 | A download of the pinned Gitea that fails in any way (refused, cut short, or answered with something that is not HTTP) ends setup, setup --from and upgrade-forge with the tool's own stop line naming the failed download as what it was and the one next step, exit 1, never a traceback; nothing is stopped, moved or replaced before the download is whole and its checksum matches (M233). | `test_G1_29_a_failed_forge_download_ends_with_a_stop_line_and_changes_nothing` *(to build)* |
 
 ### G2 The GitHub keys: one read-only key per owner, each in its own file, each watched
 
@@ -268,6 +269,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G6.36 | A kept file of the skill's that another account owns gets the step that gives that one file back to this account (by an administrator, the name from the account's number), never a step that makes the copies again. | *(to build)* |
 | G6.37 | status says, from the local catalog copy only, whether this copy is the newest released, that a newer one is, or that it is not known, with the copy's age; a copy with no catalog says so. | *(to build)* |
 | G6.38 | What the person types or pipes in is read with its errors replaced: a byte that is not UTF-8 never ends a command with a traceback. | *(to build)* |
+| G6.39 | A reader that stops reading never changes the tool's exit code or gets any error text, on every line it prints, the Python floor and --version and --help included, on Windows as well as Linux and macOS: the tool's own print catches the closed pipe as Linux and macOS raise it and as Windows raises it, and the floor and the last flush at the exit do the same (M232; breaks M49 as 0.1.0 has it). | `test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone` *(to build)* |
 
 ### G7 Restore
 
@@ -343,6 +345,8 @@ reaches several owners, and a classic key that can read private repositories can
 | G10.14 | The README that is tagged states the release on a line of its own (`Status: X.Y.Z`) and every clone line names that version's tag (`--branch vX.Y.Z`), never a release branch; before the first release it claims no status (the family's rule 15, at the tag; M67). | `test_G10_14_the_tagged_readme_states_the_release_and_clones_the_tag`, `test_G10_9_one_version_in_every_place` |
 | G10.15 | Every text file is checked out with LF line ends on every system: the repository's `.gitattributes` says `* text=auto eol=lf`, no file in the tree holds CRLF, and none is a binary or a Windows script the line would touch (a clone on Windows keeps the bytes the suite tested; row M202). | `test_G10_15_every_text_file_is_checked_out_with_lf_line_ends` |
 | G10.16 | No text of ours (README, SKILL.md, this plan, the promises, the tool's own words) claims that the person's account alone can read or change a file or folder: root on Linux and macOS, and every administrator on Windows, read it just the same, so the words are "your account and this computer's administrators". Words only: every mode the tool sets and reads back stays (row M203). | `test_G10_16_no_text_says_a_file_is_readable_by_the_persons_account_alone` |
+| G10.17 | The README's first 20 lines tell any reader, a session installing for someone else included, that the skill is built for a person's own Claude Code, has not been tried inside an agent its person reaches through a chat app, and that nothing of it should be installed into one; once it has been seen there, they say what was seen (the family's rule 46; M230). | `test_G10_17_the_readme_opening_says_it_is_for_a_persons_own_claude_code` *(to build)* |
+| G10.18 | The plugin ships no hook, so in a session with no person in it nothing of the skill speaks to the model unasked; a hook added later tells that session apart by Claude Code's own facts, never by a gateway's name (the family's rule 46; M231). | `test_G10_18_no_hook_speaks_in_a_session_with_no_person` *(to build)* |
 
 ## Milestones
 
@@ -451,6 +455,7 @@ planned for the version being released stays unbuilt (the maintainer's ruling, 2
 | T8 | Every row number this tree's README, plan, rows, scripts or tests name is a row in this same tree's PROMISES.json; the reader is proven on a planted number each run (the family's rule 34; M130). | `test_T8_every_row_number_a_text_names_is_a_row` |
 | T9 | The rule 3 gate runs in a CI job of its own: the legs run the whole suite apart from that one test, by a flag that sets apart that test only and takes nothing else, and the join leaves it out only when every leg says so (M131). | `test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else` |
 | T10 | Each row's test is its own: the gate refuses a test that two rows name, save one exception held by its name with its reason in the same line, never a pattern (M142). | `test_T10_no_test_is_named_by_two_rows` *(to build)* |
+| T11 | The gate has a time limit of its own, and at the limit it ends the whole tree of processes the suite started, never the started process alone (a process group on Linux and macOS, a Job Object on Windows), then fails naming the limit; its test plants a program that leaves a child running and reads that the child is gone (the family's rule 14; M229). | `test_T11_the_gate_limit_ends_the_whole_tree` *(to build)* |
 
 ## Proven by hand on real machines, not by a test
 
