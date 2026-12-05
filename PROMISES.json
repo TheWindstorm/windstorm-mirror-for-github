@@ -3642,6 +3642,22 @@
    "codon": "G10.18",
    "seen": "2026-12-05 UTC, read in this repository against the family's rule 46: in a session with no person in it (print mode, an sdk entrypoint, no terminal), no hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook (no 'hooks' in .claude-plugin/plugin.json, no hooks file or folder), and no test read that.",
    "promise": "The plugin ships no hook, so in a session with no person in it nothing of the skill speaks to the model unasked; a test reads that the manifest names no hooks and that no hooks file or folder is in the plugin. A hook added later tells such a session apart by Claude Code's own facts (print mode, an sdk entrypoint, no terminal), never by a gateway's name, and there hands the model no words meant for a person at a terminal, swallows no prompt and names no command that only such a person can type."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "an older Python (the floor's own lines, cut from the file before its first import past the floor, run with the version read set below 3.9)",
+   "moved_why": "",
+   "id": "M232",
+   "codon": "G6.39",
+   "seen": "2026-12-05 UTC, on Linux (Python 3.9.25, 3.12.3 and 3.13.13), each line piped into a reader that stops at once (| head -c 0): the stop and success lines said through the tool's own print ended with their own codes (2 and 0) and nothing on stderr, but --version and --help ended with exit 120 where they end with 0, and on a real Python 3.8.20 the floor's stop ended with exit 120 where it ends with 3, each with Python's own two lines about a broken pipe on stderr; nothing was made. The same code is in 0.1.0. This breaks M49 (ends with its own code). The tool's print catches only BrokenPipeError, and on Windows a closed pipe raises OSError [Errno 22] instead.",
+   "promise": "A reader that stops reading never changes the tool's exit code or gets any error text, on every line it prints, the Python floor and --version and --help included, and on Windows as well as Linux and macOS."
   }
  ],
  "declined": []

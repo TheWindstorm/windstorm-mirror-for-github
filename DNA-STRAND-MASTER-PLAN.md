@@ -268,6 +268,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G6.36 | A kept file of the skill's that another account owns gets the step that gives that one file back to this account (by an administrator, the name from the account's number), never a step that makes the copies again. | *(to build)* |
 | G6.37 | status says, from the local catalog copy only, whether this copy is the newest released, that a newer one is, or that it is not known, with the copy's age; a copy with no catalog says so. | *(to build)* |
 | G6.38 | What the person types or pipes in is read with its errors replaced: a byte that is not UTF-8 never ends a command with a traceback. | *(to build)* |
+| G6.39 | A reader that stops reading never changes the tool's exit code or gets any error text, on every line it prints, the Python floor and --version and --help included, on Windows as well as Linux and macOS: the tool's own print catches the closed pipe as Linux and macOS raise it and as Windows raises it, and the floor and the last flush at the exit do the same (M232; breaks M49 as 0.1.0 has it). | `test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone` *(to build)* |
 
 ### G7 Restore
 
