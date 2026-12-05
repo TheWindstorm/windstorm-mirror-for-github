@@ -3265,16 +3265,16 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#233",
    "id": "M208",
-   "codon": "G1.12",
+   "codon": "G1.28",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner and a Windows 11 test laptop",
    "moved_why": "",
-   "seen": "2026-12-03, on a Windows 11 test laptop (Python 3.14.2): status ended 1 in Python's traceback for a module Windows does not have; nothing was made. There python3 was the Microsoft Store's alias, which answers in Windows' own words and never reaches the script.",
-   "promise": "On Windows, every command's first act says in the tool's own words that Windows is not there yet in this version, before any other act and before the sync's lock is read; it ends with a code other than 0 and makes nothing; never a Python traceback. The command a Windows person is given names python, or py -3 where the launcher is, and says what to do when only the Microsoft Store's alias answers."
+   "seen": "2026-12-03, on a Windows 11 test laptop (Python 3.14.2): status ended 1 in Python's traceback for a module Windows does not have; nothing was made. There python3 was the Microsoft Store's alias, which answers in Windows' own words and never reaches the script. Read again the same day, in a test account in PowerShell 5.1: 'python -I mirror.py status' with 0.1.0's mirror.py (which imports fcntl first, as the tag does) printed Python's own traceback ending \"ModuleNotFoundError: No module named 'fcntl'\" and ended 1 before any word of the tool's. Seen first by emulation on Linux the same day.",
+   "promise": "On Windows, every command's first act says in the tool's own words what is not there yet in this version and when, before any other act: before the sync's lock is read and before anything asks after a process. It ends with a code other than 0 and makes nothing; never a Python traceback. Its test makes the modules Windows lacks missing and asserts that the words name what is not there and when, the exit code, and that nothing was made; on a Windows CI job it runs on Windows itself."
   },
   {
    "owner": "maintainer",
@@ -3313,16 +3313,16 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#234",
    "id": "M211",
-   "codon": "G1.12",
+   "codon": "G1.28",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner",
    "moved_why": "",
-   "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): the preferred encoding and a piped standard output were cp1252, Python's UTF-8 mode off.",
-   "promise": "The tool's words reach a Windows terminal or pipe whole, whatever its code page: its first act on Windows sets standard output and error to UTF-8, a character it cannot write shown in a replacement form; a test reads a pipe's raw bytes with Python's UTF-8 mode off."
+   "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): the preferred encoding and a piped standard output were cp1252, Python's UTF-8 mode off. Read in 0.1.0's code the same day: the tool does not set its standard streams to UTF-8, so a line holding a character outside cp1252 cannot be printed whole there; 0.1.0's own words are plain ASCII, so nothing it says today is lost.",
+   "promise": "The tool's words reach a Windows terminal or pipe whole, whatever its code page: its first act on Windows sets standard output and standard error to UTF-8, a character it cannot write shown in a replacement form, and standard input to UTF-8, before its first-act stop (row M208). A Windows CI test reads the raw bytes of a child's line holding U+2192 with Python's UTF-8 mode off, PYTHONUTF8 and PYTHONIOENCODING removed and asserted absent (and -X utf8=0 once a leg runs Python 3.15 or later); every test's subprocess call names its encoding."
   },
   {
    "owner": "maintainer",
@@ -3457,38 +3457,6 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "#233",
-   "id": "M220",
-   "codon": "G1.28",
-   "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
-   "test": "",
-   "stand_in": "none",
-   "moved_why": "",
-   "seen": "2026-12-03 UTC, on a Windows 11 test computer (PowerShell 5.1), in a test account: 'python -I mirror.py status' with 0.1.0's mirror.py (which imports fcntl first, as the tag does) printed Python's own traceback ending \"ModuleNotFoundError: No module named 'fcntl'\" and ended 1 before any word of the tool's; nothing was made. On that computer python3 is the Microsoft Store's alias: 'python3 -I <script> status', the form the README and SKILL.md give, printed Windows' own 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' and ended 9009 without reaching the script; python was Python 3.14.2, and py was not installed. Seen first by emulation on Linux the same day.",
-   "promise": "In 0.1.1, on Windows, every command says in the tool's own words what is not there yet and when, ends with a non-zero code and makes nothing, in place of a Python error. That stop comes before anything that reads a lock or asks after a process. The README and SKILL.md name the command a Windows person runs (python, or py -3 where the launcher is), as read on a stock Windows, and what to do when only the Microsoft Store's alias answers. Its test makes the modules Windows lacks missing and asserts the words name what is not there and when, the exit code, and that nothing was made; on a Windows CI job it runs on Windows itself."
-  },
-  {
-   "owner": "maintainer",
-   "proven": "",
-   "moved_by_person": "",
-   "exception": "",
-   "issue": "#234",
-   "id": "M221",
-   "codon": "G1.28",
-   "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
-   "test": "",
-   "stand_in": "none",
-   "moved_why": "",
-   "seen": "2026-12-03 UTC, read in 0.1.0's code and on GitHub's windows-2025 runner (Python 3.9 and 3.13): the tool does not set its standard streams to UTF-8, and there they are cp1252 with Python's UTF-8 mode off, so a line holding a character outside cp1252 cannot be printed whole. 0.1.0's own words are plain ASCII, so nothing it says today is lost.",
-   "promise": "On Windows, the tool's first act sets standard output and standard error to UTF-8 with errors replaced, and standard input to UTF-8, before its first-act stop (row M220). A Windows CI test reads the raw bytes of a child's line holding U+2192, with PYTHONUTF8 and PYTHONIOENCODING removed and asserted absent (and -X utf8=0 once a leg runs Python 3.15 or later); every test's subprocess call names its encoding."
-  },
-  {
-   "owner": "maintainer",
-   "proven": "",
-   "moved_by_person": "",
-   "exception": "",
    "issue": "#235",
    "id": "M222",
    "codon": "G6.38",
@@ -3513,8 +3481,8 @@
    "test": "",
    "stand_in": "none",
    "moved_why": "",
-   "seen": "2026-12-03 UTC, read in 0.1.0's code: a step the tool prints puts a setting in front of a command ('run it with that home: WSM_HOME=<home> <command>'), a form Windows PowerShell 5.1 refuses, as it refuses && and ||. 0.1.0 does not run on Windows (row M220), so no Windows person meets it yet.",
-   "promise": "A command the tool prints for a person on Windows joins nothing with && or || and has no setting in front of it: where a step needs WSM_HOME, it is said in words or in that shell's own form, as the Windows plan names it. A test reads every command the tool prints on Windows for both forms."
+   "seen": "2026-12-03 UTC, read in 0.1.0's code: a step the tool prints puts a setting in front of a command ('run it with that home: WSM_HOME=<home> <command>'), a form Windows PowerShell 5.1 refuses, as it refuses && and ||. 0.1.0 does not run on Windows (row M208), so no Windows person meets it yet. On a Windows 11 test computer the same day, python3 was the Microsoft Store's alias: 'python3 -I <script> status', the form the README and SKILL.md give, printed Windows' own 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' and ended 9009 without reaching the script; python was Python 3.14.2, and py was not installed.",
+   "promise": "The command a Windows person is given, in the README, SKILL.md and the tool's own words, names python, or py -3 where the launcher is, as read on a stock Windows, and says what to do when only the Microsoft Store's alias answers. It joins nothing with && or || and has no setting in front of it: where a step needs WSM_HOME, it is said in words or in that shell's own form, as the Windows plan names it. A test reads the README and SKILL.md for the Windows command, and every command the tool prints on Windows for both forms."
   }
  ],
  "declined": []
