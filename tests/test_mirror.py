@@ -7817,10 +7817,11 @@ class G7(unittest.TestCase):
             for rec in st["repos"].values():
                 self.assertEqual(rec["seen_refs"], w.gh_refs(rec["full_name"]))
                 self.assertTrue(rec["seen_at"])
-            # When the push into the forge fails, what GitHub showed is still written down.
+            # When the push into the forge fails, what GitHub showed is still written down. Only the push fails: the
+            # stand-in's push names a branch the cache does not hold, which git refuses at once. GitHub's listing and
+            # the fetch keep the normal time limit, so a slow machine cannot end the sync before it writes them down.
             w.gh.commit("someone/alpha", {"a": b"2"})
             new = w.gh_refs("someone/alpha")
-            put_settings(w.p, git_timeout_s=1)
             saved = mirror.push_specs
             mirror.push_specs = lambda cache: ["refs/heads/main:refs/heads/main", "+refs/heads/nope:refs/heads/nope"]
             try:
@@ -7829,8 +7830,8 @@ class G7(unittest.TestCase):
                 mirror.push_specs = saved
             st = mirror.load_json(w.p["state"], {})
             alpha = next(r for r in st["repos"].values() if r["full_name"] == "someone/alpha")
+            self.assertIn("the push into the forge failed", alpha["problem"])
             self.assertEqual(alpha["seen_refs"], new)
-            self.assertTrue(alpha["problem"])
 
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
