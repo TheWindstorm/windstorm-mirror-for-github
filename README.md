@@ -79,6 +79,12 @@ forge on this computer; it still carries the mirror's calls to GitHub.
 After `restore --to`, check the new home yourself: the restore pushes from the mirror's own copy, so a
 pre-push hook of yours does not check that push.
 
+The forge and the sync run the python3 that ran setup, by the path that program gives for itself: on a Mac that
+carries Apple's developer tools, one inside them; with pyenv, mise or conda, one inside a folder of that version or
+environment. If that program is moved or removed, the forge and the sync stop: `status` says the forge does not
+answer, with its one step, setup again, which writes the python3 it is run with. Seen on Linux with a python3 taken
+away; not seen on a Mac.
+
 ## What setup does
 
 `setup --dry-run` shows all of this first, and changes nothing.
@@ -245,12 +251,14 @@ test accounts with no key; a sync and a restore on a Mac are not seen yet.
   - a sync and a restore with 0.1.0's own tool on a Mac: not seen by us; they need a key, and wait for a
     fine-grained read-only one. Seen with it on a Mac: setup, status and uninstall in a test account with no key
     (above), and the test suite on GitHub's macOS runners, against a stand-in for GitHub;
-  - a fine-grained read-only key on a real account: not seen by us, and so not yet proven with a person's own
-    read-only key; that proof is due in 0.1.1. On the rounds against the real GitHub, a broader key of ours stood
-    in for it; the tool asks GitHub the same questions with either;
-  - GitHub's own answer about when such a key ends: not seen by us; its proof with a person's own read-only key is
-    due in 0.1.1. The tests use a stand-in for that answer; when the end date cannot be read, the tool says so and
-    promises no warning;
+  - a fine-grained read-only key on a person's own account: not seen by us. It is the key the steps give, and the
+    tool asks GitHub the same questions with it as with the broader key of ours that was seen on the rounds against
+    the real GitHub, so the steps are written to work with it; a first copy with a person's own such key has not
+    been seen. Not changed yet: its proof waits for a report from a person who uses one;
+  - GitHub's own answer about when such a key ends: not seen by us. The tests use a stand-in for that answer; with
+    a person's own key, the end date the tool reads from GitHub is not seen yet. When the end date cannot be read,
+    the tool says so and promises no warning. Not changed yet: its proof waits for a report from a person who uses
+    such a key;
   - a first copy from GitHub on a Mac in a person's own account, and the copy coming back after a Mac's restart
     with the skill itself: not seen by us. Seen instead: first copies and restore --check with the real pinned
     Gitea on GitHub's macOS runners, against a stand-in for GitHub; and setup, status and uninstall in a Mac test
@@ -264,75 +272,78 @@ test accounts with no key; a sync and a restore on a Mac are not seen yet.
   - Windows (not supported in 0.1);
   - `self-update` moving to a newer version: none exists before 0.1.0. Its read of the latest release is seen at
     the release. The road that always works: Claude Code's own plugin update, then `setup`;
-- **Known, and not right yet (due 0.1.1):**
+- **Known, and not right yet:**
+  If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
+  report moves it into the next version.
   - do not keep the skill's things in a folder whose path holds `;`, `#` or a backslash: a folder you name with
     WSM_HOME or XDG_DATA_HOME, or your account's home folder if its own path holds one. With `;` or `#`, setup stops,
     but before it stops it can leave a file beside that folder, or turn an empty file of yours there into the forge's
     database. With a backslash, setup finishes, and the forge then writes its files into another folder of yours and
     can change files there. Known in part before release; due 0.1.1. If your path holds one, set WSM_HOME to a folder
     whose path does not, before you run setup (row M138);
-  - on a Mac where another account, an administrator, installed the developer tools, `status` ends with 1 from the
-    first minute, naming the folders of the Python it runs with as problems; nothing needs doing about them, and
-    0.1.1 says them as plain lines (row M149);
+  - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
+    with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
+    them. Not changed yet: it waits for a report from a person who meets it (row M149);
   - a write of the skill's cut short (a kill, a power cut) can leave beside one of its files a temporary file named
     like `state.json.k3x9a2.tmp` (the file's own name, a dot, random letters, `.tmp`); nothing takes it away yet.
     `setup` stops on it among the things the skill did not make, and `uninstall` leaves it as not the skill's. One
-    beside a key file may hold that key: delete it as you delete any file of yours (row M168);
+    beside a key file may hold that key: delete it as you delete any file of yours. Not changed yet: it waits for a
+    report from a person who meets it (row M168);
   - on a Mac, a project is not copied or refreshed while GitHub holds in it a branch or tag whose name is not UTF-8
-    text, two branches or two tags whose names differ only in upper and lower case (Feature and feature), or two
-    that differ only in how an accented letter is written. A Mac's disk keeps each such pair as one file, or cannot
-    keep the name at all. Each sync and `status` name that project as a problem, with the names that differ or with
-    git's own words; its copy stays as it was; the other projects are copied. Seen with a stand-in for GitHub on
-    macOS 27.2.1 (before this release's guard, the case pair gave a copy called whole that held Feature at
-    feature's commit and no feature); not seen with GitHub itself;
-  - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first
-    sync after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with
-    exit 1 and leaves its copy as it was; its line says so in plain words, and that the way to have it refreshed
-    again is to give that branch another name on GitHub. `restore --check` calls such names missing though the copy
-    holds them.
-    `restore --to` brings the project back without them, names them, gives one git line for each that brings it
-    over from the copy's own folder in your forge (run each as it is printed), and exits 1. A name holding a
-    backtick, a dollar-parenthesis or a character no one can see gets no such line, only a line that lists them,
-    so that no line this tool prints runs anything when passed on through a shell. Seen with a stand-in
-    for GitHub;
+    text, two branches or two tags whose names differ only in upper and lower case (Feature and feature), or two that
+    differ only in how an accented letter is written. A Mac's disk keeps each such pair as one file, or cannot keep
+    the name at all. Each sync and `status` name that project as a problem, with the names that differ or with git's
+    own words; its copy stays as it was; the other projects are copied. Seen with a stand-in for GitHub on macOS
+    27.2.1, on a Mac that carries Apple's developer tools (its git 2.54.0), in the test account above that is not an
+    administrator and is logged in at that Mac's screen, here reached over ssh (before this release's guard, the case
+    pair gave a copy called whole that held Feature at feature's commit and no feature); not seen with GitHub itself.
+    Not changed yet: it waits for a report from a person who meets it;
+  - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first sync
+    after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with exit 1
+    and leaves its copy as it was; its line says so in plain words, and that the way to have it refreshed again is to
+    give that branch another name on GitHub. `restore --check` calls such names missing though the copy holds them.
+    `restore --to` brings the project back without them, names them, gives one git line for each that brings it over
+    from the copy's own folder in your forge (run each as it is printed), and exits 1. A name holding a backtick, a
+    dollar-parenthesis or a character no one can see gets no such line, only a line that lists them, so that no line
+    this tool prints runs anything when passed on through a shell. Seen with a stand-in for GitHub. Not changed yet:
+    it waits for a report from a person who meets it;
   - `restore --check` counts a clone from the forge that failed as a difference in the copy, where it should say
-    the copy could not be read;
-  - when `git lfs` does not answer, a sync makes the copy without its large files and marks it, as if git lfs were
-    not installed; the next sync that hears git lfs mends it;
+    the copy could not be read. Not changed yet: it waits for a report from a person who meets it;
+  - when `git lfs` does not answer, a sync makes the copy without its large files and marks it, as if git lfs were not
+    installed; the next sync that hears git lfs mends it. Not changed yet: it waits for a report from a person who
+    meets it;
   - after a restore, until `key set` is run again for each owner, `status` counts the copies as current for up to
-    half an hour and says nothing about the missing key; `sync` says "no key is kept for it" and answers 1;
+    half an hour and says nothing about the missing key; `sync` says "no key is kept for it" and answers 1. Due
+    0.1.2;
   - a backup made before the first copy exists fails with Gitea's own words; nothing is lost, as there is
-    nothing to keep yet;
-  - in an account with no user service manager (one that was never logged in, entered with `sudo -u`), setup
-    writes its files and then stops, saying the forge's service did not start; `uninstall` then takes off what
-    setup made, except the folder of copies, which it keeps and names, as it always does;
+    nothing to keep yet. Not changed yet: it waits for a report from a person who meets it;
+  - in an account with no user service manager (one that was never logged in, entered with `sudo -u`), setup writes
+    its files and then stops, saying the forge's service did not start; `uninstall` then takes off what setup made,
+    except the folder of copies, which it keeps and names, as it always does. Not changed yet: it waits for a report
+    from a person who meets it;
   - for a key that ends in less than two weeks, the line before the go still says the mirror warns two weeks
     before it ends, and `status` names the key as a problem from its first day; make the key for longer than
-    two weeks;
-  - the forge and the sync run the python3 that ran setup, by the path that program gives for itself: on a Mac
-    that carries Apple's developer tools, one inside them; with pyenv, mise or conda, one inside a folder of that
-    version or environment. If that program is moved or removed, the forge and the sync stop: `status` says the forge
-    does not answer, with its one step, setup again, which writes the python3 it is run with. Seen on Linux with
-    a python3 taken away; not seen on a Mac.
+    two weeks. Due 0.1.2;
   - on Linux, uninstall can sit without a word while systemd stops the forge's service. With the service as setup
     writes it, systemd's own default ends that stop after 90 seconds (read in systemd's settings, not seen by us); a
     stop setting of your own for that service can make it longer (seen once: 17 minutes without a word, with a
     setting that never ends the stop). Once the stop ends, uninstall goes on by itself (seen once); ending uninstall
-    during that wait is not seen by us;
+    during that wait is not seen by us. Not changed yet: it waits for a report from a person who meets it;
   - a line that says to run the command again can come back with the same words at the second run, and the tool does
-    not yet say what to do then. It is then not a wait: do not run it a third time, and do not work round it by
-    hand; report the line at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues (you may leave out
-    your account's name where a path holds it). When the line names something that must change first, such as a
-    login of your own to this computer, that is the step, not a fault to report. For uninstall on Linux after a
-    service file was removed by hand, the way out is in the next line;
+    not yet say what to do then. It is then not a wait: do not run it a third time, and do not work round it by hand;
+    report the line at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues (you may leave out your
+    account's name where a path holds it). When the line names something that must change first, such as a login of
+    your own to this computer, that is the step, not a fault to report. For uninstall on Linux after a service file
+    was removed by hand, the way out is in the next line. Not changed yet: it waits for a report from a person who
+    meets it;
   - On Linux, if one of the mirror's service files in ~/.config/systemd/user was removed by hand, uninstall says
-    "Not now" at every run, and running it again does not help (the fix is due in 0.1.1). The way out, seen on a
+    "Not now" at every run, and running it again does not help. The way out, seen on a
     stock Ubuntu 24.04: run `systemctl --user stop windstorm-mirror-forge.service windstorm-mirror-sync.timer`, then
     uninstall again; it then removes the rest. Two links systemd made stay behind,
     ~/.config/systemd/user/default.target.wants/windstorm-mirror-forge.service and
     ~/.config/systemd/user/timers.target.wants/windstorm-mirror-sync.timer, pointing at files that are gone. After a
     restart and a login, systemd listed no failed unit and nothing of the mirror ran; the two links can be deleted
-    like any file.
+    like any file. Not changed yet: it waits for a report from a person who meets it.
 
 ## Taking it off
 
