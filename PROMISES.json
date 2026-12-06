@@ -2220,13 +2220,13 @@
    "exception": "",
    "issue": "#167",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; a slow status loses nothing, runs nothing and says nothing false, so it holds no release before 0.1.2.",
    "id": "M139",
    "codon": "G8.1",
    "stand_in": "none: a real computer's own addresses",
-   "seen": "2026-11-25, seen on a Mac (macOS 27.2.1, arm64; Apple's /usr/bin/python3), the test suite of 0.1.0's head 5a7b8c5 timed in each socket connect: status tries the forge's port on each of the computer's own addresses one after another with a limit of 0.5 s each; three of that Mac's addresses (private IPv6 ones a VPN and other tunnels hold) did not refuse, so each ran its whole 0.5 s, every status: 1.6 s per status, 18.9 s of the 34.5 s of G9.12 (12 status calls) and 17.3 s of the 47.2 s of G5.4 (11). Read from the CI run of that head, not seen in it: on the CI Mac (macos-26) the tests that call status take about 35 s more per status call than on Linux (G9.12 426 s with 12 calls; G6.3, G6.5, G6.6 and two of G8.7, about 146 s each with 4 calls; 4 s each on Linux), which is what about seventy such addresses would cost.",
+   "seen": "2026-11-25, seen on a Mac (macOS 27.2.1, arm64; Apple's /usr/bin/python3), the test suite of 0.1.0's head 5a7b8c5 timed in each socket connect: status tries the forge's port on each of the computer's own addresses one after another with a limit of 0.5 s each; three of that Mac's addresses (private IPv6 ones a VPN and other tunnels hold) did not refuse, so each ran its whole 0.5 s, every status: 1.6 s per status, 18.9 s of the 34.5 s of G9.12 (12 status calls) and 17.3 s of the 47.2 s of G5.4 (11). Read from the CI run of that head, not seen in it: on the CI Mac (macos-26) the tests that call status take about 35 s more per status call than on Linux (G9.12 426 s with 12 calls; G6.3, G6.5, G6.6 and two of G8.7, about 146 s each with 4 calls; 4 s each on Linux), which is what about seventy such addresses would cost. Seen once, when one test was timed on a hosted macOS runner (CI run 47678287630, 2026-12-06): each status call spent about 35 s looking up this computer's own name to list its addresses (20 calls, 700 s of the test's 708 s); the check of each of the 9 addresses and the read of the name itself each took under 0.05 s; this computer listed 9 addresses, so the earlier estimate of about seventy was not the cause.",
    "promise": "status reads every one of this computer's own addresses at once, within one limit for all of them, so it takes no more than about half a second for that read however many addresses do not answer, and an address that did not answer within the limit is named in a note as not read, never counted as closed. Proven by one test with a made-up list of addresses that never answer (status within the limit, each named not read) beside one that answers (named), and on a Mac with such addresses by status's own time."
   },
   {
