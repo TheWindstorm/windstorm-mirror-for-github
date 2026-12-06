@@ -3674,6 +3674,22 @@
    "codon": "G1.29",
    "seen": "2026-12-05 UTC, steered: against a local server made to fail so, on Linux (Python 3.9.25 and 3.12.3), the download of the pinned Gitea was refused, cut short, and answered with a line that is not HTTP. Refused, it ended in the tool's own words; cut short, it was named as a checksum that does not match; answered with a line that is not HTTP, it ended in a traceback (http.client.BadStatusLine), the same in setup, setup --from and upgrade-forge. No file was left. In upgrade-forge the backup came first and the old binary was never written over.",
    "promise": "A download of the pinned Gitea that fails in any way (refused, cut short, or answered with something that is not HTTP) ends every command that downloads it (setup, setup --from, upgrade-forge) with the tool's own stop line, never a traceback: the line names the failed download as what it was (a download cut short is said to be cut short, not a checksum that does not match) and the one next step, and ends with exit 1. Nothing is stopped, moved or replaced before the download is whole and its checksum matches."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M234",
+   "codon": "G1.30",
+   "seen": "2026-12-06 UTC, in a read of the suite: the homes the tests make use plain names; the whole-value test of the service files tries a space, &, ' and a non-ASCII letter but not ^, and runs no canary; app.ini and the lines printed for a person are tried under no such name. No fault seen: the product hands no path to a shell (grep of mirror.py: 0 shell=True, 0 cmd /c); a gap in the tests' worlds.",
+   "promise": "A home whose path holds a space, &, ^, ' or a non-ASCII letter never makes the tool run anything: each such world carries a CANARY command in the name that must never run, and every path the tool writes (service files, app.ini) or prints for a person to type is read back whole and, where it is a line, run as printed (on Windows in PowerShell 5.1 and 7, never through cmd /c)."
   }
  ],
  "declined": []
