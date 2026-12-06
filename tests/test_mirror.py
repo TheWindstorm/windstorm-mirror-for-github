@@ -2147,7 +2147,9 @@ class G1(unittest.TestCase):
     # makes a folder named canary-* wherever it runs, and must never run. No name holds a character Windows refuses in
     # a file name (/ \ < > | " : ? *), so every canary is a mkdir, never a redirect. Not covered: a line break in a
     # name (legal on Linux and macOS, refused by Windows): a printed line holding one could not be pasted whole.
-    FOLDER_NAMES = {"space": "a b", "amp": "a&mkdir canary-amp&b", "caret": "a^^&mkdir canary-caret",
+    # A name that ends in a blank space is read whole too (the forge's reader drops blank space only at a value's end,
+    # and every value it reads goes on past the home: seen 2026-12-06 with Gitea 28.4.0).
+    FOLDER_NAMES = {"space": "a b", "space-end": "a b ", "amp": "a&mkdir canary-amp&b", "caret": "a^^&mkdir canary-caret",
                     "quote": "a'&mkdir canary-quote&'b", "e": "é&mkdir canary-e", "e-plain": "é",
                     "dollar": "a$(mkdir canary-dollar)b", "tick": "a`mkdir canary-tick`b"}
     # G1.3 (M138): the names the forge's settings reader does not take whole (seen 2026-12-06 with Gitea 28.4.0): it
@@ -2231,35 +2233,62 @@ class G1(unittest.TestCase):
                     self.assertEqual(self.sums_outside(above, home), before,
                                      f"{key} x the forge's settings: the forge wrote beside the home")
                     self.assertEqual(self.canaries(h.tmp, here), [], f"{key} x the forge's settings: a canary ran")
+            # A name that ends in a tab: refused before setup's first write as a character that cannot be seen
+            # (row M148), so the forge never reads it.
+            with Home(linger="yes") as h, self.subTest(world="tab-end", place="the forge's settings"):
+                above, home = self.beside_home(h, "a b\t")
+                inside, before = tree(home), self.sums_outside(above, home)
+                rc, out = h.setup()
+                self.assertEqual(rc, 2, f"tab-end x the forge's settings: {out}")
+                self.assertIn("holds a character that cannot be seen", out)
+                self.assertIn("Nothing was changed.", out)
+                self.assertEqual(self.sums_outside(above, home), before, "tab-end: beside the home changed")
+                self.assertEqual(tree(home), inside, "tab-end: the home changed")
             for name, (named, goes) in self.FORGE_CUTS.items():
-                for already in (False, True):
+                for already in (False, True, "unread"):
                     with Home(linger="yes") as h, self.subTest(world=name, already=already,
                                                                place="the forge's settings"):
                         above, home = self.beside_home(h, name)
                         p = mirror.paths()
-                        if already:            # a home 0.1.0 set up: its record and its settings file are there
+                        if already is True:    # a home 0.1.0 set up: its record and its settings file are there
                             os.makedirs(os.path.dirname(p["app_ini"]), exist_ok=True)
                             with open(p["app_ini"], "w") as fh:
                                 fh.write(mirror.app_ini(p, 3000))
                             with open(p["state"], "w") as fh:
                                 fh.write("{}\n")
+                        if already == "unread":     # its record a link to itself: the read fails, for root too
+                            os.makedirs(p["data"], mode=0o700, exist_ok=True)
+                            os.symlink(p["state"], p["state"])
                         inside = tree(home)
                         before = self.sums_outside(above, home)
                         n = len(h.calls)
                         rc, out = h.setup()
                         self.assertEqual(rc, 2, f"{name!r} x the forge's settings: {out}")
+                        if already == "unread":
+                            # Through setup, a record that cannot be read is stopped first by its own stop, with its
+                            # own step (seen 2026-12-06); the cut stop's words are read here from the stop itself, on
+                            # the same failed read: never said as a home that is not set up.
+                            self.assertIn("could not be read", out)
+                            out = mirror.forge_cut_stop(p)
                         self.assertIn(f"Stopped: the folder this skill keeps its things in holds {named}", out)
                         self.assertIn("Nothing was changed. The one next step: set WSM_HOME to a folder of your own "
                                       "whose path holds no semicolon, number sign or backslash, and run setup again.", out)
-                        if already:
+                        if already is True:
                             self.assertIn("is already set up in this folder", out)
+                        if already == "unread":     # never said as a home not set up
+                            self.assertIn("Setup could not read whether the skill is already set up in this folder; "
+                                          "if it is, the forge may already have written into", out)
+                        if already:
                             self.assertIn(os.path.join(above, *goes), out)      # the folder the forge may have written into
+                            self.assertIn("look there for files of yours it changed", out)
+                        else:
+                            self.assertNotIn("set up in this folder", out)
                         self.assertNotRegex(out.lower(), r"\b(rm|delete|remove)\b")     # no line that takes anything away
                         self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: beside the home changed")
                         self.assertEqual(tree(home), inside, f"{name!r}: the home changed")
                         self.assertFalse([c for c in h.calls[n:] if c[0] in ("systemctl", "busctl", "launchctl")
                                           and c != FLOOR_READ], h.calls[n:])
-                        if already:            # uninstall still works there, within the home the tool reads
+                        if already is True:    # uninstall still works there, within the home the tool reads
                             rc, out = quiet(mirror.main, ["uninstall"])
                             self.assertNotIn(named, out)
                             self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: uninstall went beside")

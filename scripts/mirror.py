@@ -960,17 +960,21 @@ def forge_reads_as(path):
 def forge_cut_stop(p):
     """M138 (G1.3): setup's stop before its first write on a home the forge would read as another folder: the
     character named, what the forge would do, and the one next step. A home already set up is said so, with the folder
-    the forge may have written into, and no line that takes anything away there (it is the person's)."""
+    the forge may have written into, and no line that takes anything away there (it is the person's); a home whose
+    record could not be read is said as that, never as one not set up."""
     found = [words for c, words in FORGE_CUTS.items() if c in p["forge"]]
     if not found:
         return None
     goes = forge_reads_as(p["forge"])
-    already = os.path.exists(p["state"]) or os.path.exists(p["app_ini"])
+    there = [path_there(p["state"]), path_there(p["app_ini"])]     # M144's three answers
+    look = "look there for files of yours it changed; nothing there is the skill's to take away. "
     return ("Stopped: the folder this skill keeps its things in holds " + " and ".join(found) + ", and the forge "
             f"reads a path holding {'it' if len(found) == 1 else 'them'} as another folder, {goes}, where it would "
             "write its own files and could change files of yours. "
             + (f"The skill is already set up in this folder, so the forge may already have written into {goes}: "
-               "look there for files of yours it changed; nothing there is the skill's to take away. " if already else "")
+               + look if True in there else
+               "Setup could not read whether the skill is already set up in this folder; if it is, the forge may "
+               f"already have written into {goes}: " + look if None in there else "")
             + "Nothing was changed. The one next step: set WSM_HOME to a folder of your own whose path holds no "
             "semicolon, number sign or backslash, and run setup again.")
 
