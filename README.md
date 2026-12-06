@@ -146,6 +146,8 @@ away; not seen on a Mac.
   `sudo dnf install git-lfs`. On a Mac: git comes with Apple's developer tools, and `xcode-select --install` is Apple's command for
   them; git lfs comes from its own site, https://git-lfs.com, and setup and sync find it by
   themselves once it is installed.
+  As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
+  Macs that already had them.
 - **Make one read-only key for each owner whose projects are to be copied**: your own account, and each
   organisation you name. Each one is a fine-grained key with read-only access to Contents and Metadata. An
   organisation may have to approve a key before it works. The agent shows you the page and the settings. It never

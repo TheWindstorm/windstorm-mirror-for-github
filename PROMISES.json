@@ -464,7 +464,7 @@
    "moved_why": "",
    "moved_by_person": "",
    "exception": "",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The apt and dnf lines were run as printed on fresh images (2026-11-23); the line for a Mac only on Macs that already had Apple's tools."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The apt and dnf lines were run as printed on fresh images (2026-11-23). Not held: the line for a Mac, xcode-select --install, was run only on Macs that already had Apple's tools, never on a fresh system."
   },
   {
    "id": "M29",
@@ -632,7 +632,7 @@
    "seen": "2026-11-23, a cold start on a stock virtual machine: the smallest model told the person the mirror warns two weeks before the key ends while its end date could not be read; status said 'expiry not known' but no block for the person said what that means, and SKILL.md itself promised the warning without a condition.",
    "promise": "Each key's end has three answers: a date (the warning two weeks before is promised), no end date (said only once GitHub's way of saying it has been seen, contract C3), or could not be read: said so in the block the person hears before the go, with no warning promised and the place to read the date. SKILL.md never promises the warning itself.",
    "exception": "",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A key with no end date, as GitHub's documentation says it answers; its dated half is row M183, due 0.1.1."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A key with no end date, as GitHub's documentation says it answers. Its dated half with a person's own key is row M183, filed 2026-12-06. Not held: for a key that ends in less than 14 days the promised warning two weeks before is untrue (row M101, due 0.1.2)."
   },
   {
    "owner": "maintainer",
