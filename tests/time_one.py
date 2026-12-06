@@ -26,7 +26,14 @@ wrap(time, "sleep", "sleep"); wrap(subprocess, "run", "run"); wrap(subprocess.Po
 wrap(subprocess.Popen, "communicate", "communicate"); wrap(socket, "create_connection", "connect")
 wrap(socket.socket, "connect", "connect")
 import urllib.request; wrap(urllib.request, "urlopen", "urlopen")
+wrap(socket.socket, "connect_ex", "connect_ex"); wrap(socket, "getaddrinfo", "getaddrinfo")
+wrap(socket, "gethostname", "gethostname")
 import test_mirror
+addrs = []
+real_own = test_mirror.mirror.own_addresses
+def counted_own(*a, **k):
+    out = real_own(*a, **k); addrs.append(len(out)); return out
+test_mirror.mirror.own_addresses = counted_own
 steps = collections.defaultdict(lambda: [0, 0.0])
 real_main = test_mirror.mirror.main
 def timed_main(argv=None, *a, **k):
@@ -58,4 +65,6 @@ for (kind, w), (n, s) in sorted(tot.items(), key=lambda x: -x[1][1]):
     print(f"WAIT {s:8.2f} s  x{n:<5} {kind:12} {w}")
 for key, (n, s_) in sorted(steps.items(), key=lambda x: -x[1][1]):
     print(f"STEP {s_:8.2f} s  x{n:<5} {key}")
+if addrs:
+    print(f"ADDRESSES listed per status: min {min(addrs)} max {max(addrs)} over {len(addrs)} reads")
 print("RESULT", "ok" if res.wasSuccessful() else "FAIL", len(res.failures), len(res.errors))
