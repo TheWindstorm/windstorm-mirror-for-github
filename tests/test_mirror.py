@@ -6629,6 +6629,9 @@ class G6(unittest.TestCase):
                     if ran.returncode:
                         os.chmod(folder, mode)
                 self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+                # the step's own effect, read before the test puts the mode back itself: a step that runs nothing
+                # and ends 0 is red here
+                self.assertEqual(stat.S_IMODE(os.stat(folder).st_mode) & 0o700, 0o700, step)
                 os.chmod(folder, mode)        # chmod u+rwx gives the person's bits back; the skill made it 0700
                 self.assertEqual(made_home_tree(h, p), before)
                 rc, out = quiet(mirror.main, ["left-out"])
@@ -7866,12 +7869,21 @@ class G7(unittest.TestCase):
             def relayed(out):
                 here = tempfile.mkdtemp(prefix="wsm-relay-")
                 TEMPS.append(here)
+                # The shell really runs what it is handed: a check of its own, beside, before any line is relayed;
+                # a program that runs nothing (a launcher with no shell behind it) makes this red, never an empty
+                # folder that passes.
+                beside = tempfile.mkdtemp(prefix="wsm-relay-ran-")
+                TEMPS.append(beside)
+                r = subprocess.run(["bash", "-c", "printf ran > ran"], cwd=beside, capture_output=True,
+                                   stdin=subprocess.DEVNULL)
+                self.assertEqual((r.returncode, fread(os.path.join(beside, "ran"))), (0, "ran"), r.stderr)
                 for l in out.splitlines():
                     if l.startswith("  git "):
                         subprocess.run(["bash", "-c", l.strip()], cwd=here, capture_output=True,
                                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL)
-                    subprocess.run(["bash", "-c", 'printf "%s\\n" "' + l.replace('"', '\\"') + '"'], cwd=here,
-                                   capture_output=True, stdin=subprocess.DEVNULL)
+                    r = subprocess.run(["bash", "-c", 'printf "%s\\n" "' + l.replace('"', '\\"') + '"'], cwd=here,
+                                       capture_output=True, stdin=subprocess.DEVNULL)
+                    self.assertEqual(r.returncode, 0, (l, r.stderr))
                 return os.listdir(here)
             forms = lambda out: [l for l in out.splitlines() if "`" in l or "$(" in l or "$" + "?" in l]
             for bad in ("https://github.com/someone/n$(touch m1).git", "https://github.com/someone/n`touch m2`.git",
