@@ -2266,6 +2266,180 @@ class G1(unittest.TestCase):
         finally:
             os.chdir(was)
 
+    def test_G1_30_each_home_is_one_whole_value_in_the_systemd_units_and_runs_nothing(self):
+        """M234 (G1.30), the place of systemd's units: for each folder name of FOLDER_NAMES, the forge's and the sync's
+        units setup writes are read by the suite's stand-in for systemd's grammar as meant (the program, each argument
+        and WSM_HOME whole), setup's install writes them and reads them back over the bus as equal, and no canary
+        runs. The stand-in is the one row M148 proves on real machines."""
+        saved = mirror.system
+        here = tempfile.mkdtemp(prefix="wsm-here-")
+        TEMPS.append(here)
+        was = os.getcwd()
+        os.chdir(here)
+        try:
+            mirror.system = lambda: ("linux", "x86_64")
+            for key, name in self.FOLDER_NAMES.items():
+                with Home() as h, self.subTest(world=key, place="the systemd units"):
+                    above, home = self.beside_home(h, name)
+                    p = mirror.paths()
+                    self.assertIsNone(mirror.service_value_stop(p), f"{key} x the systemd units")
+                    argv = [sys.executable, "-I", p["script"], "run-forge"]
+                    sync = [sys.executable, "-I", p["script"], "sync", "--from-timer"]
+                    for text, want in ((mirror.unit_text(p), argv), (mirror.sync_unit_text(p), sync)):
+                        starts, env = sd_standin_unit(text, h.env["HOME"])
+                        self.assertEqual(len(starts), 1, f"{key} x the systemd units: {text}")
+                        self.assertEqual([starts[0][0]] + starts[0][1], self.held_by_systemd(want),
+                                         f"{key} x the systemd units: {text}")
+                        self.assertEqual(env, [f"WSM_HOME={home}"], f"{key} x the systemd units: {text}")
+                    os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                    self.assertEqual(mirror.install_service(p), (True, ""), f"{key} x the systemd units")
+                    self.assertEqual(mirror.install_timer(p, 15), (True, ""), f"{key} x the systemd units")
+                    self.assertEqual([mirror.service_read_back(p, w) for w in ("forge", "sync")], ["equal", "equal"],
+                                     f"{key} x the systemd units")
+                    self.assertEqual(fread(p["unit"]), mirror.unit_text(p), f"{key} x the systemd units")
+                    self.assertEqual(self.canaries(h.tmp, here), [], f"{key} x the systemd units: a canary ran")
+        finally:
+            mirror.system = saved
+            os.chdir(was)
+
+    def test_G1_30_each_home_is_one_whole_value_in_the_launchd_files_and_runs_nothing(self):
+        """M234 (G1.30), the place of launchd's files: for each folder name of FOLDER_NAMES, the forge's and the
+        sync's launch agent files setup writes are read as property lists with each argument, WSM_HOME and the log
+        paths whole, setup's install loads them and reads the loaded job back as equal, and no canary runs."""
+        saved = mirror.system
+        here = tempfile.mkdtemp(prefix="wsm-here-")
+        TEMPS.append(here)
+        was = os.getcwd()
+        os.chdir(here)
+        try:
+            mirror.system = lambda: ("darwin", "arm64")
+            for key, name in self.FOLDER_NAMES.items():
+                with Home() as h, self.subTest(world=key, place="the launchd files"):
+                    above, home = self.beside_home(h, name)
+                    p = mirror.paths()
+                    self.assertIsNone(mirror.service_value_stop(p), f"{key} x the launchd files")
+                    argv = [sys.executable, "-I", p["script"], "run-forge"]
+                    sync = [sys.executable, "-I", p["script"], "sync", "--from-timer"]
+                    for text, want, log in ((mirror.plist_text(p), argv, "launchd.log"),
+                                            (mirror.sync_plist_text(p, 15), sync, "sync.log")):
+                        pl = plistlib.loads(text.encode("utf-8"))
+                        self.assertEqual(pl["ProgramArguments"], want, f"{key} x the launchd files")
+                        self.assertEqual(pl["EnvironmentVariables"], {"WSM_HOME": home}, f"{key} x the launchd files")
+                        for out in ("StandardOutPath", "StandardErrorPath"):
+                            self.assertEqual(pl[out], os.path.join(p["forge"], "log", log), f"{key} x the launchd files")
+                    os.makedirs(os.path.dirname(p["plist"]), exist_ok=True)
+                    self.assertEqual(mirror.install_service(p), (True, ""), f"{key} x the launchd files")
+                    self.assertEqual(mirror.service_read_back(p, "forge"), "equal", f"{key} x the launchd files")
+                    self.assertEqual(plistlib.loads(fread(p["plist"]).encode("utf-8"))["EnvironmentVariables"],
+                                     {"WSM_HOME": home}, f"{key} x the launchd files")
+                    self.assertEqual(self.canaries(h.tmp, here), [], f"{key} x the launchd files: a canary ran")
+        finally:
+            mirror.system = saved
+            os.chdir(was)
+
+    def test_G1_30_each_line_printed_for_a_person_runs_as_printed_from_each_home_and_runs_nothing_else(self):
+        """M234 (G1.30), the place of the lines printed for a person to run: for each folder name of FOLDER_NAMES,
+        each such line the tool prints with a path of that home (restore's git line back to GitHub, the rm line of a
+        link left behind, the chmod line of a folder of the skill's own, a command with the skill's own copy, and a
+        command with another home's WSM_HOME in front) is run as printed in this system's own shells, from an empty
+        folder: it ends 0 and does what it says, and no canary runs. A path the tool does not print as it is (a
+        backtick, a dollar-parenthesis) gets no line, only words that say so. On Windows the lines are PowerShell's,
+        run only once the Windows job is in the gate (row M210): until then this test is not run there, never a pass."""
+        if sys.platform == "win32":
+            raise unittest.SkipTest("not run here: the printed lines on Windows are run in PowerShell 5.1 and 7 by the "
+                                    "Windows job, which joins the gate with row M210")
+        shells = ["zsh", "sh"] if sys.platform == "darwin" else ["bash", "sh"]
+        here = tempfile.mkdtemp(prefix="wsm-here-")
+        TEMPS.append(here)
+        real_folder = mirror.forge_folder
+        url = "https://github.com/someone/new.git"
+
+        def run(sh, line, key, what, env=None):
+            """The line as printed, in one shell, from an empty folder: it ends 0 and writes nothing where it ran."""
+            r = subprocess.run([sh, "-c", line], cwd=here, capture_output=True, text=True,
+                               env=env or dict(os.environ), stdin=subprocess.DEVNULL)
+            self.assertEqual(r.returncode, 0, f"{key} x {what} in {sh}: {line}\n{r.stderr}")
+            self.assertEqual(os.listdir(here), [], f"{key} x {what} in {sh}: it wrote where it ran")
+            return r
+
+        try:
+            for key, name in self.FOLDER_NAMES.items():
+                with Home() as h, self.subTest(world=key, place="the printed lines"):
+                    here = tempfile.mkdtemp(prefix="wsm-here-")     # each world runs its lines from its own empty folder
+                    TEMPS.append(here)
+                    above, home = self.beside_home(h, name)
+                    p = mirror.paths()
+                    printable = mirror.shows_as_is(home)
+                    # restore's line back to GitHub, from the copy's own folder in the forge
+                    repos = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
+                    os.makedirs(repos)
+                    folder = bare_home(repos, "someone--alpha", with_commit=True)
+                    mirror.forge_folder = lambda p_, forge, n: folder
+                    rc, out = quiet(mirror.restore_to, p, {}, None, url, "someone/alpha")
+                    self.assertEqual(rc, 2, out)
+                    lines = [l.strip() for l in out.splitlines() if l.startswith("  git ")]
+                    if not printable:
+                        self.assertEqual(lines, [], f"{key} x restore's line")
+                        self.assertIn("The copy's folder holds a character this tool does not print as it is", out)
+                    else:
+                        self.assertEqual(len(lines), 1, f"{key} x restore's line: {out}")
+                        # run only through git's own address rewrite, into a new, empty home here (never GitHub)
+                        for sh in shells:
+                            new = bare_home(tempfile.mkdtemp(prefix="wsm-new-", dir=h.tmp), "new")
+                            road = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file",
+                                        GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{new}.insteadOf",
+                                        GIT_CONFIG_VALUE_0=url)       # git refuses any road but a folder here
+                            run(sh, lines[0], key, "restore's line", env=road)
+                            self.assertEqual(git_all_refs(new), git_all_refs(folder), f"{key} x restore's line in {sh}")
+                    mirror.forge_folder = real_folder
+                    # the rm line of a link systemctl left behind
+                    link = os.path.join(home, "default.target.wants", mirror.SERVICE + ".service")
+                    os.makedirs(os.path.dirname(link))
+                    text = mirror.link_left_line(link, mirror.SERVICE, "Failed")
+                    if not printable:
+                        self.assertNotIn(": rm ", text, f"{key} x the rm line")
+                    else:
+                        line = "rm " + text.split(": rm ", 1)[1]
+                        for sh in shells:
+                            open(link, "w").close()
+                            run(sh, line, key, "the rm line")
+                            self.assertFalse(os.path.lexists(link), f"{key} x the rm line in {sh}")
+                    # the chmod line of a folder of the skill's own whose mode does not let this account in
+                    os.makedirs(p["data"], exist_ok=True)
+                    os.chmod(p["data"], 0o600)
+                    try:
+                        ours, why, step = mirror.folder_words(p, p["data"])
+                        self.assertTrue(ours, f"{key} x the chmod line: {why}")
+                        if not printable:
+                            self.assertNotIn("chmod", step, f"{key} x the chmod line")
+                        else:
+                            line = "chmod " + step.split(": chmod ", 1)[1]
+                            for sh in shells:
+                                os.chmod(p["data"], 0o600)
+                                run(sh, line, key, "the chmod line")
+                                self.assertEqual(os.stat(p["data"]).st_mode & 0o700, 0o700, f"{key} x the chmod line in {sh}")
+                    finally:
+                        os.chmod(p["data"], 0o700)
+                    # a command with the skill's own copy, and one with another home's WSM_HOME in front
+                    shutil.copyfile(SCRIPT, p["script"])
+                    line = mirror.own_command(p, "--version")
+                    for sh in shells:
+                        r = run(sh, line, key, "the skill's own command")
+                        self.assertIn(f"Windstorm Mirror for GitHub {mirror.VERSION}", r.stdout, f"{key} in {sh}")
+                    other = os.path.join(above, name + "-other")
+                    os.makedirs(os.path.join(other, "data"))
+                    shutil.copyfile(SCRIPT, os.path.join(other, "data", "mirror.py"))
+                    stop = mirror.other_install_stop(p, "--version", found=(os.path.join(other, "data", "mirror.py"),
+                                                                             p["unit"], None))
+                    line = stop.split("run it with that home: ", 1)[1]
+                    self.assertTrue(line.startswith("WSM_HOME="), stop)
+                    for sh in shells:
+                        r = run(sh, line, key, "another home's command")
+                        self.assertIn(f"Windstorm Mirror for GitHub {mirror.VERSION}", r.stdout, f"{key} in {sh}")
+                    self.assertEqual(self.canaries(h.tmp, here), [], f"{key} x the printed lines: a canary ran")
+        finally:
+            mirror.forge_folder = real_folder
+
 
 # ------------------------------------------------------------------ G2 the GitHub keys
     # G1.24 (M148): every value in a service file is one whole value, and what the manager parsed is read back.

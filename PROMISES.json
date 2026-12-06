@@ -3683,7 +3683,7 @@
    "issue": "",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
-   "test": "",
+   "test": "test_G1_30_each_line_printed_for_a_person_runs_as_printed_from_each_home_and_runs_nothing_else",
    "stand_in": "none",
    "moved_why": "",
    "id": "M234",
