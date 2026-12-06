@@ -265,6 +265,12 @@ test accounts with no key; a sync and a restore on a Mac are not seen yet.
   - `self-update` moving to a newer version: none exists before 0.1.0. Its read of the latest release is seen at
     the release. The road that always works: Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet (due 0.1.1):**
+  - do not keep the skill's things in a folder whose path holds `;`, `#` or a backslash: a folder you name with
+    WSM_HOME or XDG_DATA_HOME, or your account's home folder if its own path holds one. With `;` or `#`, setup stops,
+    but before it stops it can leave a file beside that folder, or turn an empty file of yours there into the forge's
+    database. With a backslash, setup finishes, and the forge then writes its files into another folder of yours and
+    can change files there. Known in part before release; due 0.1.1. If your path holds one, set WSM_HOME to a folder
+    whose path does not, before you run setup (row M138);
   - on a Mac where another account, an administrator, installed the developer tools, `status` ends with 1 from the
     first minute, naming the folders of the Python it runs with as problems; nothing needs doing about them, and
     0.1.1 says them as plain lines (row M149);
