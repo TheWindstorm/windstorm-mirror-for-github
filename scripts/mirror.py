@@ -941,7 +941,38 @@ def service_value_stop(p):
             return (f"Stopped: the path of the Python this runs with holds {' and '.join(found)}, and systemd does "
                     f"not take a program's path holding {'it' if len(found) == 1 else 'them'} as one whole value. "
                     f"Nothing was changed. The one next step: {step}.")
-    return None
+    return forge_cut_stop(p)
+
+
+# G1.3 (M138, seen 2026-12-06 with Gitea 28.4.0): the forge's settings reader cuts a value at ; or #, and takes a
+# backslash as a folder break; a home holding one sends the forge's files into another folder, beside the home, where
+# a file of the person's can be changed. Each by the words setup names it with.
+FORGE_CUTS = {";": "a semicolon (;)", "#": "a number sign (#)", "\\": "a backslash (\\)"}
+
+
+def forge_reads_as(path):
+    """The folder the forge takes `path` for, as its settings reader reads a value: cut at the first ; or #, blank
+    space taken off its end, and each backslash a folder break."""
+    cut = min([i for i in (path.find(";"), path.find("#")) if i >= 0] or [len(path)])
+    return path[:cut].rstrip().replace("\\", "/")
+
+
+def forge_cut_stop(p):
+    """M138 (G1.3): setup's stop before its first write on a home the forge would read as another folder: the
+    character named, what the forge would do, and the one next step. A home already set up is said so, with the folder
+    the forge may have written into, and no line that takes anything away there (it is the person's)."""
+    found = [words for c, words in FORGE_CUTS.items() if c in p["forge"]]
+    if not found:
+        return None
+    goes = forge_reads_as(p["forge"])
+    already = os.path.exists(p["state"]) or os.path.exists(p["app_ini"])
+    return ("Stopped: the folder this skill keeps its things in holds " + " and ".join(found) + ", and the forge "
+            f"reads a path holding {'it' if len(found) == 1 else 'them'} as another folder, {goes}, where it would "
+            "write its own files and could change files of yours. "
+            + (f"The skill is already set up in this folder, so the forge may already have written into {goes}: "
+               "look there for files of yours it changed; nothing there is the skill's to take away. " if already else "")
+            + "Nothing was changed. The one next step: set WSM_HOME to a folder of your own whose path holds no "
+            "semicolon, number sign or backslash, and run setup again.")
 
 
 USE_FOLDER_STEP = "If this folder is your mirror and you want to go on with it, the one next step is yours to take: "

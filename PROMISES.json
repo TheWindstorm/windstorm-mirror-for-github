@@ -2205,7 +2205,7 @@
    "issue": "#166",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
-   "test": "",
+   "test": "test_G1_30_the_forges_settings_hold_each_home_whole_and_the_forge_writes_nothing_beside_it",
    "moved_why": "",
    "id": "M138",
    "codon": "G1.3",

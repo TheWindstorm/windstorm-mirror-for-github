@@ -2143,6 +2143,129 @@ class G1(unittest.TestCase):
                 self.assertIn("a Mac that carries Apple's developer tools", b)
                 self.assertRegex(b, r"\baccount\b")
 
+    # G1.30 (M234): folder names that hold a shell's own characters, each with a CANARY: a command in the name that
+    # makes a folder named canary-* wherever it runs, and must never run. No name holds a character Windows refuses in
+    # a file name (/ \ < > | " : ? *), so every canary is a mkdir, never a redirect. Not covered: a line break in a
+    # name (legal on Linux and macOS, refused by Windows): a printed line holding one could not be pasted whole.
+    FOLDER_NAMES = {"space": "a b", "amp": "a&mkdir canary-amp&b", "caret": "a^^&mkdir canary-caret",
+                    "quote": "a'&mkdir canary-quote&'b", "e": "é&mkdir canary-e", "e-plain": "é",
+                    "dollar": "a$(mkdir canary-dollar)b", "tick": "a`mkdir canary-tick`b"}
+    # G1.3 (M138): the names the forge's settings reader does not take whole (seen 2026-12-06 with Gitea 28.4.0): it
+    # cuts a value at ; or #, and takes a backslash as a folder break. Each by the words setup names it with.
+    FORGE_CUTS = {"x;y": ("a semicolon (;)", ("x",)), "e#y": ("a number sign (#)", ("e",)),
+                  "x\\y": ("a backslash (\\)", ("x", "y", "data", "forge"))}      # name: (its words, where the forge goes)
+    # The forge's own files at the places a cut path sends them (seen changed there, 2026-12-06): a person's files of
+    # those names beside the home, and an empty file where the forge's database would go.
+    BESIDE = ["gitea.log", "data/home/.gitconfig", "data/queues/common/CURRENT", "data/queues/common/LOG",
+              "data/queues/common/000001.log", "data/gitea.db", "y/data/forge/log/gitea.log",
+              "y/data/forge/data/home/.gitconfig"]
+
+    @staticmethod
+    def sums_outside(above, home):
+        """Every path under `above` but outside `home`, by name, with each file's checksum: what the person keeps
+        beside the skill's home."""
+        out = {}
+        for d, dirs, files in os.walk(above):
+            for f in dirs + files:
+                full = os.path.join(d, f)
+                rel = os.path.relpath(full, above)
+                if full == home or full.startswith(home + os.sep):
+                    continue
+                out[rel] = (mirror.sha256_of(full) if os.path.isfile(full) and not os.path.islink(full) else "folder")
+        return out
+
+    @staticmethod
+    def canaries(*roots):
+        """Every canary-* anywhere under these folders: a command from a folder's name that ran."""
+        found = []
+        for root in roots:
+            for d, dirs, files in os.walk(root):
+                found += [os.path.join(d, f) for f in dirs + files if f.startswith("canary-")]
+        return found
+
+    def beside_home(self, h, name):
+        """A home named `name` inside a folder of the person's, `above`, which holds their own files at every place a
+        cut path would send the forge's (BESIDE), under a folder for each first letter a cut can leave (x, a), and an
+        empty file of theirs, `e`, where the cut database path of "e#y" lands. Returns (above, home), WSM_HOME set
+        to home."""
+        above = os.path.join(h.tmp, "above")
+        home = os.path.join(above, name)
+        for top in ("x", "a"):
+            for rel in self.BESIDE:
+                f = os.path.join(above, top, rel)
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                with open(f, "w") as fh:
+                    fh.write(f"the person's own {rel}\n")
+        open(os.path.join(above, "e"), "w").close()
+        os.makedirs(home, mode=0o700)
+        with open(os.path.join(home, mirror.SUITE_MARKER), "w") as f:
+            f.write("made by tests/test_mirror.py for one test\n")
+        os.environ["WSM_HOME"] = home
+        return above, home
+
+    def test_G1_30_the_forges_settings_hold_each_home_whole_and_the_forge_writes_nothing_beside_it(self):
+        """M234 (G1.30) and M138 (G1.3), the place of the forge's settings file: for each folder name of
+        FOLDER_NAMES, setup writes the settings and the real pinned forge makes its first start from them; then the
+        folder above the home is walked: nothing new beside the home and no file of the person's there changed, by
+        name and checksum, and no canary anywhere. For each name of FORGE_CUTS, which the forge would read as another
+        folder (seen 2026-12-06: its files written beside the home, and a person's files there changed), setup stops
+        before its first write, naming the character, what the forge would do, and the one next step; nothing beside
+        the home or in it changes. Where such a home is already set up, setup's stop says so and names the folder the
+        forge may have written into, with no line that deletes anything. The real forge only: a stand-in parser of
+        the settings proved nothing here (help read a backslash's path back whole while the forge wrote elsewhere)."""
+        if not real_gitea() and not os.environ.get("WSM_REQUIRE_GITEA"):
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        here = tempfile.mkdtemp(prefix="wsm-here-")
+        TEMPS.append(here)
+        was = os.getcwd()
+        os.chdir(here)
+        try:
+            for key, name in self.FOLDER_NAMES.items():
+                with Home(linger="yes") as h, self.subTest(world=key, place="the forge's settings"):
+                    above, home = self.beside_home(h, name)
+                    h.place_gitea()
+                    before = self.sums_outside(above, home)
+                    rc, out = h.setup()
+                    self.assertEqual(rc, 0, f"{key} x the forge's settings: {out}")
+                    h.start_forge()
+                    self.assertEqual(self.sums_outside(above, home), before,
+                                     f"{key} x the forge's settings: the forge wrote beside the home")
+                    self.assertEqual(self.canaries(h.tmp, here), [], f"{key} x the forge's settings: a canary ran")
+            for name, (named, goes) in self.FORGE_CUTS.items():
+                for already in (False, True):
+                    with Home(linger="yes") as h, self.subTest(world=name, already=already,
+                                                               place="the forge's settings"):
+                        above, home = self.beside_home(h, name)
+                        p = mirror.paths()
+                        if already:            # a home 0.1.0 set up: its record and its settings file are there
+                            os.makedirs(os.path.dirname(p["app_ini"]), exist_ok=True)
+                            with open(p["app_ini"], "w") as fh:
+                                fh.write(mirror.app_ini(p, 3000))
+                            with open(p["state"], "w") as fh:
+                                fh.write("{}\n")
+                        inside = tree(home)
+                        before = self.sums_outside(above, home)
+                        n = len(h.calls)
+                        rc, out = h.setup()
+                        self.assertEqual(rc, 2, f"{name!r} x the forge's settings: {out}")
+                        self.assertIn(f"Stopped: the folder this skill keeps its things in holds {named}", out)
+                        self.assertIn("Nothing was changed. The one next step: set WSM_HOME to a folder of your own "
+                                      "whose path holds no semicolon, number sign or backslash, and run setup again.", out)
+                        if already:
+                            self.assertIn("is already set up in this folder", out)
+                            self.assertIn(os.path.join(above, *goes), out)      # the folder the forge may have written into
+                        self.assertNotRegex(out.lower(), r"\b(rm|delete|remove)\b")     # no line that takes anything away
+                        self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: beside the home changed")
+                        self.assertEqual(tree(home), inside, f"{name!r}: the home changed")
+                        self.assertFalse([c for c in h.calls[n:] if c[0] in ("systemctl", "busctl", "launchctl")
+                                          and c != FLOOR_READ], h.calls[n:])
+                        if already:            # uninstall still works there, within the home the tool reads
+                            rc, out = quiet(mirror.main, ["uninstall"])
+                            self.assertNotIn(named, out)
+                            self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: uninstall went beside")
+        finally:
+            os.chdir(was)
+
 
 # ------------------------------------------------------------------ G2 the GitHub keys
     # G1.24 (M148): every value in a service file is one whole value, and what the manager parsed is read back.
