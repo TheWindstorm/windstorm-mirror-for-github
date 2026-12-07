@@ -8,6 +8,7 @@
 - G10.19 (row M237): the catalog entry names no version of its own, so the label you are shown is the pinned code's own plugin.json at every hour, before and after each pin. Found before the tag: on the release branch the entry said 0.1.1 while it still hands out 0.1.0, so after the merge an install through the catalog would have got 0.1.0 labelled 0.1.1. Where the entry is pinned, the pinned commit's plugin.json is read and must say the ref's version.
 - T1 (row M228): each planted case of the suite that is refused says so in the job log, by its test's name.
 - The README's list of what is known and not right yet: each item ends with its own state, due in a version or waiting for a report from a person who meets it. 23 rows moved to 0.1.2 and 82 wait for a real report.
+- The README's "Taking it off" says what uninstall keeps of the forge's own data (its database, its settings file with Gitea's own secrets and a signing key file), where, and the one step that removes them with the folder of copies; it no longer says uninstall removes every key. The list of what is known names the three items the 0.1.0 release page gave as due in 0.1.1 that are due 0.1.2 (rows M216, M218 and M232), and the Windows line says what 0.1.1 does there.
 - Windows: 0.1.1 has no Windows work; Windows' first act is due 0.1.2.
 - Updating from 0.1.0: Claude Code's own plugin update, then `setup`. `self-update` from 0.1.0 to 0.1.1 was not seen by us at this release's tag; it is to be walked on a stock guest after the tag, and the catalog moves to 0.1.1 only once it holds.
 

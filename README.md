@@ -279,13 +279,24 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
   - a Mac whose disk keeps upper and lower case apart, and GitHub itself holding two branch or tag names that
     differ only in case or in how an accented letter is written;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (not supported in 0.1): as of 2026-12-07, 0.1.1 has no Windows work, and the lines the skill prints are
-    not read on Windows; Windows' first act is due 0.1.2;
+  - Windows (not supported in 0.1): as of 2026-12-07, 0.1.1 has no Windows work. On Windows, mirror.py ends at
+    import with a Python error (no module named fcntl) and makes nothing, as 0.1.0 did, seen on a Windows 11 computer
+    on an earlier commit whose import is the same; 0.1.1 was not run on Windows, and its imports are unchanged. The
+    lines the skill prints are not read on Windows. Windows' first act, every command saying in the tool's own words
+    what is not there yet and making nothing, is due 0.1.2;
   - updating from 0.1.0 with `self-update`: not seen by us at this release's tag. The road that always works:
     Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
+  - uninstall keeps the forge's own data in the folder of copies: its database, its settings file with Gitea's own
+    secrets, and a signing key file. "Taking it off", below, names them, where they are, and the one step that
+    removes them. Due 0.1.2 (row M216);
+  - if the folder of copies existed before you ran setup (you made it, or brought it back from a copy), give that
+    folder mode 700 (chmod 700 on it), so that it is open to your account and this computer's administrators and to
+    no other account. Setup does not check it yet. Due 0.1.2 (row M218);
+  - a line printed to a program that has stopped reading, or that was started with its output closed, can end with
+    another code than its own (`--version`, `--help`, the Python floor). Due 0.1.2 (row M232);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -362,19 +373,35 @@ On a Mac (the path holds a space, so it is quoted):
 python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" uninstall
 ```
 
-This removes the service, the timer and their links, Gitea, the settings and every key, and each folder setup
-made that is empty now. It switches lingering off only if setup
-switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and the
-last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+This removes the service, the timer and their links, Gitea's program, the skill's settings folder with every key
+and password the skill kept in it, and each folder setup made that is empty now. It switches lingering off only if
+setup switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and
+the last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+
 Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
 says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (from the
 folder you downloaded the skill into: python3 -I scripts/mirror.py uninstall), and it changes nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
 after you type how many copies it holds.
 
+The forge's own data stays in the folder of copies too, and uninstall does not remove it or name it yet (due 0.1.2):
+its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`), and a
+signing key file (`forge/data/jwt/private.pem`). The folder of copies is `~/.local/share/windstorm-mirror`; on a Mac,
+`~/Library/Application Support/windstorm-mirror`; with `WSM_HOME` set, the `data` folder in it; on Linux with
+`XDG_DATA_HOME` set, `windstorm-mirror` in that folder. They go with the folder of copies, and only with it: once you
+want no copy in it, run this in a terminal window of your own, in place of the uninstall above (on a Mac, the same
+with the Mac path above); it asks you to type the number of copies:
+
+```bash
+python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall --delete-copies
+```
+
+After an uninstall has run, that line finds no script; the copy you ran setup from does it, from the folder you
+downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
+
 Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
-they run the copy of the script that setup made in the folder above, not the plugin's files. The command above
-takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
+they run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall
+line at the top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
 with that command. Nothing of the skill's acts on your Claude Code sessions, and nothing runs from the plugin's old
 folder: a command run from there stops and names the copy setup made.
 
