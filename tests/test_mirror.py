@@ -2218,9 +2218,10 @@ class G1(unittest.TestCase):
         name and checksum, and no canary anywhere. For each name of FORGE_CUTS, which the forge would read as another
         folder (seen 2026-12-06: its files written beside the home, and a person's files there changed), setup stops
         before its first write, naming the character, what the forge would do, and the one next step; nothing beside
-        the home or in it changes. Where such a home is already set up, setup's stop says so and names the folder the
-        forge may have written into, with no line that deletes anything. The real forge only: a stand-in parser of
-        the settings proved nothing here (help read a backslash's path back whole while the forge wrote elsewhere)."""
+        the home or in it changes. Where setup has already run in such a home, finished or not, setup's stop says
+        so and names the folder the forge may have written into, with no line that deletes anything. The real forge
+        only: a stand-in parser of the settings proved nothing here (help read a backslash's path back whole while
+        the forge wrote elsewhere)."""
         if not real_gitea() and not os.environ.get("WSM_REQUIRE_GITEA"):
             raise unittest.SkipTest("no real pinned Gitea for this system")
         here = tempfile.mkdtemp(prefix="wsm-here-")
@@ -2279,16 +2280,21 @@ class G1(unittest.TestCase):
                         self.assertIn(f"Stopped: the folder this skill keeps its things in holds {named}", out)
                         self.assertIn("Nothing was changed. The one next step: set WSM_HOME to a folder of your own "
                                       "whose path holds no semicolon, number sign or backslash, and run setup again.", out)
+                        # seen on a stock guest 2026-12-07: a 0.1.0 setup that stopped at the account step leaves
+                        # its record and settings file, so the words say setup has run, finished or not, never
+                        # "already set up"
+                        self.assertNotIn("already set up", out)
                         if already is True:
-                            self.assertIn("is already set up in this folder", out)
-                        if already == "unread":     # never said as a home not set up
-                            self.assertIn("Setup could not read whether the skill is already set up in this folder; "
-                                          "if it is, the forge may already have written into", out)
+                            self.assertIn("Setup has already run in this folder (finished or not), so the forge may "
+                                          "already have written into", out)
+                        if already == "unread":     # never said as a home where setup has not run
+                            self.assertIn("Setup could not read whether setup has already run in this folder (finished "
+                                          "or not); if it has, the forge may already have written into", out)
                         if already:
                             self.assertIn(os.path.join(above, *goes), out)      # the folder the forge may have written into
                             self.assertIn("look there for files of yours it changed", out)
                         else:
-                            self.assertNotIn("set up in this folder", out)
+                            self.assertNotIn("in this folder (finished or not)", out)
                         self.assertNotRegex(out.lower(), r"\b(rm|delete|remove)\b")     # no line that takes anything away
                         self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: beside the home changed")
                         self.assertEqual(tree(home), inside, f"{name!r}: the home changed")
