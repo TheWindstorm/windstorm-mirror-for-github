@@ -730,7 +730,7 @@
    "exception": "",
    "issue": "#68",
    "seen": "2026-11-23, the repository read against the family's rule 10: the script and the manifest were held equal by a test, but the changelog's heading was not (the release branch still said 'Unreleased'), and the repository's own catalog entry named no version.",
-   "promise": "One version in the manifest, the script, the changelog's first heading ('Unreleased' only at 0.0.0) and the repository's own catalog entry, held by a test.",
+   "promise": "One version in the manifest, the script and the changelog's first heading ('Unreleased' only at 0.0.0), held by a test. (The repository's own catalog entry was a fourth place until 2026-12-07; it names no version since, row M237.)",
    "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Held by its test on every leg; the tag's clone read 0.1.0 in the manifest and the script (2026-12-05)."
   },
   {
@@ -3773,6 +3773,22 @@
    "codon": "G1.30",
    "seen": "2026-12-06 UTC, in a read of the suite: the homes the tests make use plain names; the whole-value test of the service files tries a space, &, ' and a non-ASCII letter but not ^, and runs no canary; app.ini and the lines printed for a person are tried under no such name. No fault seen: the product hands no path to a shell (grep of mirror.py: 0 shell=True, 0 cmd /c); a gap in the tests' worlds.",
    "promise": "A home whose path holds a space, &, ^, ' or a non-ASCII letter never makes the tool run anything: each such world carries a CANARY command in the name that must never run, and every path the tool writes (service files, app.ini) or prints for a person to type is read back whole and, where it is a line, run as printed (on Windows in PowerShell 5.1 and 7, never through cmd /c)."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.1",
+   "ship_in": "0.1.1",
+   "test": "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M237",
+   "codon": "G10.19",
+   "seen": "2026-12-07 UTC, reading the catalog before 0.1.1's tag: this repository's own catalog entry said \"version\": \"0.1.1\" while its source stayed pinned to v0.1.0 until the update from 0.1.0 is walked. Between the merge and the pin, a person installing through the catalog would get 0.1.0's code under an entry saying 0.1.1, and an update that finds 0.1.1 already there might not move them after the pin. The catalog entries of the sister skills name no version. Not released: found before the tag.",
+   "promise": "A catalog entry names no version of its own; the label is the pinned code's. This repository's own entry holds no version field, so the only label a person can be shown is the pinned commit's own plugin.json, before and after each pin; and where the entry is pinned, that plugin.json says the ref's version. Proven by a test, red on the entry that named 0.1.1 over v0.1.0, that refuses an entry naming any version (the ref's, a newer one, on a './' entry) and, in a real clone, a tag whose commit's plugin.json says another version or none."
   }
  ],
  "declined": []
