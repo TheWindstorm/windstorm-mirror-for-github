@@ -2247,13 +2247,13 @@
    "issue": "#166",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
-   "test": "",
+   "test": "test_G1_30_the_forges_settings_hold_each_home_whole_and_the_forge_writes_nothing_beside_it",
    "moved_why": "",
    "id": "M138",
    "codon": "G1.3",
-   "stand_in": "the test's reading of the forge's settings file by Gitea's rules (Gitea 28.4.0 is the real one)",
-   "seen": "2026-11-25, on a Mac (macOS 27.2.1, arm64, Apple's /usr/bin/python3), 0.1.0's head 5a7b8c5, no key: with a ; in the path of the folder the skill keeps its things in (WSM_HOME), the forge's settings did not hold that path as one whole value. Setup stopped with exit 1, its reason a line that names no cause (row M141); nothing was loaded and no forge ran; an empty folder was left beside the one named, outside the tool's folders. Seen the same day on Linux too, a stock Ubuntu 24.04.5 guest, 0.1.0's release head 5a7b8c5, no key: setup --linger with a ; in that path stopped with Gitea's refusal to make the account, whose only words shown were one line of Gitea's own stack (row M141); no service file was written; a folder was left beside the one named, outside the tool's folders; uninstall's last lines did not name it, and whether it was still there after uninstall was not read. Read in the code: scripts/mirror.py 647-695 write the forge's folder into four of the forge's settings as it is; the same for a #, a quote or a backtick in that path, not seen.",
-   "promise": "The forge's settings name its folder exactly, whatever the home folder or WSM_HOME hold: each path is written as Gitea's settings reader takes one value whole, and a path it cannot take whole is refused by setup before anything is written, in one line that names it. Proven by one test that writes the settings for homes holding ;, #, a quote and a backtick and reads each path back by Gitea's rules, and by setup with such a WSM_HOME on a stock guest: the forge's database and log inside the forge's folder, and status 0."
+   "stand_in": "none",
+   "seen": "2026-11-25, on a Mac (macOS 27.2.1, arm64, Apple's /usr/bin/python3), 0.1.0's head 5a7b8c5, no key: with a ; in the path of the folder the skill keeps its things in (WSM_HOME), the forge's settings did not hold that path as one whole value. Setup stopped with exit 1, its reason a line that names no cause (row M141); nothing was loaded and no forge ran; an empty folder was left beside the one named, outside the tool's folders. Seen the same day on Linux too, a stock Ubuntu 24.04.5 guest, 0.1.0's release head 5a7b8c5, no key: setup --linger with a ; in that path stopped with Gitea's refusal to make the account, whose only words shown were one line of Gitea's own stack (row M141); no service file was written; a folder was left beside the one named, outside the tool's folders; uninstall's last lines did not name it, and whether it was still there after uninstall was not read. Read in the code: scripts/mirror.py 647-695 write the forge's folder into four of the forge's settings as it is; the same for a #, a quote or a backtick in that path, not seen. Seen again 2026-12-06 UTC with the real pinned Gitea 28.4.0, on Linux, in the released 0.1.0 and on main alike: the forge's settings reader cuts a value at ; or #, and takes a backslash as a folder break. Through setup itself, with such a WSM_HOME: with ; or # it stops before the forge starts, but by then the forge's database is a new file beside the home (the path cut short), and an empty file of the person's at that place is changed into the forge's database; with a backslash setup ends 0. Started by hand with the settings file setup writes, the forge wrote its data, queues, git settings file and log into another folder beside the home, and changed the person's files of those names there. A quote, a backtick, $( ), &, ^, ', %, =, brackets, braces, a space, a tab and a non-ASCII letter were read whole, with nothing written outside the home. Uninstall, read in the code, works only on the tool's own paths and never on the forge's.",
+   "promise": "The forge never writes outside the skill's home, whatever the home's path holds: setup refuses, before its first write, a home whose path holds ;, # or a backslash (which the forge's settings reader cuts, or reads as a folder break), in a line that names the character, what the forge would do with such a path, and the one next step: choose a home without it. On a computer where such a home is already set up, setup's stop says so and names the folder the forge may have written into, with no line that deletes anything; uninstall still works there, within the home the tool reads. Every other name is read by the forge whole. Proven by a test that seeds files beside the home, starts the real pinned forge for its first start in each world, and walks the folder above the home (nothing new and no file changed, by name and checksum), each refused name stopped before anything is written; and by setup with such a WSM_HOME on a stock guest."
   },
   {
    "owner": "maintainer",
@@ -3765,7 +3765,7 @@
    "issue": "",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
-   "test": "",
+   "test": "test_G1_30_each_line_printed_for_a_person_runs_as_printed_from_each_home_and_runs_nothing_else",
    "stand_in": "none",
    "moved_why": "",
    "id": "M234",
