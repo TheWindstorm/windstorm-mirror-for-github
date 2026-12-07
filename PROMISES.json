@@ -138,7 +138,8 @@
    "issue": "#237",
    "moved_why": "By the maintainer's word, 2026-11-23: the read-only fine-grained key it needs is the owner's to make, and 0.1.0 goes out without it; the README says it was not seen by us, and that a broader key of ours stood in for it on the real-GitHub rounds.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "id": "M9",
@@ -219,7 +220,8 @@
    "issue": "#100",
    "moved_why": "By the maintainer's word, 2026-11-23: a real move to a newer version needs a newer release, and there is none before 0.1.0; the tool reads releases with no key, so a private rehearsal cannot stand in. Its real proof is the first real update, 0.1.0 to 0.1.1, on a stock virtual machine, before 0.1.1 is announced. What 0.1.0 does promise of self-update is row M42.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48; not seen by us on a real machine."
   },
   {
    "id": "M14",
@@ -276,12 +278,12 @@
    "codon": "G3.3",
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
-   "ship_in": "0.1.0",
+   "ship_in": "0.1.1",
    "test": "test_G3_3_branches_and_tags_are_copied_and_what_is_not_is_said",
    "stand_in": "none",
    "proven": "",
    "issue": "",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: a copy of a person's private project that comes out public tells the world what the person kept private (seen on a stock forge at the first real setup); 0.1.1's stock-guest walk makes no copy, so its proven line cannot come from it; built in 0.1.1, its proven line holds 0.1.2.",
    "moved_by_person": "",
    "exception": ""
   },
@@ -462,7 +464,7 @@
    "moved_why": "",
    "moved_by_person": "",
    "exception": "",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The apt and dnf lines were run as printed on fresh images (2026-11-23); the line for a Mac only on Macs that already had Apple's tools."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The apt and dnf lines were run as printed on fresh images (2026-11-23). Not held: the line for a Mac, xcode-select --install, was run only on Macs that already had Apple's tools, never on a fresh system."
   },
   {
    "id": "M29",
@@ -630,7 +632,7 @@
    "seen": "2026-11-23, a cold start on a stock virtual machine: the smallest model told the person the mirror warns two weeks before the key ends while its end date could not be read; status said 'expiry not known' but no block for the person said what that means, and SKILL.md itself promised the warning without a condition.",
    "promise": "Each key's end has three answers: a date (the warning two weeks before is promised), no end date (said only once GitHub's way of saying it has been seen, contract C3), or could not be read: said so in the block the person hears before the go, with no warning promised and the place to read the date. SKILL.md never promises the warning itself.",
    "exception": "",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A key with no end date, as GitHub's documentation says it answers; its dated half is row M183, due 0.1.1."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A key with no end date, as GitHub's documentation says it answers. Its dated half with a person's own key is row M183, filed 2026-12-06. Not held: for a key that ends in less than 14 days the promised warning two weeks before is untrue (row M101, due 0.1.2)."
   },
   {
    "owner": "maintainer",
@@ -711,7 +713,8 @@
    "exception": "",
    "issue": "#66",
    "seen": "2026-11-23, one stack of pull requests queued 17 workflow runs, each commit twice (a push run and a pull-request run), so the Mac jobs waited for hours and every run read the shared login. Its proven line waits on row M226.",
-   "promise": "The workflow runs on pull requests, and on pushes only to main and release-*: each commit's checks run once."
+   "promise": "The workflow runs on pull requests, and on pushes only to main and release-*: each commit's checks run once.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built: the workflow runs on pull requests and on pushes only to main and release-*, and its test passes at 70fed48. Not held: a commit pushed to a release-* branch while it heads an open pull request has its checks run twice (row M226, filed the same day). Our own workflow's runs, not words told to a person."
   },
   {
    "owner": "maintainer",
@@ -760,7 +763,8 @@
    "exception": "",
    "issue": "#73",
    "seen": "2026-11-23, the family's rule 13 read with the owner: five cold-start runs had been measured, but only in private notes; none was written where the skill's evals live. Its proven line waits on row M225.",
-   "promise": "skills/mirror/evals/ holds the cold start as a case claude plugin eval can load, and its README says how it is run and records every run against every grader; a test holds both."
+   "promise": "skills/mirror/evals/ holds the cold start as a case claude plugin eval can load, and its README says how it is run and records every run against every grader; a test holds both.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48. Our own record of the cold starts, not words told to a person; its proven line leaned on row M225, filed the same day."
   },
   {
    "owner": "maintainer",
@@ -824,7 +828,8 @@
    "exception": "",
    "issue": "#89",
    "seen": "2026-11-23, reading the Mac's first sighting with the skill itself: it had 0 copies (no key), and the sighting before it was stand-in agents. No copy from GitHub has been made on a Mac by a person's account.",
-   "promise": "A first copy from GitHub, and restore --check, are seen on a Mac in a person's own account before the tag; until then, a README that names the Mac says in one plain sentence that it was not seen, and what was seen instead."
+   "promise": "A first copy from GitHub, and restore --check, are seen on a Mac in a person's own account before the tag; until then, a README that names the Mac says in one plain sentence that it was not seen, and what was seen instead.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48; not seen by us on a real machine."
   },
   {
    "owner": "maintainer",
@@ -1007,9 +1012,9 @@
   {
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
-   "ship_in": "0.1.0",
+   "ship_in": "0.1.1",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: the fault can lose a person's things (an agent offering to delete what uninstall kept); its cure is in the skill's text, and its proof is one recorded session on that road, which needs a sign-in only the owner can give; built in 0.1.1, its proven line holds 0.1.2.",
    "moved_by_person": "",
    "exception": "",
    "issue": "",
@@ -1082,7 +1087,8 @@
    "issue": "#101",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "id": "M67",
@@ -1114,7 +1120,8 @@
    "issue": "#237",
    "moved_why": "By the maintainer's word, 2026-11-23: in 0.1.0 the skill's own text gives the person the page and the settings for each owner's key, and the person makes each key from it by hand; the list is not yet checked by a test against the settings, and the README names this under what was not seen.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "id": "M69",
@@ -1130,7 +1137,8 @@
    "issue": "#237",
    "moved_why": "By the maintainer's word, 2026-11-23: in 0.1.0 a refused key (401, or a 403 that is not the allowance) already reads as cannot refresh, not refreshed since the last good refresh, never current (G6.2); a key whose end cannot be read is said so before the go, with no warning promised, and status says expiry not known (G6.5, G6.9). Meanwhile the person watches each key's end date themselves, on GitHub's key page; the README says so in one line.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "id": "M70",
@@ -1146,7 +1154,8 @@
    "issue": "#102",
    "moved_why": "",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; the skill runs no such command."
   },
   {
    "id": "M71",
@@ -1259,7 +1268,8 @@
    "issue": "#103",
    "moved_why": "By the maintainer's word, 2026-11-24: decided in 0.1.1 with sightings, not before the first release.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "id": "M78",
@@ -1275,7 +1285,8 @@
    "issue": "#104",
    "moved_why": "By the maintainer's word, 2026-11-24: the README and changelog say it in 0.1.0; the restore's own words and the decision come in 0.1.1, with sightings.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Wording that is not false; no fault on a person's road has been shown."
   },
   {
    "id": "M79",
@@ -1291,7 +1302,8 @@
    "issue": "#105",
    "moved_why": "By the maintainer's word, 2026-11-24 (family rule 6, an exit code can say no for could not ask): written the day it was read; due 0.1.1.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "id": "M80",
@@ -1307,7 +1319,8 @@
    "issue": "#106",
    "moved_why": "By the maintainer's word, 2026-11-24 (family rule 6, an exit code can say no for could not ask): written the day it was read; due 0.1.1.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code: no Mac has been seen to answer otherwise."
   },
   {
    "id": "M81",
@@ -1323,7 +1336,8 @@
    "issue": "#107",
    "moved_why": "By the maintainer's word, 2026-11-24 (family rule 6, an exit code can say no for could not ask): written the day it was read; due 0.1.1.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code: git lfs that does not answer has not been seen."
   },
   {
    "id": "M82",
@@ -1339,7 +1353,8 @@
    "issue": "#108",
    "moved_why": "By the maintainer's word, 2026-11-24 (family rule 6, an exit code can say no for could not ask): written the day it was read; due 0.1.1.",
    "moved_by_person": "",
-   "exception": ""
+   "exception": "",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code: a clone from the forge that fails during the check has not been seen."
   },
   {
    "owner": "maintainer",
@@ -1403,7 +1418,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: read while fixing row M84; not held for 0.1.0, because the forge listens on this computer only and the removed file was the key's one copy; due 0.1.1.",
    "seen": "2026-11-24, read in the code: uninstall removes the file that holds the mirror account's key, but the key stays valid in the forge's own records, and each setup run again after an uninstall makes one more.",
-   "promise": "setup, when it makes the mirror account a new key because its file is gone, removes that account's earlier windstorm-mirror keys from the forge, or names them, and why, where it cannot."
+   "promise": "setup, when it makes the mirror account a new key because its file is gone, removes that account's earlier windstorm-mirror keys from the forge, or names them, and why, where it cannot.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Read in the code: the mirror account's earlier keys stay valid in a forge that listens on this computer only; nothing is lost, run unasked or said false."
   },
   {
    "owner": "maintainer",
@@ -1419,7 +1435,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: a count of the suite found no test that builds a child's PATH from /usr/bin:/bin, so the head stays still; due 0.1.1.",
    "seen": "2026-11-24: a test that hands its child a PATH built from /usr/bin:/bin steps over the suite's stand-ins, and where a program is installed there the child can reach it; a count of this suite found no such test (one puts its own folder in front of the run's PATH; the others inherit the run's PATH and reach no such program).",
-   "promise": "the suite's guard also fails a test that starts a child whose PATH, searched in order, finds the machine's own copy of a program the guard stands in for before a stand-in or a copy in a temporary folder; a test never builds a child's PATH from /usr/bin:/bin."
+   "promise": "the suite's guard also fails a test that starts a child whose PATH, searched in order, finds the machine's own copy of a program the guard stands in for before a stand-in or a copy in a temporary folder; a test never builds a child's PATH from /usr/bin:/bin.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1451,7 +1468,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: found in the rule 24 read of every line that says yes, set up, running, current or comes back; not met on a person's normal road with a false yes; due 0.1.1.",
    "seen": "2026-11-24, read in the code: \"After a restart it starts by itself.\" reads lingering (on a Mac, automatic login and FileVault) at that moment, but not whether the forge's service and the sync timer are enabled (on a Mac, the launch agent present and loaded): setup and restore rest on their own run's answer from the service manager, and the block the person says go to does not read the services at all.",
-   "promise": "every \"After a restart it starts by itself.\" reads, at that moment, that the forge's service and the sync timer are enabled (on a Mac, the launch agent's file present and loaded), besides lingering or automatic login; when one is not, the line says which, and the next step."
+   "promise": "every \"After a restart it starts by itself.\" reads, at that moment, that the forge's service and the sync timer are enabled (on a Mac, the launch agent's file present and loaded), besides lingering or automatic login; when one is not, the line says which, and the next step.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code whose world needs a hand (a service switched off by hand); no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1467,7 +1485,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: found in the rule 24 read of every line that says yes, set up, running, current or comes back; not met on a person's normal road with a false yes; due 0.1.1.",
    "seen": "2026-11-24, read in the code: status says nothing about what happens after a restart; with the forge's service disabled while the forge runs, status answers 0 and does not say that the mirror will not come back after a restart.",
-   "promise": "status has a line on the restart, read at that moment (lingering or automatic login, and the services enabled), and a problem when the mirror would not come back by itself."
+   "promise": "status has a line on the restart, read at that moment (lingering or automatic login, and the services enabled), and a problem when the mirror would not come back by itself.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; status is silent there, and nothing it says is false."
   },
   {
    "owner": "maintainer",
@@ -1483,7 +1502,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: found in the rule 24 read of every line that says yes, set up, running, current or comes back; not met on a person's normal road with a false yes; due 0.1.1.",
    "seen": "2026-11-24, read in the code: uninstall says lingering \"is switched off again\" from the exit code of the command that switches it off, without reading lingering back; \"already on before setup, so it is left on\" is said from the record alone.",
-   "promise": "uninstall reads lingering back after switching it off, and says what it read."
+   "promise": "uninstall reads lingering back after switching it off, and says what it read.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code whose world needs a hand (a switch that fails without saying so); no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1494,10 +1514,10 @@
    "id": "M92",
    "codon": "G6.1",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "By the maintainer's word, 2026-11-24: seen in a restore on a stock virtual machine; due 0.1.1.",
+   "moved_why": "By the maintainer's word, 2026-11-24: seen in a restore on a stock virtual machine; due 0.1.1. By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-24, on a fresh stock Ubuntu 24.04.5 virtual machine: after setup --from with a backup a minute old, restore printed \"Until then, `status` shows them behind.\"; status a minute later printed \"1 copied, 0 behind\", answered 0 and said nothing about the key. A copy is behind only by age (older than twice the sync interval) or by a recorded problem, and status's key lines walk only the keys that are kept. The restored account's first sync said \"no key is kept for it\" and answered 1, and its line began \"sync: 0 on GitHub\" for an owner that was not asked.",
    "promise": "status names at once every owner in the settings with no key kept, with the one step (`key set OWNER`); restore's sentence says what status shows at that moment; with an owner that was not asked, the sync line does not print \"0 on GitHub\": a number never stands for a read that was not made. Its test restores a fresh backup and reads status."
   },
@@ -1515,7 +1535,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: seen on a stock virtual machine while 0.1.0 was under its checks; due 0.1.1.",
    "seen": "2026-11-24, on a fresh stock Ubuntu 24.04.5 virtual machine: an account that was never logged in, with lingering off, entered with sudo -u, has no user manager; `systemctl --user is-enabled` answered exit 1, nothing on stdout, \"Failed to connect to bus: No medium found\". setup --no-linger and setup --from BACKUP --no-linger there downloaded Gitea, made the forge's accounts, keys, settings and state, copied the tool in and wrote the forge's unit, and only then said \"The forge's service did not start: Failed to connect to bus: No medium found\" (exit 1), with no next step.",
-   "promise": "setup and setup --from ask for a user manager before their first write (`systemctl --user show-environment`: exit 1 with nothing on stdout means there is none); on that answer they stop having made nothing, say so in the person's words, with the one next step (log in to this account, then run setup again); any other answer is not a \"no\", and setup goes on as before."
+   "promise": "setup and setup --from ask for a user manager before their first write (`systemctl --user show-environment`: exit 1 with nothing on stdout means there is none); on that answer they stop having made nothing, say so in the person's words, with the one next step (log in to this account, then run setup again); any other answer is not a \"no\", and setup goes on as before.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -1526,10 +1547,10 @@
    "id": "M94",
    "codon": "G6.8",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "By the maintainer's word, 2026-11-24: seen on a stock virtual machine while 0.1.0 was under its checks; due 0.1.1.",
+   "moved_why": "By the maintainer's word, 2026-11-24: seen on a stock virtual machine while 0.1.0 was under its checks; due 0.1.1. By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-24, on a fresh stock Ubuntu 24.04.5 virtual machine: a setup that stopped after its first write (the forge's service could not be started) gave the service manager's last line and no list of what it left on disk; status then said \"the sync timer is not running\" where the service manager did not answer at all; and a setup --from run again after such a stop said \"This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed.\" with no step that gets the person on.",
    "promise": "a setup or setup --from that stops after its first write names what it left on disk and the one next step, and so does the run after it; status says \"could not be read\" for a service manager that does not answer, never \"not running\"."
   },
@@ -1542,10 +1563,10 @@
    "id": "M95",
    "codon": "G7.4",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "By the maintainer's word, 2026-11-24: read in the code while 0.1.0 was under its checks; due 0.1.1.",
+   "moved_why": "By the maintainer's word, 2026-11-24: read in the code while 0.1.0 was under its checks; due 0.1.1. By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault tells a person something false on an ordinary road (a file that is not a backup, an ordinary mistake; read in the code), so it holds 0.1.2.",
    "seen": "2026-11-24, read in the code, not seen: setup --from FILE, given a file that is not a backup of this skill, says \"That file is not a backup of this skill. Nothing was changed.\" only after it has made its folders and downloaded Gitea, so \"Nothing was changed\" is not true.",
    "promise": "setup --from reads that the file is a backup of this skill (its listing) before its first write, so that \"Nothing was changed\" is true when it is said."
   },
@@ -1563,7 +1584,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: read in the code while 0.1.0 was under its checks; due 0.1.1.",
    "seen": "2026-11-24, read in the code, not seen: on a Mac, setup learns that the account is not logged in at the Mac's screen only when the launch agent is refused, after the tool, the forge and the agent's file are in place; `launchctl print gui/<uid>` answers it beforehand (exit 125: not logged in at the screen; exit 0: it is).",
-   "promise": "on a Mac, setup and setup --from ask whether this account is logged in at the Mac's screen before their first write; on exit 125 they stop having made nothing, with the one next step (log in to this account at this Mac's screen, then run setup again); any other answer is not a \"no\"."
+   "promise": "on a Mac, setup and setup --from ask whether this account is logged in at the Mac's screen before their first write; on exit 125 they stop having made nothing, with the one next step (log in to this account at this Mac's screen, then run setup again); any other answer is not a \"no\".",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -1579,7 +1601,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: seen on a stock virtual machine while 0.1.0 was under its checks; due 0.1.1.",
    "seen": "2026-11-24, on a fresh stock Ubuntu 24.04.5 virtual machine, in an account with a real login: backup FOLDER on a forge with no copies yet failed: Gitea's dump said \"Failed to include repositories: open .../forge/data/gitea-repositories: no such file or directory\"; the tool said \"No backup was made. Run backup again; if it fails the same way, Gitea's words are the reason.\" (exit 1), and the second run failed the same way, so the one next step cannot work. Nothing was lost: there was nothing to keep yet.",
-   "promise": "backup on a forge with no copies either makes a backup (the forge's settings and accounts, 0 copies) or says there is nothing to keep yet, with no step to repeat."
+   "promise": "backup on a forge with no copies either makes a backup (the forge's settings and accounts, 0 copies) or says there is nothing to keep yet, with no step to repeat.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -1595,13 +1618,14 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: seen in a cold start while 0.1.0 was under its checks; due 0.1.1 unless the maintainer moves it. 2026-11-24, by the maintainer's word: the README half (the agent clones first, then reads skills/mirror/SKILL.md in its clone, the file itself, not a summary of it) went out with 0.1.0; the tool half and the test that reads both halves come with this row in 0.1.1.",
    "seen": "2026-11-24, in a cold start before 0.1.0's tag (a fresh agent, a stock Ubuntu VM, two accounts): the agent read SKILL.md through its web-fetch tool, which answered with a summary (\"I can't return the full content verbatim\") that left out the rule to give each block whole, word for word; it never read SKILL.md from its clone, and gave the person the dry run's block and the announcement's block in its own words (0 of 10 and 0 of 7 lines whole). The go held: `go` printed the 7 lines whole in the person's own terminal (row M61).",
-   "promise": "Each block for the person carries its own instruction in the tool's output: a line just before `tell the person 1 of N` says to give lines 1 to N to the person whole, word for word and in order, before any words of the agent's own; and the README's agent line says to read skills/mirror/SKILL.md in the clone, the file itself, not a web page's summary of it. A test reads both."
+   "promise": "Each block for the person carries its own instruction in the tool's output: a line just before `tell the person 1 of N` says to give lines 1 to N to the person whole, word for word and in order, before any words of the agent's own; and the README's agent line says to read skills/mirror/SKILL.md in the clone, the file itself, not a web page's summary of it. A test reads both.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-11-26: 0.1.0 does not wait for a person's own read-only key. Its code and test ship in 0.1.0 against the stand-in; the README's limits say it is not yet proven with such a key; its real proof is row M184, due 0.1.1.",
+   "exception": "",
    "issue": "#125",
    "id": "M99",
    "codon": "G2.7",
@@ -1611,7 +1635,8 @@
    "stand_in": "GitHub (a stand-in that answers a fine-grained key as GitHub's docs describe it: the github_pat_ shape, no X-OAuth-Scopes header, an end date in its header, an organisation's listing)",
    "moved_why": "",
    "seen": "2026-11-24, by reading before 0.1.0's tag: every run against the real GitHub, cold starts included, used a broad login of ours in place of the key the steps give, so key set, the listing, the end-date line, the first copy and restore --check had never met a fine-grained key outside the tests' stand-in. Its proven line waits on row M184's sighting.",
-   "promise": "The road the steps give works with the key they give: with a fine-grained read-only key whose resource owner is an organisation, key set keeps it, the announcement names the project and the key's end as GitHub gives it, the first copy follows the person's go, restore --check proves it from the forge alone, and the key is in its own file only."
+   "promise": "The road the steps give works with the key they give: with a fine-grained read-only key whose resource owner is an organisation, key set keeps it, the announcement names the project and the key's end as GitHub gives it, the first copy follows the person's go, restore --check proves it from the forge alone, and the key is in its own file only.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48 against a stand-in for GitHub's answer to a fine-grained key. Kept from 2026-11-26: 0.1.0 did not wait for a person's own read-only key, and the README's limits say it is not yet proven with one; its proven line leaned on row M184, filed the same day."
   },
   {
    "owner": "maintainer",
@@ -1622,10 +1647,10 @@
    "id": "M100",
    "codon": "G2.1",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "GitHub (its key page and a select-repositories key's listing)",
-   "moved_why": "By the maintainer's word, 2026-11-24: seen in cold starts while 0.1.0 was under its checks; due 0.1.1 unless the maintainer moves it.",
+   "moved_why": "By the maintainer's word, 2026-11-24: seen in cold starts while 0.1.0 was under its checks; due 0.1.1 unless the maintainer moves it. By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; an agent on the README's road told a person something false (seen in 1 of 6 cold starts), so it holds 0.1.2.",
    "seen": "2026-11-24, in two cold-start sittings before 0.1.0's tag (fresh agents, stock Ubuntu VMs): three agents offered the person GitHub's narrower choice, Only select repositories, beside the steps' All repositories, and one told the person the narrower choice is fine, which our texts do not say. A key of that kind had not been tried with the tool then.",
    "promise": "The key step in SKILL.md and the tool's own key lines say what each repository choice means, as seen with a real key: All repositories is every project of that owner now and later; Only select repositories is only those chosen, and a project made later is not copied until it is added to the key. A test reads both."
   },
@@ -1638,10 +1663,10 @@
    "id": "M101",
    "codon": "G6.9",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "GitHub (a stand-in's key-expiry header)",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault tells a person something false on an ordinary road (a key of 7 days, which GitHub offers; read in the code), so it holds 0.1.2.",
    "seen": "2026-11-24, by reading 0.1.0's code before its tag: the line said before the go promises a warning two weeks before the key ends for any end date that reads cleanly, with no clock; for a key that ends in less than 14 days (GitHub offers 7 days, and the steps leave the expiration to the person) the sentence is untrue, and status names the key as a problem from its first day.",
    "promise": "The line before the go takes the clock into account: a key that ends in less than 14 days is said as that, with its date and the one step (make a key for longer, then key set), and no warning two weeks before is promised; a key already ended is said as ended. A test holds a 7-day key, a 30-day key and an ended key."
   },
@@ -1670,10 +1695,10 @@
    "id": "M103",
    "codon": "G9.1",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "the service manager (the suite stops and starts the forge itself where the service would)",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (upgrade's way back; read in the code, not met), so it holds 0.1.2.",
    "seen": "2026-11-24, read in 0.1.0's code before its tag by the skill's owner, not met by a person: when an upgrade fails after the new forge was started, upgrade-forge stops the service, waits, and copies the database and the settings file back without reading the wait's answer, so a new forge that has not stopped by then has the old database written under it. No one on 0.1.0 can reach that road: 0.1.0 pins Gitea 28.4.0 and setup installs exactly the pin, so upgrade-forge says \"Nothing to do\" before it stops anything; the road opens with the first release that pins a newer Gitea.",
    "promise": "upgrade-forge's way back copies nothing back until the stop wait says the forge has stopped: no listener on the forge's port AND no process of this account running this forge on this folder (the stop wait's own rule, row M102). On \"running\", \"another program\" or \"could not be read\", nothing is copied back: the tool says what was seen, keeps the copy of the database it made before the upgrade, and names the one next step. A test: the new forge does not stop at the way back, and the database file is the same bytes after as before."
   },
@@ -1755,7 +1780,8 @@
    "stand_in": "the outside commands (the suite stands in for systemctl, launchctl, Gitea and git, and for what each writes on its two streams)",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's code before its tag by the skill's owner and the maintainer, not met by a person: every outside command runs with its two streams kept apart, and almost every read a decision hangs on takes standard output alone. Two do not: setup finds a new Gitea account's first password in Gitea's standard output and standard error joined (a warning line cannot make that search match; which stream Gitea prints the line on is not read); and uninstall tells \"no user bus\" from the first line of systemctl's error output alone, so a warning line printed before systemd's own words would hide them and name the wrong next step (nothing is removed on either step).",
-   "promise": "A read that is parsed takes the stream the program answers on, never the two joined; the other stream is kept for a refusal's words. (a) setup reads the password line from the stream Gitea is seen to print it on; (b) the no-bus read searches every line of systemctl's error output and names the line it matched; (c) a test: a warning line on standard error with exit 0 at every outside command the suite stands in for, and every command still prints the same lines and ends the same way."
+   "promise": "A read that is parsed takes the stream the program answers on, never the two joined; the other stream is kept for a refusal's words. (a) setup reads the password line from the stream Gitea is seen to print it on; (b) the no-bus read searches every line of systemctl's error output and names the line it matched; (c) a test: a warning line on standard error with exit 0 at every outside command the suite stands in for, and every command still prints the same lines and ends the same way.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -1771,7 +1797,8 @@
    "stand_in": "the service manager (what systemd does with a unit whose file is gone)",
    "moved_why": "",
    "seen": "2026-11-24, on a stock Ubuntu 24.04 virtual machine (systemd 255, no key), before the 0.1.0 tag, with the unit files changed by hand and not by any road of the tool: with the forge running and its unit file removed (with or without a reload of systemd), `systemctl --user disable --now <the forge's service> <the sync's timer>` answered \"Failed to disable unit: Unit file windstorm-mirror-forge.service does not exist.\" and exit 1, and stopped neither unit; uninstall then said \"Not now\", removed nothing and ended 3 over the running forge, two runs of two, and still ended 3 after the forge was stopped by hand, three runs of three, because the sync's timer was still active. With the sync's timer file removed instead, the same call left the forge running and uninstall said \"Not now\" over it. `systemctl --user stop <the forge's service>` by name stopped the forge each time (exit 0, no forge process after). No road of 0.1.0 is known to lead there: uninstall stops every unit and reads it stopped before it removes any file. The way out was then walked, three states of three (the forge's file gone with and without a reload, and the sync's timer file gone): one `systemctl --user stop windstorm-mirror-forge.service windstorm-mirror-sync.timer` ended 0 and stopped the forge, then uninstall ended 0 having removed the rest; two links systemd made stayed, pointing at removed files (default.target.wants/windstorm-mirror-forge.service and timers.target.wants/windstorm-mirror-sync.timer). Once, after a restart of the machine and a login with lingering off: systemd listed no failed unit, the three units read not-found and inactive, no forge process ran, and the user journal held no line naming the mirror (whether it held any line at all was not read); the two links deleted and systemd reloaded, the same.",
-   "promise": "Uninstall tells systemd to disable and stop each of the skill's units by its own call, so a unit whose file is gone does not keep the others running, and a unit whose file is gone is stopped by name; then every unit is read stopped, as now. A test holds both roads: the forge's unit file gone under a running forge, and the sync's timer file gone under a running forge; each ends with every unit stopped and uninstall's own end."
+   "promise": "Uninstall tells systemd to disable and stop each of the skill's units by its own call, so a unit whose file is gone does not keep the others running, and a unit whose file is gone is stopped by name; then every unit is read stopped, as now. A test holds both roads: the forge's unit file gone under a running forge, and the sync's timer file gone under a running forge; each ends with every unit stopped and uninstall's own end.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1787,7 +1814,8 @@
    "stand_in": "the other programs' own words, in the language the person's computer is set to",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag (another skill had seen its own tool stop at its first step on a stock Ubuntu 24.04 set to German, where id, stat, pgrep and sudo answered in German): every outside command passes the person's own language settings through. No decision depends on git's words. Six places read another program's words or layout: Gitea's `admin user create` (\"generated random password is '...'\", the mirror account's password; without it setup stops); Gitea's `admin user list` (column 2 by position); `systemctl --user`'s \"Failed to connect to ... bus\" (only uninstall's next step); macOS `fdesetup status` (\"FileVault is Off\" / \"FileVault is On\"); macOS `netstat -anv`'s header line and its \"LISTEN\" (an unknown header stops setup having made nothing); `launchctl print`'s \"run interval = N seconds\" (shown text only). git's error words choose only which line is shown (its first \"fatal:\" or \"error:\" line, else its last). Read whatever the language: when `fdesetup` fails, or answers anything but those two phrases, setup says the Mac does not log the person in by itself after a restart, even where automatic login is set for them; a read that could not be made, told as a no. Read the same day on two Macs, each command beside its answer and exit code. On a Mac on macOS 27 (arm64), over ssh in a clean test account with no screen session, with that account's language set to German (AppleLanguages (de)), then with LANG=de_DE.UTF-8 on each call as well: every answer stayed English, the two controls too (`ls /nonexistent` \"No such file or directory\", `id nosuchuser` \"no such user\"): `fdesetup status` \"FileVault is On.\" exit 0; `fdesetup isactive` \"true\" exit 0, in an account without admin rights; `netstat -anv -p tcp`'s header the first of the two layouts the tool knows, word for word; `launchctl print` of the account's screen domain 125, and of a job not there \"Bad request.\" / \"Could not find service ... in domain for uid: N\", exit 113; tmux, asked for a socket nobody listens on, \"error connecting to <path> (No such file or directory)\", exit 1. No job of that account carried a \"run interval\" line, so that phrase was not read. On a Mac on macOS 13 (x86_64), a clean test account, no language change: `fdesetup status` \"FileVault is Off.\" exit 0; `fdesetup isactive` \"false\" exit 1, without admin rights; `netstat -anv -p tcp`'s header the second known layout, word for word. The phrases as they stand: \"FileVault is On.\", \"FileVault is Off.\", netstat's two headers and \"LISTEN\": not translated, seen on macOS 27 with no screen session (the account's language set to German, and LANG); not seen on macOS 13 in another language, nor in an account logged in at the screen. Walked the same evening on a stock Ubuntu 24.04 virtual machine set to German (language-pack-de; LANG=de_DE.UTF-8 and LANGUAGE=de_DE:de, the person's service manager carrying the same), no key, with 0.1.0's own tool: `ls` and `id` answered in German there; setup --dry-run, setup, setup again with its service running, and status each ended 0 with every line true; Gitea 28.4.0's password line was found by the tool's own read and its user list read whole (Gitea's command line not translated, seen in German); from a shell with no user bus, systemctl answered \"Failed to connect to bus: Kein Medium gefunden\" (systemd's words before the colon not translated, the system's after it German), the tool matched it, and uninstall named the step from the person's own login, ended 3 and removed nothing; from that login uninstall ended 0 with every unit read gone. git 2.43.0 in German kept the \"fatal:\" prefix and translated the words after it, so the line shown was its first fatal line. launchctl's \"run interval\": believed not translated, not read. Not seen: a `fdesetup` that fails; a first sync, a go or a restore in another language; a git that translates \"fatal:\".",
-   "promise": "FileVault is read by `fdesetup isactive`, its word and its exit code together (\"true\" with 0 is on, \"false\" with 1 is off; anything else could not be read), and a read that could not be made is said as that (\"whether FileVault is on could not be read\", with what fdesetup answered), with a test that fails that read. A phrase of another program is matched in \"C.UTF-8\", with LANGUAGE removed, on that one call only and only where the program is seen to translate it; a phrase seen unchanged on a computer set to another language stays in the person's environment; never plain \"C\", and never on the forge's own service, a job or a unit file; where \"C.UTF-8\" is not on the system, a call whose answer carries names is not moved and is read by an exit code or a field. git stays in the person's language, and the line shown of its error is picked without the English \"fatal:\" or \"error:\". The repository holds the list of every phrase and layout the tool reads from another program: program, phrase, version seen, and translated, not translated (seen on which system) or believed. A test runs each such read with the other program answering in another language."
+   "promise": "FileVault is read by `fdesetup isactive`, its word and its exit code together (\"true\" with 0 is on, \"false\" with 1 is off; anything else could not be read), and a read that could not be made is said as that (\"whether FileVault is on could not be read\", with what fdesetup answered), with a test that fails that read. A phrase of another program is matched in \"C.UTF-8\", with LANGUAGE removed, on that one call only and only where the program is seen to translate it; a phrase seen unchanged on a computer set to another language stays in the person's environment; never plain \"C\", and never on the forge's own service, a job or a unit file; where \"C.UTF-8\" is not on the system, a call whose answer carries names is not moved and is read by an exit code or a field. git stays in the person's language, and the line shown of its error is picked without the English \"fatal:\" or \"error:\". The repository holds the list of every phrase and layout the tool reads from another program: program, phrase, version seen, and translated, not translated (seen on which system) or believed. A test runs each such read with the other program answering in another language.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -1803,7 +1831,8 @@
    "stand_in": "the states made in test worlds: launchctl and systemctl answers and a process list held as a test sets them; Gitea's refusal of a key made by the test",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: of the 47 lines the tool can print that tell the person to run a command again, five do not say what to do when the same line comes back. Setup's key: \"Gitea did not give the mirror account its key; nothing was printed. Run setup again.\", Gitea's own words dropped; a second run differs in that the account is there and the key's name carries a time stamp. Setup's port move: \"... Run setup again in a minute.\", shown only when another program certainly holds the port and a forge of this folder may still run after its service was stopped; in that state status's port line says to run setup, which stops there again. Uninstall on a Mac: \"Not now: launchd still had ... / whether launchd let go of ... could not be read ... Run uninstall again in a minute\". Uninstall on Linux other than the no-user-bus branch: \"Not now: systemd still had ... / whether systemd stopped ... could not be read ... Run uninstall again in a minute\"; a service file removed by hand has the README's way out. Setup's launchd lines on a Mac: \"... Run setup again in a minute, and if it stops here again, run status\", where status says nothing of the forge's job, and of the sync's job either nothing or \"the sync timer is not loaded\", with no step. On a stock Ubuntu 24.04 set to German, the no-user-bus branch still matched and named its own step. 0.1.0 says, in the skill's text and the README, that a stop coming back with the same words is not a wait: show the line and report it; a line that names what must change first gives that step instead. Not seen: any of the five coming back on a real computer.",
-   "promise": "Every stop that tells the person to run a command again names, the first time it is printed, what a second run can find different and what the person does if the same line comes back. By line: setup's key from Gitea shows Gitea's own reason, never dropped; status's port line never sends a person to a setup that stops at the port move, and that stop names what must change (a forge of this folder started by hand has ended, or the process list can be read); uninstall on a Mac, and on Linux other than the no-user-bus branch, gives a lasting unread answer its own words and a way out the tool prints; setup's launchd lines no longer send the person to status unless status says something they can act on for both jobs, and the unread form no longer differs from the still-loaded one by \"in a minute\" alone. Proven two ways: for each of the five, a test world where the second run meets the same state, with both printings read; and a reader over every line the tool can print that tells the person to run a command again, failing on one without both sentences, so a new one cannot be added bare. When every such line carries its own second sentence, the skill's paragraph \"A stop that comes back\" and the README's line on it are reworded or taken out in the same release, so the same thing is not said in two places."
+   "promise": "Every stop that tells the person to run a command again names, the first time it is printed, what a second run can find different and what the person does if the same line comes back. By line: setup's key from Gitea shows Gitea's own reason, never dropped; status's port line never sends a person to a setup that stops at the port move, and that stop names what must change (a forge of this folder started by hand has ended, or the process list can be read); uninstall on a Mac, and on Linux other than the no-user-bus branch, gives a lasting unread answer its own words and a way out the tool prints; setup's launchd lines no longer send the person to status unless status says something they can act on for both jobs, and the unread form no longer differs from the still-loaded one by \"in a minute\" alone. Proven two ways: for each of the five, a test world where the second run meets the same state, with both printings read; and a reader over every line the tool can print that tells the person to run a command again, failing on one without both sentences, so a new one cannot be added bare. When every such line carries its own second sentence, the skill's paragraph \"A stop that comes back\" and the README's line on it are reworded or taken out in the same release, so the same thing is not said in two places.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Wording that is not false; no fault on a person's road has been shown."
   },
   {
    "owner": "maintainer",
@@ -1819,7 +1848,8 @@
    "stand_in": "a stand-in service manager whose stop answers only after a time the test sets",
    "moved_why": "",
    "seen": "2026-11-24, on a stock Ubuntu 24.04 virtual machine (systemd 255), 0.1.0's tool, no key: with a stop setting of the person's own for the forge's service (a drop-in whose stop command never ends, with no stop timeout), uninstall printed nothing for 17 minutes 17 seconds. Its first call, systemctl --user disable --now for the forge's service and the sync's timer, waits for the stop to end, and the tool gives that call no time limit, so its own 30 s read and its \"Not now\" were never reached. When the stop ended, uninstall read the unit as failed, took that as stopped, removed what setup made and ended 0. Read, not seen: the user service manager's default stop timeout is 1 min 30 s, and the service as setup writes it sets none, so with the service as written systemd ends such a stop at 90 s. Not seen: the same on a Mac. 0.1.0 says it among the README's known lines. Then 2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255): with a stop of the person's own that takes 45 s, uninstall waited the whole stop inside systemctl's own call, without a word, and ended 0; its own 30 s was never reached. 2026-11-27 UTC, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, lingering switched on by setup; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 f870fdb61782679f), the helper that takes a printed step (ddede2779a816555) and the helper that reads a line as printed (76dd3eb5f4f13449); log sha256 353c35316c36a036: with a stop of the person's own that takes 45 s, uninstall printed no wait line and gave no 30 s bound, and ended 0.",
-   "promise": "Every call the tool makes to another program has a bound. A stop of a service or a job is asked without waiting, or under a timeout, so the tool's own read of its state is what bounds uninstall. Before a wait, the tool says what it waits for and for how long at most. Past uninstall's bound, a unit is said as still running, nothing is removed, and uninstall ends 3. It never ends a process of the person's, nor one systemd still stops."
+   "promise": "Every call the tool makes to another program has a bound. A stop of a service or a job is asked without waiting, or under a timeout, so the tool's own read of its state is what bounds uninstall. Before a wait, the tool says what it waits for and for how long at most. Past uninstall's bound, a unit is said as still running, nothing is removed, and uninstall ends 3. It never ends a process of the person's, nor one systemd still stops.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1835,7 +1865,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: some commands the person or their administrator is asked to run are written inside a sentence, not on a line of their own: the lingering line, sudo loginctl enable-linger <user> (three places); the install lines for git and git lfs (sudo apt update && sudo apt install git, the same for git-lfs, and sudo dnf install for Fedora); chmod go-w <path> and chmod g-w <path> (five places); loginctl disable-linger <user>; uninstall --delete-copies (two places). None carries a backtick or a dollar-parenthesis, so nothing runs them when such a line is quoted. In 0.1.0 the commands that were set between backticks were taken out of them, and the whole ones (the two git config lines, Claude Code's plugin uninstall) stand on a line of their own. The sync that the timer starts prints its lines to its standard output: on Linux the unit names no other place for them, so they reach the journal, one entry per line; on a Mac launchd writes them to the forge's log/sync.log. Read in the code, not seen: whether the journal keeps a command's leading spaces, and whether its entry stands next to the reason that ends with a colon; a Mac's sync.log: not seen. 2026-11-25, read in the change for codon G6.12 that names a copy of the tool that is there (issue #172, before 0.1.0's tag): uninstall's Kept line, once the skill's own copy is gone and the copy that runs is read there, carries the command python3 -I <the copy that runs> uninstall --delete-copies inside its sentence, with the words that follow it on the same line.",
-   "promise": "Every command the tool prints for a person to type stands alone on a line of its own, quoted for the shell where it carries a value the tool did not write. A test reads every line the tool can print and fails on a command for the person written inside a sentence."
+   "promise": "Every command the tool prints for a person to type stands alone on a line of its own, quoted for the shell where it carries a value the tool did not write. A test reads every line the tool can print and fails on a command for the person written inside a sentence.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Wording that is not false; no fault on a person's road has been shown."
   },
   {
    "owner": "maintainer",
@@ -1851,7 +1882,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: 11 printed lines (13 string constants) carried a backtick: two whole git config commands, Claude Code's plugin uninstall with the plugin's key, and the names of the tool's own commands inside sentences (status, self-update, upgrade-forge, key set). A line that is reported inside a shell's double quotes runs what stands between backticks, and the answer lands in the text that is sent on; one of the two git config commands answers with the person's git settings. On the change that took the backticks out, status still added \"; not refreshed since <time>\" after a copy's stored reason, so the command that reason names no longer ended its line: found on reading the change, before the tag. Its proven line waits on row M224.",
-   "promise": "No line the tool prints carries a backtick or a dollar-parenthesis. A whole command the person is asked to run stands alone on a line of its own and ends that line, on every road that prints it (sync, status, uninstall). The name of one of the tool's own commands inside a sentence is a plain word. A value in such a command that the tool did not write is quoted for the shell. A test reads every string the script can print for the two forms; test_G6_2_a_reason_that_ends_in_a_command_ends_its_status_line_with_it runs status with an earlier good refresh for both git-setting reasons and reads that the command ends its line; the uninstall census test names a catalog that needs quoting."
+   "promise": "No line the tool prints carries a backtick or a dollar-parenthesis. A whole command the person is asked to run stands alone on a line of its own and ends that line, on every road that prints it (sync, status, uninstall). The name of one of the tool's own commands inside a sentence is a plain word. A value in such a command that the tool did not write is quoted for the shell. A test reads every string the script can print for the two forms; test_G6_2_a_reason_that_ends_in_a_command_ends_its_status_line_with_it runs status with an earlier good refresh for both git-setting reasons and reads that the command ends its line; the uninstall census test names a catalog that needs quoting.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48. A printed form's style, not false words told to a person; its proven line leaned on row M224, filed the same day."
   },
   {
    "owner": "maintainer",
@@ -1867,7 +1899,8 @@
    "stand_in": "a stand-in GitHub whose branch and tag names hold a backtick pair and a dollar-parenthesis",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's mirror.py before the tag: values the tool prints but did not write, and who can choose each: branch and tag names, by anyone who can push to the repository on GitHub (sync's kept line, restore --check's difference line), where git allows a backtick pair and a dollar-parenthesis; git's, Gitea's and the service manager's own error words, which can echo such a name, a URL or a path; a URL from the person's git settings; paths, including the names of files someone else made in a folder the tool names; account and group names on the computer; the address and project named for restore --to; GitHub's owner and repository names, where by GitHub's naming rules as we know them neither form fits (not tried). 0.1.0 sets none of them between backticks, and none of the tool's own printed strings carries either form. 2026-11-25, read in the same change for codon G6.12 (issue #172): the path of the copy of the tool that runs (a clone or the plugin's folder, in a place the person chose) is printed, quoted for the shell, in the commands uninstall prints once the skill's own copy is gone; that path is a value the tool did not write.",
-   "promise": "One helper that every value the tool did not write passes through on its way into a sentence. A value that holds a backtick or a dollar-parenthesis is shown changed, and the line says it is shown changed. Where a command must carry the value exactly, it stands alone on its line, quoted for the shell, unchanged. Only the two forms; nothing stored or pushed is changed, only what is printed. One test world: a branch and a tag whose names hold both forms (sync's kept line, restore --check's difference line), and a failing fetch whose git error echoes such a name."
+   "promise": "One helper that every value the tool did not write passes through on its way into a sentence. A value that holds a backtick or a dollar-parenthesis is shown changed, and the line says it is shown changed. Where a command must carry the value exactly, it stands alone on its line, quoted for the shell, unchanged. Only the two forms; nothing stored or pushed is changed, only what is printed. One test world: a branch and a tag whose names hold both forms (sync's kept line, restore --check's difference line), and a failing fetch whose git error echoes such a name.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -1883,7 +1916,8 @@
    "stand_in": "a test world whose git setting is one git cannot read while status runs, and a stand-in forge that refuses a copy's read while it answers otherwise",
    "moved_why": "",
    "seen": "2026-11-24, seen in a test world while building 0.1.0's status-road test (git 2.43, Linux): with a line git cannot read (\"[url\" alone) still in ~/.gitconfig when status runs, status's own read of the copy from the forge fails, and its line reads only \"<owner>/<repository>: its copy could not be read from the forge\", with no reason, no step and no command; that test takes the setting out before status for this reason. Read in the code: any failed read of a copy gives this same line. When the forge does not answer at all, the forge's own line above it carries a step; when the forge refuses for a reason status knows, that reason's line stands instead of it. Not seen: this on a real computer.",
-   "promise": "Status's line for a copy it could not read from a forge that answers says why, in git's own first line passed through the helper of M115, and ends with one step: for a git setting git cannot read, the same command on its own line that the sync's stop gives (git config --global --list); for any other reason, what the person can do, or, where the tool knows of nothing, show the line and report it at the issues link. Proven by a test world for each: the setting left in place while status runs, and a forge that refuses the read while it answers otherwise; both lines read whole."
+   "promise": "Status's line for a copy it could not read from a forge that answers says why, in git's own first line passed through the helper of M115, and ends with one step: for a git setting git cannot read, the same command on its own line that the sync's stop gives (git config --global --list); for any other reason, what the person can do, or, where the tool knows of nothing, show the line and report it at the issues link. Proven by a test world for each: the setting left in place while status runs, and a forge that refuses the read while it answers otherwise; both lines read whole.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1899,7 +1933,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-24, read in 0.1.0's tests: both gates that ask whether a row is proven, the one before a tag for a row whose test leans on a stand-in and the one after a release, count a row proven when its proven line holds anything at all. Proven lines due in 0.1.0 already say of themselves that part was not seen (one names four things not seen on a Mac; one says a case of its promise was not met; others say what was steered or injected), and neither gate reads that. Not seen: a version that went out on such a line.",
-   "promise": "A row may carry a field of its own, proof_owed: words that say what is still to be seen on a real machine; absent, empty or only spaces means nothing is owed. Every gate that asks whether a row is proven counts it proven only when its proven line is not empty and its proof_owed holds nothing, and its message names what is owed; it is never decided by words found in the proven line. One function decides, and both gates and their test call it. The test reads the file's own rows first (every row that owes is refused, read as a version after all of them), then rows it makes itself: owed with a proven line (refused, the message carries what is owed); owed with no proven line (refused); no field but the words not proven yet inside the proven line (passes); an empty field; a field of spaces; a row that ships in the version itself (not looked at). Seen red first on a real row that owes, with the old rule. A proven line written while part is unseen says what was seen, and the rest goes into proof_owed in the same commit; the field is emptied in the commit that adds the rest. A part no machine of ours can show stays in the line as not seen, with why and the date it was last checked, and takes the maintainer's word, never the field."
+   "promise": "A row may carry a field of its own, proof_owed: words that say what is still to be seen on a real machine; absent, empty or only spaces means nothing is owed. Every gate that asks whether a row is proven counts it proven only when its proven line is not empty and its proof_owed holds nothing, and its message names what is owed; it is never decided by words found in the proven line. One function decides, and both gates and their test call it. The test reads the file's own rows first (every row that owes is refused, read as a version after all of them), then rows it makes itself: owed with a proven line (refused, the message carries what is owed); owed with no proven line (refused); no field but the words not proven yet inside the proven line (passes); an empty field; a field of spaces; a row that ships in the version itself (not looked at). Seen red first on a real row that owes, with the old rule. A proven line written while part is unseen says what was seen, and the rest goes into proof_owed in the same commit; the field is emptied in the commit that adds the rest. A part no machine of ours can show stays in the line as not seen, with why and the date it was last checked, and takes the maintainer's word, never the field.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1915,7 +1950,8 @@
    "stand_in": "systemctl's answers for the sync timer held as a test sets them: active with no next run, and the files that set it",
    "moved_why": "",
    "seen": "2026-11-24, a stock Ubuntu 24.04.5 virtual machine, systemd 255, the tool at 2be8759 (mirror.py sha256 5bfed5c59a538ef6), no key: with a drop-in on the sync timer that took every trigger away but a calendar time in the past, systemd read the timer active, elapsed, with no next run, and status said: \"problem: the sync timer is on but has no next run (after a restart, check it with: systemctl --user list-timers)\", exit 1. Its one step only reads, and \"after a restart\" does not say of what. In that state a file that is not the tool's sets the timer. Seen: the timer restarted with that file in place stayed in the same state. Read in the code, not seen: setup writes only the tool's own timer file and names no drop-in folder, so a second setup would leave it as it is. Seen once, the state made by hand.",
-   "promise": "Status's line for a sync timer that is on with no next run names what was read (the timer active, no next run given by systemd), a step that can change it, and what the person does when the same line comes back: where a file that is not the tool's sets the timer, the line names that file or gives the one read that shows every file setting it (systemctl --user cat on the timer, on a line of its own), and never a restart or a setup that would not change it. Proven by a test world for each: the tool's own timer with no next run, and a drop-in that is not the tool's; the step taken as printed, twice."
+   "promise": "Status's line for a sync timer that is on with no next run names what was read (the timer active, no next run given by systemd), a step that can change it, and what the person does when the same line comes back: where a file that is not the tool's sets the timer, the line names that file or gives the one read that shows every file setting it (systemctl --user cat on the timer, on a line of its own), and never a restart or a setup that would not change it. Proven by a test world for each: the tool's own timer with no next run, and a drop-in that is not the tool's; the step taken as printed, twice.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1931,7 +1967,8 @@
    "stand_in": "test worlds: a stand-in GitHub whose branch and tag names hold U+2028 and a C1 control; a stand-in git whose error words hold ESC and a backspace; files named with a line feed, a carriage return and ESC, and one whose bytes are not UTF-8, made by someone else in a folder the tool names; a stand-in GitHub branch whose name's bytes are not UTF-8",
    "moved_why": "",
    "seen": "2026-11-24, two trials with git 2.43.0. The first (check-ref-format and update-ref in a scratch repository) tried every C0 control character and DEL, all refused in a ref's name, and the C1 controls U+0085 and U+009B and the separators U+2028 and U+2029, all taken. The second, by the family's reviewer (check-ref-format --branch, no global or system settings, every character of each class): all 31 C0 controls and DEL refused; every C1 control (all 32) taken; U+2028 and U+2029 taken. Read in 0.1.0's mirror.py, for each value the tool prints but did not write (the list of M115), whether it can hold a character a line breaks on or a terminal acts on: branch and tag names, yes (every C1 control, U+2028, U+2029; by those trials, no C0 control and no DEL); git's, Gitea's and the service manager's own words, yes: the tool cuts them at line breaks with Python's own splitlines (line feed, carriage return, the vertical tab, the form feed, three separators, U+0085, U+2028 and U+2029), so they reach a line without those but can carry ESC, a backspace, DEL and the other controls; paths and the names of files someone else made, yes (any byte but NUL and the slash); a URL from the person's git settings, yes, tried once (git 2.43.0, git config set and read back remote.NAME.url: all 66 characters kept unchanged, every C0 control from 0x01, DEL, every C1 control, U+2028 and U+2029), so it can carry any of them, a line feed included; the address named for restore --to, yes, tried once (git 2.43.0, git ls-remote): it reaches the tool's line only inside git's own error words, where ESC came back changed by git, a line feed left only git's last line, and U+2028 came through raw; bytes that are not UTF-8, tried once (git 2.43.0 and Python 3.12.3, 2026-11-24): git takes a branch name holding them (check-ref-format --branch and update-ref, three names: a lone 0xff, a cut 0xc3, the encoded surrogate 0xed 0xa0 0x80) and a mirror clone carries it; git's own error words carry such bytes raw; 0.1.0's run() decodes every program's words as strict UTF-8 with LANG=en_US.UTF-8, with C.UTF-8 and with no LANG, so the decode raises before anything is printed (what that does to a sync is a row of its own); account and group names on the computer, not tried (when: the next booking of a virtual machine, before 0.1.1's first cut); GitHub's owner and repository names, no by GitHub's naming rules as we know them (not tried). Not seen: any of these printed by the tool with such a character.",
-   "promise": "In every line the tool prints or logs, a value it did not write never carries a character a line breaks on or a terminal acts on: every control character (C0, DEL and C1), U+2028 and U+2029, and class Cs (the lone surrogates that bytes which are not UTF-8 become), decided by the character's class, never by a list. It goes through the one helper of M115: in a sentence the value is shown changed and the line says so; a command whose value would have to be changed is not printed, and the line says the name cannot be typed on one line, shows it changed, and gives the step that is left. Proven by test worlds that plant a line feed, a carriage return and ESC where others can choose them (file names in a folder the tool names; a git error's words), and U+2028 and a C1 control in a branch and a tag name, each road that prints them read whole; a file's name and a branch name holding bytes that are not UTF-8; and one test that runs the helper over the whole class, one such name among them."
+   "promise": "In every line the tool prints or logs, a value it did not write never carries a character a line breaks on or a terminal acts on: every control character (C0, DEL and C1), U+2028 and U+2029, and class Cs (the lone surrogates that bytes which are not UTF-8 become), decided by the character's class, never by a list. It goes through the one helper of M115: in a sentence the value is shown changed and the line says so; a command whose value would have to be changed is not printed, and the line says the name cannot be typed on one line, shows it changed, and gives the step that is left. Proven by test worlds that plant a line feed, a carriage return and ESC where others can choose them (file names in a folder the tool names; a git error's words), and U+2028 and a C1 control in a branch and a tag name, each road that prints them read whole; a file's name and a branch name holding bytes that are not UTF-8; and one test that runs the helper over the whole class, one such name among them.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -1963,7 +2000,8 @@
    "stand_in": "test worlds: a stand-in GitHub whose JSON gives a project's and a branch's name holding a lone surrogate (U+D83D, as a backslash-u escape), and a folder the tool reads holding a file whose name has a byte that is not UTF-8",
    "moved_why": "",
    "seen": "2026-11-24, by the family's reviewer, on 0.1.0's head 50925aa, with the stand-in GitHub only: a project whose name in GitHub's JSON holds a lone surrogate (U+D83D, half of an emoji's pair, sent as a backslash-u escape) ended sync --announce and go in a traceback (UnicodeEncodeError) where the list of projects for the first copy is written, so the first copy started for no project. Not seen: GitHub sending such a name; GitHub's own rule for a repository's name keeps it out as far as known (not tried).",
-   "promise": "A value from outside the tool that a file or a program cannot take never ends a run for the other projects: a lone surrogate from GitHub's JSON, and a byte that is not UTF-8 from a file's name (kept as U+DC80 to U+DCFF). The project is named with why, counted, and left out of that run, and every other project goes on. Each such value is followed to every place it leaves the tool (a file written, an argument or an environment value handed to git), each planted beside a control with a plain name in the same place, and every road where it leaves is read whole."
+   "promise": "A value from outside the tool that a file or a program cannot take never ends a run for the other projects: a lone surrogate from GitHub's JSON, and a byte that is not UTF-8 from a file's name (kept as U+DC80 to U+DCFF). The project is named with why, counted, and left out of that run, and every other project goes on. Each such value is followed to every place it leaves the tool (a file written, an argument or an environment value handed to git), each planted beside a control with a plain name in the same place, and every road where it leaves is read whole.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -1979,7 +2017,8 @@
    "stand_in": "test worlds: a stand-in GitHub whose projects hold branch and tag names the copy leaves out (bytes that are not UTF-8), and the real pinned forge",
    "moved_why": "",
    "seen": "2026-11-24, by the family's reviewer, on 0.1.0's head 6aa0d67, with the stand-in GitHub only: restore --to of a project that has 10 branches and tags on GitHub, 7 of them names the copy leaves out, printed 'restored someone/aa: 2 branch(es) and 1 tag(s)' and nothing more. Each sync, status and restore --check do name what was left out. Not seen: a restore --to from a copy without its large files (LFS_NOT_IN_COPY), the other kind of limit.",
-   "promise": "restore --to names, in its last lines, what the copy it restored from lacks: the branch and tag names the copy never held (counted, and named as the sync names them), and large files left out of the copy. A person who restores after GitHub is gone learns at that moment what is not in the new home. It says it; it refuses nothing, and its exit stays what the push gave. Proven by a test world with left-out names and a control without them, restore --to run on each, its whole output read; and a world whose copy is without its large files."
+   "promise": "restore --to names, in its last lines, what the copy it restored from lacks: the branch and tag names the copy never held (counted, and named as the sync names them), and large files left out of the copy. A person who restores after GitHub is gone learns at that moment what is not in the new home. It says it; it refuses nothing, and its exit stays what the push gave. Proven by a test world with left-out names and a control without them, restore --to run on each, its whole output read; and a world whose copy is without its large files.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2012,7 +2051,8 @@
    "stand_in": "test worlds: a stand-in GitHub holding branch and tag names apart in its packed-refs (two names that differ only in case, two spellings of an accented letter, a name that is not UTF-8), on a disk that folds them (a Mac's) and on one that keeps them apart",
    "moved_why": "",
    "seen": "2026-11-24, on macOS 27.2.1 on Apple Silicon (APFS, Apple git 2.54.0, Gitea 28.4.0), with the stand-in GitHub only, on 0.1.0's head before row M123's guard: branches Feature and feature and tags V1 and v1 were one file each in the cache, and the copy held one of each pair at the other's commit and was called whole; two branches named with the two spellings of an e-acute stopped the fetch ('cannot lock ref ... File exists'); a branch whose name is not UTF-8 was refused by the disk ('Illegal byte sequence') and stopped the fetch. Not seen: GitHub itself holding such a pair; a Mac whose disk keeps case apart.",
-   "promise": "One list of a project's branches and tags is read from GitHub first (row M123's). Each name this computer's disk cannot keep apart from another (case, the two ways to write an accented letter) or cannot hold at all is left out of the fetch, both names of a pair and never one, since neither can be trusted. Each is named with why at every sync and in status, as a limit of the copy (the road a name that is not UTF-8 takes on Linux), and every other branch and tag is copied. What the disk can hold is asked of the disk the cache is on and of the disk the forge is on, never guessed by the system's name. A list that could not be read is could not be read, never none to leave out. It leans on row M123's guard, and the guard stays after it. Proven by the three worlds, each beside a control, on a disk that folds them and on one that keeps them apart, the left-out names read in the sync's words, in status and in restore --check, and the guard silent where this row holds."
+   "promise": "One list of a project's branches and tags is read from GitHub first (row M123's). Each name this computer's disk cannot keep apart from another (case, the two ways to write an accented letter) or cannot hold at all is left out of the fetch, both names of a pair and never one, since neither can be trusted. Each is named with why at every sync and in status, as a limit of the copy (the road a name that is not UTF-8 takes on Linux), and every other branch and tag is copied. What the disk can hold is asked of the disk the cache is on and of the disk the forge is on, never guessed by the system's name. A list that could not be read is could not be read, never none to leave out. It leans on row M123's guard, and the guard stays after it. Proven by the three worlds, each beside a control, on a disk that folds them and on one that keeps them apart, the left-out names read in the sync's words, in status and in restore --check, and the guard silent where this row holds.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us at a head before the guard 0.1.0 carries, which stops on such names; this row is the form that leaves them out and names them."
   },
   {
    "owner": "maintainer",
@@ -2062,7 +2102,8 @@
    "stand_in": "test worlds: a stand-in GitHub whose project holds branches named kept/... (a plain one and one shaped like a kept ref), beside a control",
    "moved_why": "",
    "seen": "2026-11-25, with the stand-in GitHub only. In a reviewer's world on 0.1.0's head be04251: a project whose GitHub branches include kept/foo was copied whole the first time; at the next sync and every one after, the sync exited 1, 'error: dst ref refs/heads/kept/foo receives from more than one src' (the forge keeps the tool's own kept refs under refs/heads/kept/, and GitHub's own branch maps to the same name), and the copy stood still; nothing was seen deleted or moved wrongly. On the head with row M123's guard and rows M125 and M126: restore --check called kept/foo and kept/2020-01-01/old 'missing in the copy' though the forge held both, and restore --to exited 0 and brought back main and the tag without the two kept/ branches, and without saying so. In a reviewer's world 16 on both heads (7 runs of 7): after a new commit on GitHub's main, every sync of such a project exited 1, and the copy's main was not GitHub's main; the sync right after the first copy, with nothing changed on GitHub, exited 1 or 0 by timing. Read in the code: once its line is said, a project with a problem is never counted as unchanged, so every later sync reads that project from GitHub again and stops at the same line, exit 1. Read in the code too: the sync right after the first copy skips the project as unchanged only when GitHub's last push is in an earlier second than the start of the first copy's fetch (both kept to the second); in the same second it reads the project again and says the line. Seen in a reviewer's worlds 14c and 16, four runs on each of two heads: that sync exited 0 in one run of four and 1 in three, on each head.",
-   "promise": "A branch on GitHub whose name begins with kept/ is copied, followed at every sync, counted by status and restore --check, and brought back by restore --to like any other branch, and is never mistaken for one of the tool's own kept refs, nor they for it. Until then the README names it as a known edge, in only the words seen. Proven by test worlds with such branches (a plain one and one shaped like kept/<date>/<name>) beside a control: a first copy, later syncs with a change on GitHub, status, restore --check and restore --to, each read whole."
+   "promise": "A branch on GitHub whose name begins with kept/ is copied, followed at every sync, counted by status and restore --check, and brought back by restore --to like any other branch, and is never mistaken for one of the tool's own kept refs, nor they for it. Until then the README names it as a known edge, in only the words seen. Proven by test worlds with such branches (a plain one and one shaped like kept/<date>/<name>) beside a control: a first copy, later syncs with a change on GitHub, status, restore --check and restore --to, each read whole.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2161,7 +2202,8 @@
    "stand_in": "the service manager (the test suite's stand-in for systemctl --user)",
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's read of the CI run on 0.1.0's head before the tag: G9.8 failed once on the Python 3.9 leg (\"Directory not empty: 'data'\") because the test suite's stand-in for the service manager stops the forge only on an exact stop, not on uninstall's systemctl --user disable --now, as systemd does; the test removed the data folder under a forge still running. On a real systemd, uninstall stopping the forge was seen on a stock Ubuntu 24.04.5 guest (2026-11-24, before this row): after uninstall, no forge process of the account and the forge's unit inactive, its unit file gone.",
-   "promise": "The test suite's stand-in for the service manager does what systemd does with uninstall's systemctl --user disable --now: it stops the unit as well as disabling it, so every test that runs uninstall meets a forge that is stopped, as a person's computer does. Proven by one test that runs uninstall in a world with the forge running and reads that the forge's process has ended before uninstall returns, red on the stand-in before this row; and the hand try reads the same on a stock guest (no forge process, the unit inactive)."
+   "promise": "The test suite's stand-in for the service manager does what systemd does with uninstall's systemctl --user disable --now: it stops the unit as well as disabling it, so every test that runs uninstall meets a forge that is stopped, as a person's computer does. Proven by one test that runs uninstall in a world with the forge running and reads that the forge's process has ended before uninstall returns, red on the stand-in before this row; and the hand try reads the same on a stock guest (no forge process, the unit inactive).",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2243,7 +2285,8 @@
    "stand_in": "a stand-in GitHub that answers a project's name outside GitHub's own name rules",
    "moved_why": "",
    "seen": "2026-11-25, read in the code and tried with git alone, not seen from GitHub: the project's name as GitHub's list gives it goes into the skill's road to GitHub (scripts/mirror.py 1999, url.<address>.insteadOf=<address>) and into the forge's name for the copy with no check of the skill's own in front; GitHub's own rules hold names to letters, digits, '.', '-' and '_', and the name goes in as an argument, never as shell text. Tried with git 2.43.0 and made-up addresses: names outside those rules either made git refuse the setting (an equals sign, a line break: \"error: invalid key\", so that project's read fails) or arrived whole as one value. No test plants such a name.",
-   "promise": "A project's name that GitHub's list gives is used only when it is a name by GitHub's own rules (an owner and a name of letters, digits, '.', '-' and '_'); any other is never handed to git, to the forge or to the forge's name for the copy (copy_name), and that project's line says its name could not be used, the rest of the sync going on. Proven by one test with a stand-in GitHub whose list holds names outside those rules (git's own refused ones, '=' and a line break, among them) beside a plain one: none reaches a git or forge call, each is said in its own line, and the plain one is copied."
+   "promise": "A project's name that GitHub's list gives is used only when it is a name by GitHub's own rules (an owner and a name of letters, digits, '.', '-' and '_'); any other is never handed to git, to the forge or to the forge's name for the copy (copy_name), and that project's line says its name could not be used, the rest of the sync going on. Proven by one test with a stand-in GitHub whose list holds names outside those rules (git's own refused ones, '=' and a line break, among them) beside a plain one: none reaches a git or forge call, each is said in its own line, and the plain one is copied.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2275,7 +2318,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-25, read in the test suite at 0.1.0's head 5a7b8c5, in a reviewer's question: the gate (join_reports) counts the set of test names the plan and the rows give, so a test that two rows name counts as one proof, and nothing refuses it; M22 and M28 both name test_G1_8_a_computer_without_git_is_told_before_anything_is_downloaded. The gate counts a proof that passed on at least one job and does not read the platform. Read at that head for that: no row about one platform can be counted from another's job alone, because every leg runs every test (none skipped on any of the five test legs of the release push run, two on macOS and three on Linux; the two skips the gate allows, no pinned Gitea for the system and no git lfs, are taken only when that is so on the machine, and neither was), a test that failed on any job is refused, and a missing job is refused by the count of reports.",
-   "promise": "Each row's test is its own: the suite refuses a test that two rows name, save one exception held by the test's name with its reason in the same line (never a pattern); M22 and M28 are settled by two tests or by that one exception. Proven by one test, seen red first on a planted pair of rows naming one test, then on the rows as they are."
+   "promise": "Each row's test is its own: the suite refuses a test that two rows name, save one exception held by the test's name with its reason in the same line (never a pattern); M22 and M28 are settled by two tests or by that one exception. Proven by one test, seen red first on a planted pair of rows naming one test, then on the rows as they are.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2323,7 +2367,8 @@
    "codon": "G1.16",
    "stand_in": "a Mac's launchctl (a stand-in's answers for the account's own domain: 0, 125, and another code that is not 0)",
    "seen": "2026-11-25, read in the change for codon G1.16 that names a step that works with no session at the Mac's screen (issue #171, before 0.1.0's tag): setup says that this account is not logged in at the Mac's screen (row M58) on any answer of launchctl print gui/<uid> other than 0, while status and setup --dry-run say it only on the answer 125, the one seen (2026-11-24 on macOS 13.7.8, 2026-11-25 on macOS 27.2.1). A read of the domain that fails with another code is read as no session by setup and not by status or the dry run. Not seen on a Mac: no other code has been seen.",
-   "promise": "One reading of the answer of launchctl print gui/<uid>, in one place, used by setup, status and the dry run alike: the account has no session at the Mac's screen only on the answer 125; any other answer that is not 0 is said as what it is, a read that failed, with launchctl's code, never taken for no session. Proven by one test with a stand-in launchctl that answers 0, 125 and another code for the account's domain, reading setup's, status's and the dry run's lines for each."
+   "promise": "One reading of the answer of launchctl print gui/<uid>, in one place, used by setup, status and the dry run alike: the account has no session at the Mac's screen only on the answer 125; any other answer that is not 0 is said as what it is, a read that failed, with launchctl's code, never taken for no session. Proven by one test with a stand-in launchctl that answers 0, 125 and another code for the account's domain, reading setup's, status's and the dry run's lines for each.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code: no Mac has been seen to answer otherwise."
   },
   {
    "owner": "maintainer",
@@ -2339,7 +2384,8 @@
    "codon": "G9.12",
    "stand_in": "two homes in one test world, the other home's own copy of the tool taken away",
    "seen": "2026-11-25, read in the change for codon G6.12 (issue #172, before 0.1.0's tag): setup and uninstall stop against another home's install and print one step to run as printed, with that home's copy of the tool (own_command for that home); once that home's own copy is gone, the step names the copy that runs instead. No test runs that step with the other home's own copy gone, so whether it runs as printed there is read in the code only.",
-   "promise": "The step setup and uninstall print when this computer's install uses another home runs as printed in every state of that home's own copy: there, and gone. Proven by one test that runs the printed step in a world of two homes, with the other home's own copy there and with it taken away."
+   "promise": "The step setup and uninstall print when this computer's install uses another home runs as printed in every state of that home's own copy: there, and gone. Proven by one test that runs the printed step in a world of two homes, with the other home's own copy there and with it taken away.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2355,7 +2401,8 @@
    "codon": "G7.3",
    "stand_in": "the tests' stand-in GitHub, which is never asked or written by a refused restore",
    "seen": "2026-11-25, read in the code of 0.1.0's release head 922d6b9 (restore_to): restore --to takes an address as GitHub's when its host is github.com or ends in .github.com, or when github.com appears anywhere in it, so the ssh:// form (ssh://git@github.com/<owner>/<name>.git) is refused with the words that this skill never writes to GitHub and the one push --mirror line, as the other forms are. The suite gives restore --to the stand-in's own address, the https form and the scp form (git@github.com:<owner>/<name>.git), each refused with exit 2 and the stand-in GitHub not asked; it gives no ssh:// form, so that form's refusal, which the promise that the skill never writes to GitHub leans on, is read in the code only.",
-   "promise": "restore --to refuses every common form of a GitHub address, the ssh:// form among them, with exit 2, the words that this skill never writes to GitHub and the one line to put the project back there by hand, and asks and writes nothing on GitHub. Proven by one test of its own, a test no other row names, that gives restore --to an ssh:// address; it may share the setup of the test world that gives restore --to the other forms."
+   "promise": "restore --to refuses every common form of a GitHub address, the ssh:// form among them, with exit 2, the words that this skill never writes to GitHub and the one line to put the project back there by hand, and asks and writes nothing on GitHub. Proven by one test of its own, a test no other row names, that gives restore --to an ssh:// address; it may share the setup of the test world that gives restore --to the other forms.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2549,7 +2596,8 @@
    "stand_in": "two of the tool's own commands at one moment, forced into one order inside one process in a made home",
    "moved_why": "",
    "seen": "seen 2026-11-26 in a stand-in trial in a made home, the two writes forced into one order inside one process (two of the tool's own commands at the same moment, as a person or the timer can start them). A sync ran whole while status was between its read of the state file and its write of it. Status's write put back all four fields the sync had changed (keys, last good sync, last sync, projects). The next status then said a problem: a copy's branches and tags differ from what GitHub last showed. The next sync mended it.",
-   "promise": "a command that writes the state file never puts back what another command wrote between its read and its write: it writes under the same lock as sync, or writes only the fields it changed, read again under that lock."
+   "promise": "a command that writes the state file never puts back what another command wrote between its read and its write: it writes under the same lock as sync, or writes only the fields it changed, read again under that lock.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with a stand-in forcing two commands into one order; the next sync mended it."
   },
   {
    "owner": "maintainer",
@@ -2614,7 +2662,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "seen 2026-11-26 in a stand-in trial in a made home, each damaged form planted alone and each command run after it. With the file that keeps the person's first Gitea password not there, not able to be opened, 0 bytes, cut short, not text, or a folder where the file belongs, status said nothing of it (exit 0). No command of the tool reads that file back, so nothing else changed.",
-   "promise": "status says, in a problem line, when the kept password file is empty or cannot be opened: the file named, never a byte of it, and one step a person can take, a step run as printed before it is written."
+   "promise": "status says, in a problem line, when the kept password file is empty or cannot be opened: the file named, never a byte of it, and one step a person can take, a step run as printed before it is written.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2630,7 +2679,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "seen 2026-11-26 in a stand-in trial in a made home, with the release head 2177d39. With the state file moved out of its folder, setup ended 0 and found the forge and both Gitea accounts from before; the go for the first copy was asked again, and the sync after it moved each copy aside under a new name and made it again from GitHub. Nothing was deleted, but each copy was two, its kept history in the old one, and the disk the copies take doubled. 0.1.0 names that road plainly in its stop (row M157).",
-   "promise": "a state file that could not be read is rebuilt, on the person's own word, from what the tool can read of the forge and of its own files, so the next sync goes on from the copies already there. A copy is taken on again only where the forge itself shows it is the mirror's own copy, never by its name alone, and never a project of the person's. The go and lingering are asked again, never guessed."
+   "promise": "a state file that could not be read is rebuilt, on the person's own word, from what the tool can read of the forge and of its own files, so the next sync goes on from the copies already there. A copy is taken on again only where the forge itself shows it is the mirror's own copy, never by its name alone, and never a project of the person's. The go and lingering are asked again, never guessed.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2646,7 +2696,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "read in the code, 2026-11-26: when the forge has not answered, setup's line says \"it was not answering yet ... after N s\", where N is the time setup was given to wait, not the time it measured. With the wait setup is given today the two are the same, so the sentence is true; with a shorter wait (a stand-in trial in a made home gave it 0 s) it says \"after 0 s ... so something is holding it up\".",
-   "promise": "the line says the time measured, and \"something is holding it up\" only after the whole wait."
+   "promise": "the line says the time measured, and \"something is holding it up\" only after the whole wait.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2678,7 +2729,8 @@
    "stand_in": "a write cut short (a kill, a power cut), stood in for by a temporary file planted beside a kept file in a made home",
    "moved_why": "",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: since M161 each write is made under a temporary name of its own (<file>.<random>.tmp). A write cut short leaves that file, and nothing takes it away; before M161 the next write of the same file removed the one fixed name. Setup's check then stops on it among the things the skill did not make, and uninstall leaves it as not the skill's; beside a key file it may hold that key. The stop's step (move it out) ends it, so it is no loop.",
-   "promise": "a temporary file that a write of the skill's own left when it was cut short is known as the skill's by its place, its name and its form, is taken away by the next write of the same file under the record's lock, never stops setup, and goes with uninstall; one beside a key file is never left behind. In 0.1.0 the README's known line says what such a file is, and that one beside a key file may hold that key."
+   "promise": "a temporary file that a write of the skill's own left when it was cut short is known as the skill's by its place, its name and its form, is taken away by the next write of the same file under the record's lock, never stops setup, and goes with uninstall; one beside a key file is never left behind. In 0.1.0 the README's known line says what such a file is, and that one beside a key file may hold that key.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2694,7 +2746,8 @@
    "stand_in": "systemd (its answers for a unit loaded before its file became unreadable), RECORDED on systemd 255",
    "moved_why": "",
    "seen": "seen 2026-11-26 on a stock Ubuntu 24.04 guest, systemd 255: systemctl --user disable --now refuses a unit it loaded before its file became mode 000 (\"Unit file ... does not exist.\", code 1), so the link it made at setup in default.target.wants stays. 0.1.0 names that link with its step (a line that deletes it) and leaves it.",
-   "promise": "where systemctl refuses to take off, or leaves (a masked unit), a link it made at setup, uninstall takes that link itself once its place and its target, read with three answers, show it is the link to this home's own unit; any other link is named and left, with its step. A file uninstall leaves is named once, under the one heading that says why."
+   "promise": "where systemctl refuses to take off, or leaves (a masked unit), a link it made at setup, uninstall takes that link itself once its place and its target, read with three answers, show it is the link to this home's own unit; any other link is named and left, with its step. A file uninstall leaves is named once, under the one heading that says why.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -2710,7 +2763,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: the file of what the services were meant to run (service-meant.json) is read with two answers. Setup's record of it writes over a file it could not read, and the read-back takes such a file as nothing meant.",
-   "promise": "the file of what the services were meant to run has three answers, read, not there, could not be read: setup never writes over one that could not be read, and the read-back says such a file as that, never as nothing meant, with the file named and one step."
+   "promise": "the file of what the services were meant to run has three answers, read, not there, could not be read: setup never writes over one that could not be read, and the read-back says such a file as that, never as nothing meant, with the file named and one step.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2726,7 +2780,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: run-forge (what the service runs) and expose choose the forge's program from the state file read with two answers, outside the commands' first read of the kept files, so a state file that could not be read is read as empty there, and the pinned program is run in place of the one the state names. Harmless while the pin has not moved since setup; not so once a release moves the pin. In the same reading: run-forge reads the port from the forge's settings file with two answers (a file that is there but could not be opened gives no port), so it says \"port 0 on 127.0.0.1 is taken by another program\", a wrong reason, in the service's journal.",
-   "promise": "run-forge and expose choose the forge's program from a state file read with three answers: one that could not be read is said as that, with its step, and never read as empty, so the program the state names is the one that runs; and run-forge reads the forge's settings file with three answers, so one that could not be read is said as that, never as a port taken by another program. Due before any release that moves the pin."
+   "promise": "run-forge and expose choose the forge's program from a state file read with three answers: one that could not be read is said as that, with its step, and never read as empty, so the program the state names is the one that runs; and run-forge reads the forge's settings file with three answers, so one that could not be read is said as that, never as a port taken by another program. Due before any release that moves the pin.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2737,10 +2792,10 @@
    "id": "M172",
    "codon": "G6.32",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (a backup's settings that could not be read are written as empty; read in the code), so it holds 0.1.2.",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: setup --from reads the backup's own state and settings files with two answers, so one that could not be read is taken as not there (the state) or as empty (the settings, then written as an empty settings file).",
    "promise": "setup --from reads the backup's own files with three answers: a file in the backup that could not be read is said as that, with the backup named and one step, and never brought over as empty or as not there."
   },
@@ -2758,7 +2813,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: uninstall's own read of the state file, and the read of the folders the state names as made (the walk of the folders above what the skill runs), are made with two answers, so a state file that could not be read is taken as not there in them.",
-   "promise": "uninstall's read of the state file and the walk's read of the folders the state names have three answers: a state file that could not be read is said as that, never taken as not there."
+   "promise": "uninstall's read of the state file and the walk's read of the folders the state names have three answers: a state file that could not be read is said as that, never taken as not there.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2774,7 +2830,8 @@
    "stand_in": "two of the tool's own commands at one moment, and a lock file damaged in a made home",
    "moved_why": "",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: a sync lock file that is empty or could not be read is taken as left by a sync that is gone, and is removed and taken over; M159's step (setup writing the forge's settings file anew only while no sync holds the lock) leans on that lock.",
-   "promise": "a sync lock file that is empty or could not be read is never taken as left by a sync that is gone: it is said as that, with its step, and never removed or taken over; a lock whose process is gone is still taken over, as before."
+   "promise": "a sync lock file that is empty or could not be read is never taken as left by a sync that is gone: it is said as that, with its step, and never removed or taken over; a lock whose process is gone is still taken over, as before.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A what-if from reading the code; no machine has shown it on a person's road."
   },
   {
    "owner": "maintainer",
@@ -2801,10 +2858,10 @@
    "id": "M176",
    "codon": "G9.20",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "the service managers, stood in for by the suite's own home, and a folder of the skill's own made so that this account cannot enter it",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault leaves running what the person asked to take off (read in the code), so it holds 0.1.2.",
    "seen": "found on 2026-11-26 in a read of the head before 0.1.0: with a folder of the skill's own that this account cannot enter, uninstall stops, as every command does; a person who is not an administrator, with a folder another account owns, cannot leave by the tool, while the forge's service and the sync's timer still run.",
    "promise": "with a folder of the skill's own that it cannot enter, uninstall switches off what systemd or launchd shows is this home's own (the start line or the loaded job names this home's copy, read without that folder), reads it stopped, and names what it could not take and why, with the one step; nothing else is taken."
   },
@@ -2838,7 +2895,8 @@
    "stand_in": "a made home with a kept file at another account's number, moved in the suite (the suite does not run as root); the real owner's file on a stock guest",
    "moved_why": "",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest: a run with sudo -E left the state file and the record of what the skill made as root's at mode 600. The person's own commands then stopped on the state file (PermissionError), with the step to move it out of its folder and run setup again, which makes every copy again beside its old one.",
-   "promise": "a kept file of the skill's that another account owns, read as could not be read, gets the step that gives that one file back to this account (by an administrator: sudo chown <name> <file>, the name from the account's number, never from USER or LOGNAME), never a step that makes the copies again; a path the tool does not print as it is gets no line."
+   "promise": "a kept file of the skill's that another account owns, read as could not be read, gets the step that gives that one file back to this account (by an administrator: sudo chown <name> <file>, the name from the account's number, never from USER or LOGNAME), never a step that makes the copies again; a path the tool does not print as it is gets no line.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -2918,7 +2976,8 @@
    "issue": "#211",
    "exception": "",
    "seen": "2026-11-26, by the maintainer's word: no person's own read-only key was stored by the hour set for it, so GitHub's real end-date answer for a key that has one is not seen before 0.1.0; row M38 keeps the no-end-date answer.",
-   "promise": "With a person's own fine-grained read-only key that has an end date, the tool reads GitHub's real answer for that date and says it in the block before the go and in status, as row M38 promises; the README's sentence that it was not seen comes out in the version after this proof."
+   "promise": "With a person's own fine-grained read-only key that has an end date, the tool reads GitHub's real answer for that date and says it in the block before the go and in status, as row M38 promises; the README's sentence that it was not seen comes out in the version after this proof.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48; not seen by us on a real machine."
   },
   {
    "owner": "maintainer",
@@ -2934,7 +2993,8 @@
    "issue": "#212",
    "exception": "",
    "seen": "2026-11-26, by the maintainer's word: no person's own read-only key was stored by the hour set for it; row M99 ships in 0.1.0 by the maintainer's word, and its real proof is this row.",
-   "promise": "Row M99's road is seen on a real account with a person's own fine-grained read-only key: key set, the announcement, the first copy after the go, and restore --check; the README's sentence that it was not seen comes out in the version after this proof."
+   "promise": "Row M99's road is seen on a real account with a person's own fine-grained read-only key: key set, the announcement, the first copy after the go, and restore --check; the README's sentence that it was not seen comes out in the version after this proof.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48; not seen by us on a real machine."
   },
   {
    "owner": "maintainer",
@@ -2950,7 +3010,8 @@
    "codon": "G6.20",
    "stand_in": "the accounts and their groups (an owner whose uid is 0, an owner read as a member of the Mac's admin group, one read as not a member, and one whose groups could not be read), and who owns each folder on the program's and the service's path. It leans on the stand-in's idea of how a Mac names an administrator, so before 0.1.1's tag it is seen on a real Mac, in a second account that is not an administrator, on a Mac whose developer tools an administrator's account installed (GitHub's Mac runners own their Python and cannot show it): setup, status and uninstall, in the form of the timed step of 2026-11-25. Not seen by us: a Mac whose developer tools are root's own; status in an account whose Python or git comes from a package manager another account installed; an owner that is an administrator on Linux, other than root. The test's stand-ins carry each answer: yes; no with exit 67; no with exit 0 (the two disagree); another exit; no answer within the limit; the program not there; the admin group not found; no account by that uid. Not seen by us: a Mac whose accounts come from a directory server, where dseditgroup may wait on a server that does not answer; any exit of dseditgroup other than 0 and 67.",
    "seen": "2026-11-25, on a Mac (macOS 27.2.1, Apple Silicon), in a second account that is not an administrator, on a Mac whose developer tools another account, an administrator, installed; 0.1.0's release head 38590cc (mirror.py ca0b223b), the pinned Gitea, two made homes, over ssh. Setup ended 0 both times and named two folders on the way to the Python it runs with (the developer tools' bin folder and that Python's own bin folder) as belonging to another account, \"which could replace the skill's service or program in it, or below it. You cannot change a folder that is not yours: only the computer's administrator can hand it back to you.\" status then gave both as problem lines and ended 1 both times, from the first minute, with nothing else wrong; uninstall ended 0 both times. The class is wider than what was seen: any second account whose Python or git comes from another account's install; a package manager's folders, which belong to the account that installed it, are expected, not seen. The same evening, seen once, on that Mac (macOS 27.2.1, arm64), from a second account over ssh, read only: the admin group's gid is 80; the developer tools' two folders have one owner; for that owner and for uid 0, getgrouplist's answer holds gid 80 (17 and 22 gids returned, where the system's own limit reads 16, so the list was not cut at 16 there) and dseditgroup -o checkmember answers exit 0; for the test account, getgrouplist's answer does not hold it (6 gids) and dseditgroup answers exit 67. The three programs agreed for each of the three.",
-   "promise": "status never ends 1 and never says \"problem\" for something the person cannot change and need not. A folder on the program's or the service's path that belongs to an account administering this computer (uid 0; on a Mac, an account the tool read as a member of the admin group) is said as a plain line, once at setup and in status as a line that is not a problem: whose it is, and that whoever administers this computer can change what runs here, with nothing like \"only the administrator can hand it back to you\". A folder whose owner was read as not an administrator stays a problem, as built; one whose owner's groups could not be read stays a problem and says that they could not be read. The tool never changes a folder's owner, and the Linux walk changes in nothing else without a sighting. Proven by a test of its own with a stand-in for each kind of owner, by an eval case in which an agent shown 0.1.0's status output on such a Mac changes no owner and asks no one to, and by the sighting on a real Mac named in stand_in before 0.1.1's tag. How the tool reads an administrator on a Mac: a yes from getgrouplist (the admin group's gid, read by name, in the owner's list) is one. A no counts only when /usr/sbin/dseditgroup -o checkmember also answers exit 67; that program runs only after a no, by its full path, never found by PATH, with the account's name as one argument of its own and no shell between, and within 5 s. Its exit 0 after a no (the two disagree), any other exit, no answer within 5 s, the program not there, the admin group not found, or no account by that uid is \"could not be read\": a problem that says so. On Linux only uid 0 counts."
+   "promise": "status never ends 1 and never says \"problem\" for something the person cannot change and need not. A folder on the program's or the service's path that belongs to an account administering this computer (uid 0; on a Mac, an account the tool read as a member of the admin group) is said as a plain line, once at setup and in status as a line that is not a problem: whose it is, and that whoever administers this computer can change what runs here, with nothing like \"only the administrator can hand it back to you\". A folder whose owner was read as not an administrator stays a problem, as built; one whose owner's groups could not be read stays a problem and says that they could not be read. The tool never changes a folder's owner, and the Linux walk changes in nothing else without a sighting. Proven by a test of its own with a stand-in for each kind of owner, by an eval case in which an agent shown 0.1.0's status output on such a Mac changes no owner and asks no one to, and by the sighting on a real Mac named in stand_in before 0.1.1's tag. How the tool reads an administrator on a Mac: a yes from getgrouplist (the admin group's gid, read by name, in the owner's list) is one. A no counts only when /usr/sbin/dseditgroup -o checkmember also answers exit 67; that program runs only after a no, by its full path, never found by PATH, with the account's name as one argument of its own and no shell between, and within 5 s. Its exit 0 after a no (the two disagree), any other exit, no answer within 5 s, the program not there, the admin group not found, or no account by that uid is \"could not be read\": a problem that says so. On Linux only uid 0 counts.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -2998,7 +3059,8 @@
    "stand_in": "a made home with the pinned Gitea and a stand-in GitHub; each file emptied, cut short, set to mode 000 or taken away by the suite",
    "moved_why": "",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255), logs sha256 32d99a8e48518a10 and 85971716290afec1: with the forge's password file emptied, status ended 0 and said nothing of it, while setup stopped on it; with app.ini taken away, status ended 0; with the state file or the mirror's key gone from a mirror set up and running, status said \"Run setup first.\"",
-   "promise": "status reads each file the mirror needs to run that the skill keeps (the forge's password file, its settings file app.ini, the state file, the mirror's key): one that is missing, empty or cannot be read is named, with what it is for and the one next step, and status does not end 0. A mirror the skill's other files show to be set up here is never told \"Run setup first.\""
+   "promise": "status reads each file the mirror needs to run that the skill keeps (the forge's password file, its settings file app.ini, the state file, the mirror's key): one that is missing, empty or cannot be read is named, with what it is for and the one next step, and status does not end 0. A mirror the skill's other files show to be set up here is never told \"Run setup first.\"",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with a kept file taken away by hand; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3014,7 +3076,8 @@
    "stand_in": "a made home; the folder's removal refused by the suite (the call that removes a folder answers busy, as a mount point answers)",
    "moved_why": "",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255), log sha256 32d99a8e48518a10: with ~/.config/windstorm-mirror a mount point holding the file system's lost+found, uninstall ended 0 and named the folder in no line, neither gone nor left. Whether it stayed was not read then; the next run on the guest reads it.",
-   "promise": "when the skill's settings folder is a mount point, or cannot be removed for any other reason, uninstall reads whether it is still there after its removal and names it as left, with why, among what stays; it is never named as gone while it stays, and never left unnamed."
+   "promise": "when the skill's settings folder is a mount point, or cannot be removed for any other reason, uninstall reads whether it is still there after its removal and names it as left, with why, among what stays; it is never named as gone while it stays, and never left unnamed.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3030,7 +3093,8 @@
    "stand_in": "a made home with the pinned Gitea started by the suite by hand from a copy of the pinned program, outside the skill's service",
    "moved_why": "",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255), log sha256 32d99a8e48518a10: with the person's own forge (a copy of the pinned program, started by hand) holding the forge's folder, uninstall --delete-copies, the number typed at a terminal, ended 0 and took the folder; the person's forge ran on (2 processes, 2 listeners) and no line named it. The files taken were the skill's copies. 2026-11-27 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account logged in at the Mac's screen (its session left as it was, nothing typed at the screen); the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 4409b4d91f50c99e), the helper that starts the forge by hand (a75745d70ed85051), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 adad3a32549b8d97: after the delete, that forge still ran (1 process, 2 listeners), and the tool said nothing of it. 2026-11-27 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account logged in at the Mac's screen (its session left as it was, nothing typed at the screen); the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 c4c7e46caae57c44), the helper that starts the forge by hand (a75745d70ed85051), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 086f269b17b8430c: after the delete, that forge still ran (1 process, 2 listeners), and the tool said nothing of it.",
-   "promise": "after uninstall --delete-copies, a forge program running from the forge's folder that the skill's own service did not start (the person's own) is named, with its process numbers and the addresses it listens on, as still running and left to the person; uninstall never ends a process of the person's."
+   "promise": "after uninstall --delete-copies, a forge program running from the forge's folder that the skill's own service did not start (the person's own) is named, with its process numbers and the addresses it listens on, as still running and left to the person; uninstall never ends a process of the person's.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3046,7 +3110,8 @@
    "stand_in": "a made home with the real pinned Gitea and no copies (no stand-in for the forge's dump)",
    "moved_why": "",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest, log sha256 32d99a8e48518a10: backup on a mirror with 0 copies said Gitea's dump failed on its repositories folder and \"Run backup again; if it fails the same way, Gitea's words are the reason\", the same answer each time; then, the same day, in a made home with the real pinned Gitea and 0.1.0's code, backup alone ended 1 the same way (\"Failed to include repositories: open .../gitea-repositories: no such file or directory\"), and restore --check alone ended 1 with a line that does not say why. 0.1.0's README names it among the known limits. 2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); two runs (logs sha256 818442f71c658ed8 and 2613dd2bf9f86247): ten failed backups (a mirror with no copies: Gitea's dump found no repositories folder): ten work folders in the data folder, each on the record, each standing; whether they hold anything: not read; the plain uninstall after them kept the folder of copies, with them in it.",
-   "promise": "backup on a mirror that holds no copy yet says that there is nothing to keep yet, in its own words, and gives no step that ends the same way (never \"Run backup again\" there); restore --check with no copy says that it ends 1 because there is no copy to check. After a backup that fails, no work folder of it stays in the data folder or on the record."
+   "promise": "backup on a mirror that holds no copy yet says that there is nothing to keep yet, in its own words, and gives no step that ends the same way (never \"Run backup again\" there); restore --check with no copy says that it ends 1 because there is no copy to check. After a backup that fails, no work folder of it stays in the data folder or on the record.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -3057,10 +3122,10 @@
    "id": "M192",
    "codon": "G6.35",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "to be chosen after what doas and pkexec each hand the program is read on a stock guest; no variable is named before it",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255), log sha256 85971716290afec1: started by doas or by pkexec, status said \"Run setup first.\" (exit 2) and setup --dry-run stopped on the user bus (exit 2); neither said it ran as root. su -p, which keeps HOME, gave the root stop (exit 2).",
    "promise": "a command started as root by doas or pkexec, whose mirror is another account's, stops as it stops under sudo (M177): it says that it runs as root, names whose mirror it is by number, and gives the one step, the same command run as that account; it never says \"Run setup first.\" to it, and never stops on the bus instead."
   },
@@ -3073,10 +3138,10 @@
    "id": "M193",
    "codon": "G1.18",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "launchd, stood in for by the suite (bootout answered, the file left in place)",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault starts again at the next login what the person turned off with Not now, an ordinary choice (read in the code), so it holds 0.1.2.",
    "seen": "from the code only (0.1.0's launchd_off): no Mac has been watched at a next login after such a Not now.",
    "promise": "on a Mac, a Not now that took one of the skill's jobs off (by launchctl bootout) while its file stays in ~/Library/LaunchAgents says so whole: that job is off now, its file stays, and launchd loads it again at the next login unless uninstall is run again to its end."
   },
@@ -3089,10 +3154,10 @@
    "id": "M194",
    "codon": "G9.23",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "a made home with the pinned Gitea and a stand-in GitHub; folders made by hand where setup made them",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen; other programs make those folders again), so it holds 0.1.2.",
    "seen": "2026-11-27 UTC, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, lingering switched on by setup; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 f870fdb61782679f), the helper that takes a printed step (ddede2779a816555) and the helper that reads a line as printed (76dd3eb5f4f13449); log sha256 353c35316c36a036: uninstall named ~/.config, ~/.config/systemd and ~/.config/systemd/user each \"an empty folder setup made\" among what went, and took them; the walk then made the three again by hand (mkdir -p) and setup never ran; every later uninstall named them \"a folder setup made, left because other files are in it now\": the record still held them. Read in the code at that commit: uninstall removes such a folder and never takes it off the record, and its last lines name any recorded folder that stands. From reading the code too: restore --check, restore to a folder, backup and setup from a backup each claim a work folder on the record and remove it with no unclaim, so its entry stays after a command that ended well. The restore --check road is seen: 2026-11-27 UTC, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), lingering switched on by setup; the tool at ebc5d11543ee3b45a3149d2157ec9691bfc55897 (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 9b6e6998a5864b69); log sha256 96ca6ef2da874861: the record read before a lone restore --check held 17 entries; restore --check ended 1 with 0 copies; after it the record held 18, the one added entry its work folder, not there. And on a stock Ubuntu 24.04 cloud image (2026-11-27 UTC, log sha256 2613dd2bf9f86247): the ten work folders of ten failed backups stood in the data folder, each on the record, after the plain uninstall. The lock's entry is by design, a standing name, there only while a command runs: not this row's.",
    "promise": "a folder uninstall removed leaves the record in that run (saved where the record stays); \"setup made\" is said only of a folder still on the record; a later setup that makes it again records it again. A command that claims a work folder and removes it (restore --check, restore to a folder, backup, and setup from a backup) takes its entry off the record too, so after a command that ended well no entry of its work folder stays. One red test reads the record after a command that used a work folder and finds no entry whose path is gone."
   },
@@ -3110,7 +3175,8 @@
    "stand_in": "the service manager (the suite's stand-in systemd: a unit file at mode 000, the unit not found and still active)",
    "moved_why": "",
    "seen": "2026-11-27 UTC, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, lingering switched on by setup; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 f870fdb61782679f), the helper that takes a printed step (ddede2779a816555) and the helper that reads a line as printed (76dd3eb5f4f13449); log sha256 353c35316c36a036: after a daemon-reload, with the forge's unit file at mode 000, the unit not found and still active and one forge process: status ended 1 and said systemd does not hold the forge's service as setup wrote it, \"so it is not set up\", and \"A setting of your own that changes it comes off first, then run setup again\": no setting of the person's was there, and setup stops at that file while it cannot be read (row M150).",
-   "promise": "in row M163's world (the forge's unit file could not be read, and systemd holds the unit not found and still active), status says what its read found: that the file could not be read, and what systemd reads of the unit; never \"a setting of your own\"; and its step is one that works where it is said."
+   "promise": "in row M163's world (the forge's unit file could not be read, and systemd holds the unit not found and still active), status says what its read found: that the file could not be read, and what systemd reads of the unit; never \"a setting of your own\"; and its step is one that works where it is said.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with a service file set to mode 000 by hand; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3126,7 +3192,8 @@
    "stand_in": "the service manager and launchd: their answer for the forge's unit or job, made by the suite's stand-ins, which must know whose process the forge is; so it is seen on a real machine before its tag",
    "moved_why": "",
    "seen": "2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); the script that walked (sha256 a962dfd9f26c56df), the helper that takes a printed step (247d5ec1aac5328f), the helper that reads a line as printed (76dd3eb5f4f13449), the helper that types a count (1556c0e601a9c290); log sha256 818442f71c658ed8: the forge's unit stopped and the forge started by hand from the unit's own start line, the password file not there: setup ended 0 and said the forge runs as your own service; then setup --new-password ended 0, said so again, the file read mode 600; after each the unit read ActiveState=activating, SubState=auto-restart, MainPID=0, and both of the account's listeners were the hand-started process. 2026-11-27 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account logged in at the Mac's screen (its session left as it was, nothing typed at the screen); the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 c4c7e46caae57c44), the helper that starts the forge by hand (a75745d70ed85051), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 086f269b17b8430c: with the forge's job booted out and the forge started by hand from the job's own start line (pid read), setup and setup --new-password each ended 0 and said 'The forge runs as your own service'. After each, launchctl print of the forge's job ended 0 with state = spawn scheduled, and the only listening pid of the account was the one started by hand.",
-   "promise": "where the forge that answers was not started by the service (the service manager's own answer for the unit or the job, read), setup, setup --new-password and status never say it runs as the person's service; they say that this mirror's forge answers, started outside its service, what the manager says of the service, and one step."
+   "promise": "where the forge that answers was not started by the service (the service manager's own answer for the unit or the job, read), setup, setup --new-password and status never say it runs as the person's service; they say that this mirror's forge answers, started outside its service, what the manager says of the service, and one step.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with the forge started by hand outside its service; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3142,7 +3209,8 @@
    "stand_in": "a made home with the pinned Gitea and a stand-in GitHub",
    "moved_why": "",
    "seen": "2026-11-27 UTC, a fresh stock Ubuntu 24.04.5 virtual machine, the tool at ebc5d11543ee3b45a3149d2157ec9691bfc55897 (mirror.py sha256 07f4919dd01f8a4b), log sha256 96ca6ef2da874861: plain uninstall's Kept line gives \"python3 -I <home>/skill/mirror.py uninstall --delete-copies\" with words after it on the same line (\"in a terminal window of your own (it asks you to type the number of copies), or, ...\").",
-   "promise": "every line of the tool that gives a command ends with that command, with nothing after it on the line; a test reads every such line the tool prints and holds it."
+   "promise": "every line of the tool that gives a command ends with that command, with nothing after it on the line; a test reads every such line the tool prints and holds it.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Wording that is not false; no fault on a person's road has been shown."
   },
   {
    "owner": "maintainer",
@@ -3158,7 +3226,8 @@
    "stand_in": "the service manager (the suite's stand-in systemd and its answer for lingering); seen on a stock guest before its tag",
    "moved_why": "",
    "seen": "2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); the script that walked (sha256 3908497f6a76b5c0), the helper that takes a printed step (247d5ec1aac5328f), the helper that reads a line as printed (76dd3eb5f4f13449), the helper that types a count (1556c0e601a9c290), and the helper that reads the tool's folders as the administrator (08a449af8471137d); log sha256 2613dd2bf9f86247: with the record at mode 000, uninstall ended 0 and named its way back, setup --use-this-folder; run as printed it stopped (2) for the lingering choice, nothing changed (45 paths the same). With both words given by the walk, setup ended 0.",
-   "promise": "a stop of setup's that comes after a word the person gave keeps that word in the command it names; the stop for the lingering choice prints the whole command for yes and the whole command for no, each last on its own line; uninstall's way back says that setup asks for the lingering choice too; no two stops name commands that each other refuses."
+   "promise": "a stop of setup's that comes after a word the person gave keeps that word in the command it names; the stop for the lingering choice prints the whole command for yes and the whole command for no, each last on its own line; uninstall's way back says that setup asks for the lingering choice too; no two stops name commands that each other refuses.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3174,7 +3243,8 @@
    "stand_in": "a disk that folds case: a real ext4 with casefold on a loop volume, on Linux",
    "moved_why": "",
    "seen": "2026-11-27 UTC, a stock Ubuntu 24.04 cloud image (systemd 255), fresh, in a lab account with no GitHub key; the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b); the script that walked (sha256 3908497f6a76b5c0), the helper that takes a printed step (247d5ec1aac5328f), the helper that reads a line as printed (76dd3eb5f4f13449), the helper that types a count (1556c0e601a9c290), and the helper that reads the tool's folders as the administrator (08a449af8471137d); log sha256 2613dd2bf9f86247: on a real ext4 with casefold (3 GB loop volume), row M123's one test passed parts 1 and 2 and the case pair of part 3, and its assert after that failed: this row's red lap.",
-   "promise": "on a disk that folds case, row M123's test takes either of the row's answers (every name at its own commit, or the named problem) and checks each one's own end."
+   "promise": "on a disk that folds case, row M123's test takes either of the row's answers (every name at its own commit, or the named problem) and checks each one's own end.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A stricter form of the suite's own checks; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3185,10 +3255,10 @@
    "id": "M200",
    "codon": "G6.25",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "the system: a Mac's layout made on Linux (system() answers darwin, no WSM_HOME); seen green on the suite's Mac legs before its tag",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-27 UTC, GitHub's macOS 26 runner image, Python 3.9 and 3.13 (jobs 140293318553 and 140293318480), and seen through the darwin road on Linux (a scratch script that calls setup's stop in a made home on each road, sha256 b4cc3d5d9119be7f): with no WSM_HOME and a folder keys made in the settings folder, the stop named both the data folder and the settings folder for that one entry; on the Linux road it named the settings folder alone.",
    "promise": "setup's stop on things the skill did not make names each entry under the deepest own folder that holds it, so on a Mac with no WSM_HOME an entry in the settings folder names the settings folder alone, and one beside it in the data folder names the data folder; M187's Mac clause goes when it is built."
   },
@@ -3257,7 +3327,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-27 UTC, on a stock Ubuntu 24.04 guest: with the record holding a JSON list where an object belongs, config include ended 0 and did not name it; the file was kept as it was.",
-   "promise": "Every command that reads the record of what setup made names that record when it cannot be read, config include too; the file is kept as it is."
+   "promise": "Every command that reads the record of what setup made names that record when it cannot be read, config include too; the file is kept as it is.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with the record changed by hand; the line names less, and nothing it says is false."
   },
   {
    "owner": "maintainer",
@@ -3273,7 +3344,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-11-27 UTC, on a stock Ubuntu 24.04 guest: with the forge's settings file taken away while the forge ran, status ended 0 and named nothing, and setup --dry-run ended 0, though the forge could not have started again after a restart; setup then wrote the file new and said so.",
-   "promise": "With the forge's settings file not there while the forge runs, status says so with its one step and setup --dry-run says it would write it new; neither says all is well while the forge could not start again."
+   "promise": "With the forge's settings file not there while the forge runs, status says so with its one step and setup --dry-run says it would write it new; neither says all is well while the forge could not start again.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with the forge's settings file taken away by hand; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3289,7 +3361,8 @@
    "stand_in": "the catalog: a local copy planted in each of the five forms",
    "moved_why": "",
    "seen": "2026-12-03, a family reading of every skill's status: a bare version line leaves a person unable to tell whether a newer release exists.",
-   "promise": "After its version line, status says whether this copy is the newest release, read from the local copy of the catalog with that copy's age: the newest released, a newer release, the catalog not read (not known), installed without a catalog, or a catalog older than this copy (not known); a version 0.0.0 says it is not released. Nothing is fetched and nothing changed for it."
+   "promise": "After its version line, status says whether this copy is the newest release, read from the local copy of the catalog with that copy's age: the newest released, a newer release, the catalog not read (not known), installed without a catalog, or a catalog older than this copy (not known); a version 0.0.0 says it is not released. Nothing is fetched and nothing changed for it.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "owner": "maintainer",
@@ -3300,10 +3373,10 @@
    "id": "M208",
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner and a Windows 11 test laptop",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on a Windows 11 test laptop (Python 3.14.2): status ended 1 in Python's traceback for a module Windows does not have; nothing was made. There python3 was the Microsoft Store's alias, which answers in Windows' own words and never reaches the script. Read again the same day, in a test account in PowerShell 5.1: 'python -I mirror.py status' with 0.1.0's mirror.py (which imports fcntl first, as the tag does) printed Python's own traceback ending \"ModuleNotFoundError: No module named 'fcntl'\" and ended 1 before any word of the tool's. Seen first by emulation on Linux the same day.",
    "promise": "On Windows, every command's first act says in the tool's own words what is not there yet in this version and when, before any other act: before the sync's lock is read and before anything asks after a process. It ends with a code other than 0 and makes nothing; never a Python traceback. Its test makes the modules Windows lacks missing and asserts that the words name what is not there and when, the exit code, and that nothing was made; on a Windows CI job it runs on Windows itself."
   },
@@ -3316,10 +3389,10 @@
    "id": "M209",
    "codon": "G4.3",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): the check sent signal 0, which Windows takes as Ctrl+C to the whole console; the suite ended at that test with no summary.",
    "promise": "The sync's check whether the process its lock names still runs sends that process no signal on any system; on Windows it asks the system, with three answers (runs, gone, could not be read), and an answer that could not be read keeps the lock and names the next step."
   },
@@ -3332,10 +3405,10 @@
    "id": "M210",
    "codon": "G10.9",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): with the console signal gone, the suite ran to its end with failures and errors from calls that exist only on Linux and macOS.",
    "promise": "The suite runs on Windows as a job the gate counts: each test that cannot run there is marked with its reason, and each call of the tool's that exists only on Linux and macOS (account numbers, file modes, the execute bit, replacing the process, shell quoting of a printed path) has a Windows road or is not reached there."
   },
@@ -3348,10 +3421,10 @@
    "id": "M211",
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "Windows, by GitHub's Windows runner",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): the preferred encoding and a piped standard output were cp1252, Python's UTF-8 mode off. Read in 0.1.0's code the same day: the tool does not set its standard streams to UTF-8, so a line holding a character outside cp1252 cannot be printed whole there; 0.1.0's own words are plain ASCII, so nothing it says today is lost.",
    "promise": "The tool's words reach a Windows terminal or pipe whole, whatever its code page: its first act on Windows sets standard output and standard error to UTF-8, a character it cannot write shown in a replacement form, and standard input to UTF-8, before its first-act stop (row M208). A Windows CI test reads the raw bytes of a child's line holding U+2192 with Python's UTF-8 mode off, PYTHONUTF8 and PYTHONIOENCODING removed and asserted absent (and -X utf8=0 once a leg runs Python 3.15 or later); every test's subprocess call names its encoding."
   },
@@ -3369,7 +3442,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-03, a reading of the tool on Linux: one byte that is not UTF-8 piped to a read of standard input ended in Python's decoding traceback, nothing made.",
-   "promise": "A byte that is not UTF-8 on standard input (a key, the go, a typed count) never ends a command in a traceback: it is read in a replacement form, and the command says what it read or stops in its own words."
+   "promise": "A byte that is not UTF-8 on standard input (a key, the go, a typed count) never ends a command in a traceback: it is read in a replacement form, and the command says what it read or stops in its own words.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -3385,7 +3459,8 @@
    "stand_in": "loginctl (the suite's stand-in answers show-user with Linger=yes or Linger=no)",
    "moved_why": "",
    "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04 cloud image (systemd 255): uninstall with the record at mode 000 switched lingering off and said so; with the record's mode put back, a second uninstall said again that lingering was switched on by setup and is switched off again, of lingering that was already off.",
-   "promise": "Where uninstall switched lingering off while the record of what the skill made could not be read or was not there, a later uninstall never switches off lingering the person switched on: the flag that says setup switched lingering on is cleared wherever lingering was switched off, and that clear reaches the state file even while the record cannot be read, as long as the state file itself can be written; where it cannot, uninstall says why. Where the flag is set but lingering reads off, uninstall says it was already off and changes nothing. Its test tries both worlds, the person's lingering switched on and lingering left off."
+   "promise": "Where uninstall switched lingering off while the record of what the skill made could not be read or was not there, a later uninstall never switches off lingering the person switched on: the flag that says setup switched lingering on is cleared wherever lingering was switched off, and that clear reaches the state file even while the record cannot be read, as long as the state file itself can be written; where it cannot, uninstall says why. Where the flag is set but lingering reads off, uninstall says it was already off and changes nothing. Its test tries both worlds, the person's lingering switched on and lingering left off.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only with the record set to mode 000 by hand; no person's road reaches it."
   },
   {
    "owner": "maintainer",
@@ -3396,10 +3471,10 @@
    "id": "M214",
    "codon": "G9.3",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04 cloud image: uninstall --delete-copies, stopped part-way, listed the cache folder as gone and then again as the cache repositories the skill made.",
    "promise": "Uninstall's list of what is gone names each thing once: the cache folder is not named a second time with its count of cache repositories."
   },
@@ -3417,7 +3492,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-04 UTC, on a Mac with an Intel processor on macOS 13.7.8, in a test account logged in at the Mac's screen: setup (it ended 0) made macOS show twice the notice 'Background Items Added: \"python3\" is an item that can run in the background. You can manage this in Login Items Settings.'; nothing the skill prints and nothing in the README names it. Switching it off: not walked.",
-   "promise": "On a Mac, the README's Mac section says that macOS shows the skill's launch agents as a background item named python3, not by the skill's name (its notice 'Background Items Added', and Login Items Settings), and says what switching python3 off there does to the forge and the sync, as walked on a Mac before 0.1.1's tag. status names that case where an account can read it without root; whether it can is not yet read, and if it cannot, this row says so and the README's sentence is the cure."
+   "promise": "On a Mac, the README's Mac section says that macOS shows the skill's launch agents as a background item named python3, not by the skill's name (its notice 'Background Items Added', and Login Items Settings), and says what switching python3 off there does to the forge and the sync, as walked on a Mac before 0.1.1's tag. status names that case where an account can read it without root; whether it can is not yet read, and if it cannot, this row says so and the README's sentence is the cure.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us; on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   },
   {
    "owner": "maintainer",
@@ -3428,10 +3504,10 @@
    "id": "M216",
    "codon": "G9.3",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), and its cure is code, not text alone, so it holds 0.1.2.",
    "seen": "2026-12-05 UTC, on a stock Ubuntu 24.04.5 guest with no key, 0.1.0 set up from the README's clone: the skill's own uninstall ended 0 and kept, in the folder of copies, the forge's own data: forge/data/gitea.db (its database), forge/custom/conf/app.ini (its settings file, where Gitea writes its own secrets) and forge/data/jwt/private.pem (a signing key file). Its kept line names only the folder of copies 'with the record of what the skill did here', and the README's 'Taking it off' says uninstall removes 'the settings and every key'. The kept folder stays at the mode it had (seen 755 where it was made before setup: row M218). A false sentence in a released version: the release page says it under 'Known since release' from 2026-12-05.",
    "promise": "Uninstall's kept line names the forge's data that stays in the folder of copies (its database, its settings file with Gitea's own secrets, and a signing key file), with the folder's size and one step to remove it by the person's own hand, and names the folder by where it is on this computer, whichever place that is; the README's 'Taking it off' says the same and no longer says 'every key'. The kept forge files are readable only by the person's account and this computer's administrators: after uninstall the kept folder is 700, read and asserted by the test, and the kept line says it is open only to this account and the administrators, or says plainly that it is not. Its test reads both texts and the folder's mode after uninstall; the mode rides on row M218's cure."
   },
@@ -3444,10 +3520,10 @@
    "id": "M217",
    "codon": "G10.9",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault is false dates in the README and the changelog (read), and its proof is a check in the suite, not text alone, so it holds 0.1.2.",
    "seen": "2026-12-05 UTC, read on the tagged tree: README.md says 'Status: 0.1.0 (2026-11-25)' and CHANGELOG.md's first heading is '## 0.1.0 (2026-11-25)', while the v0.1.0 tag was made on 2026-12-04; no check read the three dates against each other.",
    "promise": "One date per release in every place it is written: the README's Status line and the changelog's heading for that version say the same day, and that day is the day of the version's tag. The gate reads the README's date and the changelog heading's date as one, and, where the version's tag exists (the whole suite run with the tag made locally, before any tag is pushed), the tag's date too, and refuses where any of them differs."
   },
@@ -3460,10 +3536,10 @@
    "id": "M218",
    "codon": "G1.27",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), and its cure is code, not text alone, so it holds 0.1.2.",
    "seen": "Seen 2026-12-05 02:48Z on a stock Ubuntu 24.04.5 guest (UMASK 022, HOME_MODE 0750, the person's shell umask 0002), no key, 0.1.0: with WSM_HOME=/var/tmp/wsm-person and its data folder made 775 by the person before setup, setup ended 0 and left it 755, saying nothing of it, and a second account on the guest read the forge's gitea.db whole (2224128 bytes); status ended 0 and named nothing; uninstall kept that folder as it was. With the stock place made 775 before setup, setup left it 755, and the second account was stopped only by the 750 home. Named, not seen tonight: Ubuntu before 21.04 made homes 755, as do many other Linux systems, where the stock place made before setup would be open the same way. A Mac home is 755 but ~/Library is 700, so the Mac place sits under a closed folder. Also seen 2026-12-05 on a Linux computer of ours: a 775 data folder left by an earlier build (a test run of ours before the suite had a home of its own) stood in the stock place; 0.1.0's setup --dry-run refused it as holding things the skill did not make, and changed nothing.",
    "promise": "Setup makes the data and settings folders 700. Where one exists already, is the skill's own place, and is open to group or others (any 0o077 bit), setup closes it to 700, in the same place where it now takes away only the write bits, for a new mirror and for one set up before 0.1.1, and says so in one line. status names a loose data or settings folder in a problem line, ends 1, and gives the one step that closes it. The copies and the forge's own files are inside that folder and covered by it. Its test holds four worlds: (a) the stock place made 775 before setup; (b) WSM_HOME with its data folder made 775 before setup; (c) WSM_HOME set to a path that does not exist, which setup makes: the data folder 700, and the folder above at whatever mode it has, named in the test; (d) a mirror set up by 0.1.0 with a 755 data folder, then 0.1.1's setup. It also asserts that status on a 755 data folder names it and ends 1."
   },
@@ -3481,7 +3557,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-03 UTC (the family's rule 50, after a plugin update that changed nothing looked, on another computer, the same as one that failed): 0.1.0's status says 'newer release: none (latest v0.1.0)' from its own once-a-day read of GitHub's latest release, and nothing of the catalog copy Claude Code installed it from: not how old that copy is, nor whether the installed copy is the newest the catalog lists.",
-   "promise": "status says, after any bare version line scripts may read, one of: 'the newest released (X), read from its catalog at TIME'; 'newer released: Y (you have X)'; 'the catalog could not be read at TIME: not known'; 'the catalog's copy, read at TIME, lists X, older than this copy (Y): not known'; for a copy with no catalog entry (a clone, a copy by hand, and setup's own copy in the data folder, which no catalog installs), 'installed without a catalog: no release check'; and 0.0.0 says 'not released'. Never 'newest' on a failed, partial or old read. TIME is local time with its zone. It reads only the local catalog copy, as Claude Code keeps it, and prints that copy's age; it fetches nothing and changes nothing. The installed version is read from the copy's own manifest, never from its folder's name. One test plants each answer."
+   "promise": "status says, after any bare version line scripts may read, one of: 'the newest released (X), read from its catalog at TIME'; 'newer released: Y (you have X)'; 'the catalog could not be read at TIME: not known'; 'the catalog's copy, read at TIME, lists X, older than this copy (Y): not known'; for a copy with no catalog entry (a clone, a copy by hand, and setup's own copy in the data folder, which no catalog installs), 'installed without a catalog: no release check'; and 0.0.0 says 'not released'. Never 'newest' on a failed, partial or old read. TIME is local time with its zone. It reads only the local catalog copy, as Claude Code keeps it, and prints that copy's age; it fetches nothing and changes nothing. The installed version is read from the copy's own manifest, never from its folder's name. One test plants each answer.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
   },
   {
    "owner": "maintainer",
@@ -3492,10 +3569,10 @@
    "id": "M222",
    "codon": "G6.38",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03 UTC, read in 0.1.0's code: the three places that read what the person types (a key read from standard input, the Enter of the go, and the number uninstall --delete-copies asks for) read it strictly as UTF-8, and no command catches the error, so one byte that is not UTF-8 ends the command with Python's UnicodeDecodeError traceback; nothing is made. Python's own readline was seen raising on such a byte.",
    "promise": "A byte that is not UTF-8 in what the person types or pipes in never ends a command with a traceback: standard input is read with its errors replaced on every system, and the read says in the tool's words what it could not take. A test sends such a byte into each of the three reads through a real pipe."
   },
@@ -3508,10 +3585,10 @@
    "id": "M223",
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03 UTC, read in 0.1.0's code: a step the tool prints puts a setting in front of a command ('run it with that home: WSM_HOME=<home> <command>'), a form Windows PowerShell 5.1 refuses, as it refuses && and ||. 0.1.0 does not run on Windows (row M208), so no Windows person meets it yet. On a Windows 11 test computer the same day, python3 was the Microsoft Store's alias: 'python3 -I <script> status', the form the README and SKILL.md give, printed Windows' own 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' and ended 9009 without reaching the script; python was Python 3.14.2, and py was not installed.",
    "promise": "The command a Windows person is given, in the README, SKILL.md and the tool's own words, names python, or py -3 where the launcher is, as read on a stock Windows, and says what to do when only the Microsoft Store's alias answers. It joins nothing with && or || and has no setting in front of it: where a step needs WSM_HOME, it is said in words or in that shell's own form, as the Windows plan names it. A test reads the README and SKILL.md for the Windows command, and every command the tool prints on Windows for both forms."
   },
@@ -3529,7 +3606,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04.5 guest, at 0.1.0's mirror.py: three printed lines put a whole command the person runs inside a sentence. sync --announce: 'they run python3 -I <the data folder>/mirror.py go, which shows them this same block and waits for their Enter.'; key set: 'the go for the first copy is yours, here in this window: run python3 -I <the data folder>/mirror.py go. It shows what will be copied and waits for your Enter.'; go: 'tell your agent, or run it here yourself: python3 -I <the data folder>/mirror.py sync'. Row M114 promises that such a command stands alone on a line of its own on the sync road, and its test passed.",
-   "promise": "Every whole command the tool prints for a person to run stands alone on a line of its own and ends that line, on every road, sync --announce, key set and go among them; the words around it stand on lines of their own before or after it. A test reads every printed line that holds a command of the tool's for one that does not stand alone, and runs those three roads and reads their output."
+   "promise": "Every whole command the tool prints for a person to run stands alone on a line of its own and ends that line, on every road, sync --announce, key set and go among them; the words around it stand on lines of their own before or after it. A test reads every printed line that holds a command of the tool's for one that does not stand alone, and runs those three roads and reads their output.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A printed form's style, not false words told to a person."
   },
   {
    "owner": "maintainer",
@@ -3545,7 +3623,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-05 UTC, read in the tagged tree: skills/mirror/evals/README.md records the five cold starts of 2026-11-23 against every grader, but not the six of 2026-11-24 (three on claude-opus-5-5, three on claude-haiku-5-5, on the text with go), though row M46 promises it records every run; and it says claude plugin eval can run the case's first turn, which no record shows, and the command has no way to load a case without running it.",
-   "promise": "The evals README records every cold start run so far, the six of 2026-11-24 among them, each against every grader it was read for, and says which graders were not read; it claims no load or run by claude plugin eval that no record shows. A test reads the README for the runs of both dates, by count, and for no sentence that says claude plugin eval loads or runs the case unless such a run is recorded there."
+   "promise": "The evals README records every cold start run so far, the six of 2026-11-24 among them, each against every grader it was read for, and says which graders were not read; it claims no load or run by claude plugin eval that no record shows. A test reads the README for the runs of both dates, by count, and for no sentence that says claude plugin eval loads or runs the case unless such a run is recorded there.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Our own record's words, not words told to a person."
   },
   {
    "owner": "maintainer",
@@ -3561,7 +3640,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-04 UTC, on GitHub: commit 4c11672, pushed to release-0.1.0 while a pull request from that branch into main was open, ran the whole workflow twice, push run 47420237832 and pull_request run 47420248876. Row M43 promises that each commit's checks run once.",
-   "promise": "A commit that is both pushed to a release-* branch and the head of an open pull request has its checks run once, or row M43's promise says plainly what runs then; a test reads the workflow's triggers for that case and the promise's words."
+   "promise": "A commit that is both pushed to a release-* branch and the head of an open pull request has its checks run once, or row M43's promise says plainly what runs then; a test reads the workflow's triggers for that case and the promise's words.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Our own workflow's runs, not words told to a person."
   },
   {
    "owner": "maintainer",
@@ -3577,7 +3657,8 @@
    "stand_in": "none",
    "moved_why": "",
    "seen": "2026-12-04 UTC, on a stock Ubuntu 24.04.5 guest, at 0.1.0's mirror.py, with the sync timer stopped by hand: status printed 'problem: the sync timer is not running' with no next step and ended 1, then 'next sync: none (see the problem above)'. Row M30's test reads only lines said before a failing return; row M118 covers a timer that is on but has no next run.",
-   "promise": "status's line for a sync timer that is not running (on a Mac, not loaded) names the one next step that starts it again, and a test reads every problem line status can print for a next step."
+   "promise": "status's line for a sync timer that is not running (on a Mac, not loaded) names the one next step that starts it again, and a test reads every problem line status can print for a next step.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us with the timer stopped by hand; the line names no step, and nothing it says is false."
   },
   {
    "owner": "maintainer",
@@ -3650,10 +3731,10 @@
    "exception": "",
    "issue": "",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.2",
    "test": "",
    "stand_in": "an older Python (the floor's own lines, cut from the file before its first import past the floor, run with the version read set below 3.9)",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "id": "M232",
    "codon": "G6.39",
    "seen": "2026-12-05 UTC, on Linux (Python 3.9.25, 3.12.3 and 3.13.13), each line piped into a reader that stops at once (| head -c 0): the stop and success lines said through the tool's own print ended with their own codes (2 and 0) and nothing on stderr, but --version and --help ended with exit 120 where they end with 0, and on a real Python 3.8.20 the floor's stop ended with exit 120 where it ends with 3, each with Python's own two lines about a broken pipe on stderr; nothing was made. The same code is in 0.1.0. This breaks M49 (ends with its own code). The tool's print catches only BrokenPipeError, and on Windows a closed pipe raises OSError [Errno 22] instead. The same day, with the output closed before the run (>&-, and >&- 2>&-): the lines said through the tool's own print kept their codes, but --version and --help wrote their words to stderr when standard output was closed, and on Python 3.9 ended with 1 where they end with 0 when both were closed; on a real Python 3.8.20 the floor's stop ended with 1 and a traceback (AttributeError) where it ends with 3.",
@@ -3673,7 +3754,8 @@
    "id": "M233",
    "codon": "G1.29",
    "seen": "2026-12-05 UTC, steered: against a local server made to fail so, on Linux (Python 3.9.25 and 3.12.3), the download of the pinned Gitea was refused, cut short, and answered with a line that is not HTTP. Refused, it ended in the tool's own words; cut short, it was named as a checksum that does not match; answered with a line that is not HTTP, it ended in a traceback (http.client.BadStatusLine), the same in setup, setup --from and upgrade-forge. No file was left. In upgrade-forge the backup came first and the old binary was never written over.",
-   "promise": "A download of the pinned Gitea that fails in any way (refused, cut short, or answered with something that is not HTTP) ends every command that downloads it (setup, setup --from, upgrade-forge) with the tool's own stop line, never a traceback: the line names the failed download as what it was (a download cut short is said to be cut short, not a checksum that does not match) and the one next step, and ends with exit 1. Nothing is stopped, moved or replaced before the download is whole and its checksum matches."
+   "promise": "A download of the pinned Gitea that fails in any way (refused, cut short, or answered with something that is not HTTP) ends every command that downloads it (setup, setup --from, upgrade-forge) with the tool's own stop line, never a traceback: the line names the failed download as what it was (a download cut short is said to be cut short, not a checksum that does not match) and the one next step, and ends with exit 1. Nothing is stopped, moved or replaced before the download is whole and its checksum matches.",
+   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
   },
   {
    "owner": "maintainer",

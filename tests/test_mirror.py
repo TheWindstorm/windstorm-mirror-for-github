@@ -2131,12 +2131,18 @@ class G1(unittest.TestCase):
         finally:
             mirror.os_id = saved
         # Where the README lists what was seen (a release branch), each Mac seen outside GitHub's runners is
-        # written as what it was.
+        # written as what it was. Under what is known and not right yet, each item is read on its own, as each item
+        # above it is: a phrase in one item does not cover another. An item is left out as GitHub's runners only
+        # when its own sighting, its first sentence, says it ran on them; a later sentence naming them is not that.
         readme = texts["README.md"]
         if "## Seen to work" in readme:
             seen = readme.split("## Seen to work", 1)[1].split("\n## ", 1)[0]
-            macs = [b for b in seen.split("\n- ")[1:] if re.search(r"\b(?:Mac|macOS)\b", b)
-                    and "runners" not in b and not b.startswith("**Not seen")]
+            units = []
+            for b in seen.split("\n- ")[1:]:
+                if not b.startswith("**Not seen"):
+                    units += b.split("\n  - ") if b.startswith("**Known") else [b]
+            macs = [b for b in units if re.search(r"\b(?:Mac|macOS)\b", b)
+                    and not re.search(r"\bon GitHub's (?:\w+ )?runners\b", " ".join(b.split()).split(". ", 1)[0])]
             self.assertTrue(macs, "no Mac sighting found under Seen to work")
             for b in macs:
                 b = " ".join(b.split())
