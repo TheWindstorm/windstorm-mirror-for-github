@@ -2241,7 +2241,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 UTC, on a stock Ubuntu 24.04.5 cloud image (systemd 255, Python 3.12.3), no GitHub key; each world's start state read first, and the person's whole home read by name and checksum by the administrator before and after. At the release branch's head 9ff4dc7694527137cb8f62cb4a7ecac2d443e285 (mirror.py sha256 bf7efb57c852cec8; log sha256 0423d5e1c8955162): with WSM_HOME at ~/a;b/m and an empty file of the person's at ~/a, setup --dry-run and setup --linger stopped with exit 2 before their first write, naming the semicolon, the folder the forge would write into and the one next step, with no line of a program's own trace; nothing in the home gone, new or changed; no unit file, no forge process, lingering off. With 0.1.0 (tag v0.1.0) set up first on that home, which stopped with exit 1 after its forge wrote a file at ~/a, 0.1.1's setup stopped with exit 2, said setup has already run in this folder (finished or not) and named ~/a, and wrote and deleted nothing; its uninstall took only the skill's own files. At 7d7e15216368a03cd37915f31ed60f2a1c053fdf, whose tool differs only in the words of that already-run stop (log sha256 78bd5d68753aae52): with ~/a#b/m and with ~/a\\b/m (the person's own files at the folder the forge would read it as) setup stopped the same way with nothing changed, and ~/a b'c/m was read whole: the forge's settings, its units and its command line whole, a sync, status and uninstall. A second run at 7d7e152 (log sha256 4f99a297c78b5325) saw the semicolon worlds the same. The walk's script sha256 384f343bfc0e4ce6, ab28cfbedd4f3ea8 and fcde718f91cd7ab5 for the three runs; the administrator's tree read 44d0a3f1f6db95ee.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#166",
@@ -2290,7 +2290,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-07 UTC, the part walked, on the same guest and runs as row M138 (logs 78bd5d68753aae52, 4f99a297c78b5325, 0423d5e1c8955162): every stop of setup on a home holding ;, # or a backslash quoted no line of a program's own trace (0 lines of a Go frame, goroutine, panic or Python traceback in each), where 0.1.0's setup on the ; home quoted \"/home/runner/work/gitea/gitea/main.go:47 +0x85\".",
    "moved_by_person": "",
    "exception": "",
    "issue": "#169",
@@ -2302,7 +2302,8 @@
    "stand_in": "a stand-in Gitea whose failure ends in a Go stack trace (Gitea 28.4.0 is the real one)",
    "moved_why": "",
    "seen": "2026-11-25, on a Mac (macOS 27.2.1, arm64), 0.1.0's head 5a7b8c5, setup with a ; in the path of the folder the skill keeps its things in (row M138): setup stopped with exit 1 and \"Gitea refused to create the account <the person>: \t/home/runner/work/gitea/gitea/main.go:47 +0x8c. Run setup again; if it stops here again, Gitea's words above are the reason.\" The words quoted are the last line of a Go stack trace, which names no cause. Read in the code: 13 lines quote a program's last line of output this way (scripts/mirror.py 786-788, used at 777, 1281, 2446, 2463, 3298, 3724, 3730, 3733, 3798, 3876, 4038, 4129, 4344).",
-   "promise": "A stop or a problem line that quotes the forge's or git's own failure quotes the line that says what failed (its error or fatal line, or a panic's message), never a stack frame or the tail of a trace; where the program gave no such line, it says the program failed without saying why, and names the file that holds its whole output and the one next step. Proven by one test per kind of call with a stand-in program that fails with a trace ending in a frame (the error line quoted, no frame), one that fails with no words (the plain sentence and the file named), and a control with one error line."
+   "promise": "A stop or a problem line that quotes the forge's or git's own failure quotes the line that says what failed (its error or fatal line, or a panic's message), never a stack frame or the tail of a trace; where the program gave no such line, it says the program failed without saying why, and names the file that holds its whole output and the one next step. Proven by one test per kind of call with a stand-in program that fails with a trace ending in a frame (the error line quoted, no frame), one that fails with no words (the plain sentence and the file named), and a control with one error line.",
+   "filed": "By the maintainer's word, 2026-12-07: waits for a real report. The road where it was seen now stops before the forge runs; the change to the quoted line itself is not built, and no forge or git failure on another road has been seen quoting a stack frame."
   },
   {
    "owner": "maintainer",

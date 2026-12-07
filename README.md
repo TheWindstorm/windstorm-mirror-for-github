@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.0 (2026-11-25)
+Status: 0.1.1 (2026-12-07)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -23,7 +23,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.0 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -156,7 +156,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.0 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.1 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
 - **Give the go for the first copy, yourself, in a terminal window of your own**: run `go` there (the agent
@@ -199,7 +199,13 @@ The copy is as private as this computer. Anyone who can read this account's file
 As of 2026-12-04, with 0.1.0's own tool, Linux is seen. On a Mac, setup, status and uninstall are seen with it, in
 test accounts with no key; a sync and a restore on a Mac are not seen yet.
 
-<!-- gap until 0.1.1: what 0.1.1's own tool was seen doing, written after the walk before its tag -->
+As of 2026-12-07, on the Ubuntu guest below: with the release branch's tool at 9ff4dc7, which differs from 0.1.1
+only in its version line, setup stops before its first write on a folder whose path holds a semicolon, and nothing
+in the home changes; run over a 0.1.0 install on such a folder, it stops the same way and says setup has already run
+there. With the tool at 7d7e152, which differs from 0.1.1 in its version line and in the words of the stop over an
+earlier setup, the same stop was seen for a number sign and a backslash, and a folder whose path holds a space and a
+quote was read whole through setup, a sync, status and uninstall. On a Mac, the release branch's tool at 9ff4dc7 is
+seen only through the test suite on GitHub's hosted macOS runners, not on a person's Mac.
 
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
@@ -398,7 +404,7 @@ If setup has not run, in the folder you downloaded the skill into:
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.0`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.1`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).

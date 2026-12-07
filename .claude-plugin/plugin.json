@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "windstorm-mirror-for-github",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Windstorm Mirror for GitHub: a second, always-current copy of all your GitHub projects on a computer you own.",
   "author": {
     "name": "The Windstorm",
