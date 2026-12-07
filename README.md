@@ -199,6 +199,8 @@ The copy is as private as this computer. Anyone who can read this account's file
 As of 2026-12-04, with 0.1.0's own tool, Linux is seen. On a Mac, setup, status and uninstall are seen with it, in
 test accounts with no key; a sync and a restore on a Mac are not seen yet.
 
+<!-- gap until 0.1.1: what 0.1.1's own tool was seen doing, written after the walk before its tag -->
+
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
   - setup;
@@ -271,18 +273,13 @@ test accounts with no key; a sync and a restore on a Mac are not seen yet.
   - a Mac whose disk keeps upper and lower case apart, and GitHub itself holding two branch or tag names that
     differ only in case or in how an accented letter is written;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (not supported in 0.1);
-  - `self-update` moving to a newer version: none exists before 0.1.0. Its read of the latest release is seen at
-    the release. The road that always works: Claude Code's own plugin update, then `setup`;
+  - Windows (not supported in 0.1): as of 2026-12-07, 0.1.1 has no Windows work, and the lines the skill prints are
+    not read on Windows; Windows' first act is due 0.1.2;
+  - updating from 0.1.0 with `self-update`: not seen by us at this release's tag. The road that always works:
+    Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
-  - do not keep the skill's things in a folder whose path holds `;`, `#` or a backslash: a folder you name with
-    WSM_HOME or XDG_DATA_HOME, or your account's home folder if its own path holds one. With `;` or `#`, setup stops,
-    but before it stops it can leave a file beside that folder, or turn an empty file of yours there into the forge's
-    database. With a backslash, setup finishes, and the forge then writes its files into another folder of yours and
-    can change files there. Known in part before release; due 0.1.1. If your path holds one, set WSM_HOME to a folder
-    whose path does not, before you run setup (row M138);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);

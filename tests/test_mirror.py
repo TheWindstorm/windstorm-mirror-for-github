@@ -12248,9 +12248,12 @@ class G10(unittest.TestCase):
                  "a second clone line of main": (good + "git clone https://github.com/TheWindstorm/x\n", "0.1.0"),
                  "no clone line": ("Status: 0.1.0\n", "0.1.0"),
                  "a link to the release branch": (good + "See https://github.com/TheWindstorm/x/tree/release-0.1.0\n",
-                                                  "0.1.0")}
+                                                  "0.1.0"),
+                 "a gap marked for this version": (good + "<!-- gap until 0.1.0: a line -->\n", "0.1.0"),
+                 "a gap marked for an older version": (good + "<!-- gap until 0.0.9: a line -->\n", "0.1.0")}
         for why, (readme, ver) in wrong.items():
             self.assertIsNotNone(readme_release_wrong(readme, ver), why)
+        self.assertIsNone(readme_release_wrong(good + "<!-- gap until 0.1.1: a line -->\n", "0.1.0"), "a later gap")
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), version()), "this README")
         # Step 0 (an agent of another kind is told so first): one sentence, before any step that installs. It says
         # "has not been tried", never "does not work": that was not seen either.
@@ -12704,7 +12707,12 @@ def to_build_wrong(plan, rows, ver):
 def readme_release_wrong(readme, ver):
     """Why the README does not match version `ver`, or None (the family's rule 15, at the tag; G10.14, M67). Once a
     version is released the README states it on one line of its own, 'Status: X.Y.Z', and every `git clone` line
-    names that version's tag with --branch, never a release branch; before the first release it claims no status."""
+    names that version's tag with --branch, never a release branch; before the first release it claims no status.
+    A line left open on a release branch is marked '<!-- gap until X.Y.Z: ... -->' and refuses version X.Y.Z and every
+    later one: what is tagged never carries a gap."""
+    for g in re.findall(r"<!-- gap until (\d+\.\d+\.\d+)", readme):
+        if v(g) <= v(ver):
+            return f"the README holds a gap marked for {g}"
     status = re.findall(r"^Status: (\S+)", readme, re.M)
     clones = [l.strip() for l in readme.splitlines() if "git clone" in l and not l.lstrip().startswith(("#", ">"))]
     if ver == "0.0.0":
