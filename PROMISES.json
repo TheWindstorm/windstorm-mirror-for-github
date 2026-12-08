@@ -3811,7 +3811,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#265",
    "id": "M238",
    "codon": "G6.9",
    "first_ship_in": "0.1.3",
@@ -3821,6 +3821,39 @@
    "moved_why": "By the maintainer's word, 2026-12-08, the family's finish line: split from row M101: the line before the go seen with a real key's own end date needs a real GitHub key, which only the project's owner can make; it waits for that key. 0.1.2 must not hang on it.",
    "seen": "2026-11-24, by reading 0.1.0's code before its tag: the line said before the go promises a warning two weeks before the key ends for any end date that reads cleanly, with no clock; for a key that ends in less than 14 days (GitHub offers 7 days, and the steps leave the expiration to the person) the sentence is untrue, and status names the key as a problem from its first day.",
    "promise": "The line before the go takes the clock into account: a key that ends in less than 14 days is said as that, with its date and the one step (make a key for longer, then key set), and no warning two weeks before is promised; a key already ended is said as ended. A test holds a 7-day key, a 30-day key and an ended key."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "id": "M239",
+   "codon": "G9.3",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "seen": "2026-12-08, by reading 0.1.1's code: uninstall leaves in place a cache repository folder of the skill's that also holds a file that is not git's, with that file, and still counts that folder in the line of what it removed. Not seen on any machine.",
+   "promise": "Uninstall's line of what it removed counts, among the cache repositories the skill made, only those it removed whole: a cache repository folder that also holds a file that is not git's, left in place with that file, is never counted or said as removed.",
+   "filed": "By the maintainer's word, 2026-12-08: waits for a real report. A made-up world from reading, while M214 was sorted: a cache repository folder of the skill's that also holds a file that is not git's; not seen on any machine."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#269",
+   "id": "M240",
+   "codon": "G1.28",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "By the maintainer's word, 2026-12-08: a test-only follow-up after 0.1.2's Windows changes; 0.1.2 does not wait for it.",
+   "seen": "2026-12-08 UTC, on GitHub's Windows runner (windows-2025), in the Windows jobs for Python 3.9 and 3.13: py -3 ran Python 3.15.2, the newest Python on the runner, on both; python ran each job's own Python (3.9.13, 3.13.17). Through py, the tool's stop was seen under Python 3.15.2 only, on both jobs; not under 3.9 or 3.13 through py.",
+   "promise": "On the Windows job, the lines that start the tool also run with py pinned to the job's own Python version, beside the plain py -3 line a person types, in Windows PowerShell 5.1 and PowerShell 7; each reaches the tool's one stop line and ends with 3, and the test says which Python each line ran."
   }
  ],
  "declined": []
