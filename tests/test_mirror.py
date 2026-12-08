@@ -282,23 +282,35 @@ for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signa
     signal.signal(_sig, _on_signal)
 
 
+GITEA_MISSING = ["not looked for yet"]     # why the last real_gitea() gave nothing, in its own words
+
+
 def real_gitea():
     """The real pinned Gitea for this system, downloaded once into WSM_TEST_CACHE and checked against the pin.
     Without WSM_TEST_CACHE the tests that need it are skipped. CI sets WSM_REQUIRE_GITEA=1 as well, so there a
-    missing binary fails instead of skipping."""
+    missing binary fails instead of skipping, with why it is missing (gitea_required_words)."""
     pin = mirror.PINS.get(mirror.system())
     if not os.environ.get("WSM_TEST_CACHE"):
+        GITEA_MISSING[0] = "WSM_TEST_CACHE is not set, so no fetch was tried"
         return None        # the real forge runs only where WSM_TEST_CACHE says so: CI, or a booked test account
     cache = os.path.join(os.environ["WSM_TEST_CACHE"], f"gitea-{mirror.GITEA_VERSION}")
     if pin and os.path.exists(cache) and mirror.sha256_of(cache) == pin[1]:
         return cache
     if not pin:
+        GITEA_MISSING[0] = f"no pin for {mirror.system()}, so no fetch was tried"
         return None
     try:
         mirror.fetch_forge({"bin": cache})
         return cache
-    except SystemExit:
+    except SystemExit as e:
+        GITEA_MISSING[0] = f"the fetch stopped: {e.code}"
         return None
+
+
+def gitea_required_words():
+    """The failure's words where WSM_REQUIRE_GITEA is set and real_gitea() gave nothing: why, in fetch_forge's own
+    stop when a fetch was tried (on 2026-12-08 a bare "could not be fetched" left the cause not known)."""
+    return f"the real pinned Gitea is required here and could not be had: {GITEA_MISSING[0]}"
 
 
 BOOT_ID = "89c29fe6010d48b2886cf8dc3e19d3ca"     # what %b gave on the probe's guest
@@ -818,7 +830,7 @@ class Home:
         g = real_gitea()
         if not g:
             if os.environ.get("WSM_REQUIRE_GITEA"):
-                raise AssertionError("the real pinned Gitea is required here and could not be fetched")
+                raise AssertionError(gitea_required_words())
             raise unittest.SkipTest("no real pinned Gitea for this system")
         p = mirror.paths()
         os.makedirs(os.path.dirname(p["bin"]), exist_ok=True)
@@ -11221,7 +11233,7 @@ class G9(unittest.TestCase):
     def test_G9_1_a_forge_upgrade_backs_up_first_and_rolls_back_on_failure(self):
         if not real_gitea():
             if os.environ.get("WSM_REQUIRE_GITEA"):
-                raise AssertionError("the real pinned Gitea is required here")
+                raise AssertionError(gitea_required_words())
             raise unittest.SkipTest("no real pinned Gitea for this system")
         new_bin = fread_bytes(real_gitea())
         with contextlib.ExitStack() as stack:
@@ -12977,10 +12989,38 @@ class Invariants(unittest.TestCase):
 
 
 class Harness(unittest.TestCase):
+    def test_a_gitea_that_cannot_be_had_fails_in_the_fetchs_own_words(self):
+        """A required real Gitea that cannot be had fails the test with fetch_forge's own stop, never with "could not
+        be fetched" alone: on 2026-12-08 two tests were red at the first fetch into a fresh cache, and the cause stayed
+        not known because the stop's words were swallowed. A later try that fetches nothing carries no old words."""
+        from unittest import mock
+        words = (f"Gitea {mirror.GITEA_VERSION} could not be downloaded from https://example.invalid/known: "
+                 "<urlopen error known words>. Nothing was run.")
+        cache = tempfile.mkdtemp(prefix="wsm-nofetch-")
+        TEMPS.append(cache)
+
+        def fetch_that_stops(p, base=None):
+            raise SystemExit(words)
+
+        with mock.patch.object(mirror, "fetch_forge", fetch_that_stops), \
+                mock.patch.dict(mirror.PINS, {mirror.system(): ("stand-in", "0" * 64)}), \
+                mock.patch.dict(os.environ, {"WSM_TEST_CACHE": cache, "WSM_REQUIRE_GITEA": "1"}):
+            self.assertIsNone(real_gitea())
+            with Home() as h:
+                with self.assertRaises(AssertionError) as cm:
+                    h.place_gitea()
+            self.assertIn(words, str(cm.exception))
+            os.environ.pop("WSM_TEST_CACHE")
+            with Home() as h:
+                with self.assertRaises(AssertionError) as cm:
+                    h.place_gitea()
+            self.assertNotIn(words, str(cm.exception))
+            self.assertIn("WSM_TEST_CACHE", str(cm.exception))
+
     def test_a_suite_stopped_part_way_leaves_no_forge_running(self):
         if not real_gitea():
             if os.environ.get("WSM_REQUIRE_GITEA"):
-                raise AssertionError("the real pinned Gitea is required here")
+                raise AssertionError(gitea_required_words())
             raise unittest.SkipTest("no real pinned Gitea for this system")
         marker = tempfile.mkdtemp(prefix="wsm-stop-")
         child = f"""
