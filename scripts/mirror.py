@@ -17,7 +17,10 @@ if sys.version_info < (3, 9):
 import argparse
 import contextlib
 import errno
-import fcntl
+try:
+    import fcntl
+except ImportError:            # G1.28 (M208): Windows has none; main() stops first there, in words
+    fcntl = None
 import base64
 import calendar
 import fnmatch
@@ -7172,6 +7175,13 @@ def cmd_run_forge(args):
 
 
 def main(argv=None):
+    # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
+    # read or made before it: no lock, no process asked after, no folder.
+    if sys.platform == "win32":
+        say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
+            "there. Nothing was made. Windows is planned for version 0.2.0; its date is not set yet. Until then, run "
+            "it on Linux or a Mac.")
+        return 3
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
     # forge it starts makes can be written by other accounts; the person's own read bits are left as they are.
     os.umask(os.umask(0o022) | 0o022)

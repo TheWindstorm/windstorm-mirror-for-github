@@ -278,7 +278,7 @@ def _on_signal(sig, frame):
 
 
 atexit.register(_stop_everything)
-for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()):  # Windows has no SIGHUP
     signal.signal(_sig, _on_signal)
 
 
@@ -1902,6 +1902,84 @@ class G1(unittest.TestCase):
         self.assertIn('{os: ubuntu-24.04, python: "3.9"}', wf)
         self.assertIn('{os: macos-26, python: "3.9"}', wf)
         self.assertNotRegex(wf, r"runs-on:.*-latest|os: [a-z]+-latest", "a job runs on an image nobody named")
+
+    def test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet(self):
+        """M208: on Windows, every command's first act says in the tool's own words what is not there yet in this
+        version and when, before any other act: before the sync's lock is read and before anything asks after a
+        process. It ends with 3 and makes nothing; never a Python traceback. Off Windows, the child is told it is
+        on Windows and the modules Windows lacks are missing; on the Windows job it runs on Windows itself. The
+        behaviour is checked first, the words last."""
+        real = sys.platform == "win32"
+        # A stand-in child loses what Windows lacks; on Windows nothing is stood in. In both, a call that would ask
+        # after a process (os.kill) ends the child with 99 instead (on Windows it would send Ctrl+C to the console),
+        # and any look into the home (open, stat, list) ends it with 98: the stop comes before every read.
+        prelude = "\n".join([
+            "import builtins, os, sys",
+            "os.kill = lambda *a: os._exit(99)",
+            "H = os.path.normcase(os.environ['HOME'])",
+            "def probe(f):",
+            "    def g(p, *a, **k):",
+            "        if isinstance(p, (str, bytes, os.PathLike)) and os.path.normcase(os.fsdecode(os.fspath(p))).startswith(H):",
+            "            os._exit(98)",
+            "        return f(p, *a, **k)",
+            "    return g",
+            "for m, n in ((builtins, 'open'), (os, 'open'), (os, 'stat'), (os, 'lstat'), (os, 'listdir'), (os, 'scandir')):",
+            "    setattr(m, n, probe(getattr(m, n)))",
+            "" if real else "sys.platform = 'win32'; sys.modules.update(fcntl=None, pwd=None, grp=None, termios=None, "
+                            "resource=None)", ""])
+        words = (f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet; none of its "
+                 "commands works there. Nothing was made. Windows is planned for version 0.2.0; its date is not "
+                 "set yet. Until then, run it on Linux or a Mac.")
+
+        def run(home, cmd, direct=False):
+            env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+            env.update(HOME=home, USERPROFILE=home, WSM_HOME=os.path.join(home, "wsm"))
+            if direct:
+                argv = [sys.executable, "-I", SCRIPT] + cmd
+            else:
+                argv = [sys.executable, "-I", "-c", prelude + "sys.argv = [%r] + %r; exec(compile(open(%r).read(), "
+                        "%r, 'exec'), {'__name__': '__main__', '__file__': %r})" % (SCRIPT, cmd, SCRIPT, SCRIPT, SCRIPT)]
+            return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=60, env=env)
+
+        def tree(top):
+            return sorted((os.path.relpath(os.path.join(d, n), top), os.path.getsize(os.path.join(d, n)))
+                          for d, _, fs in os.walk(top) for n in fs)
+
+        cmds = (["setup"], ["setup", "--dry-run"], ["sync"], ["sync", "--from-timer"], ["go"], ["status"],
+                ["left-out"], ["config", "include", "a/b"], ["key", "set", "someone"], ["restore", "--check"],
+                ["backup", "somewhere"], ["upgrade-forge"], ["self-update"], ["uninstall"], ["expose"],
+                ["run-forge"], ["--version"], ["--help"], ["no-such-command"])
+        seen = []
+        for cmd in cmds:
+            # Behaviour first. An empty home: the command ends with 3, nothing is made, nothing on stderr.
+            with tempfile.TemporaryDirectory() as home:
+                out = run(home, cmd)
+                self.assertEqual(out.returncode, 3, (cmd, out.stdout, out.stderr))
+                self.assertEqual(os.listdir(home), [], f"{cmd}: something was made")
+                self.assertEqual(out.stderr, "", (cmd, "a traceback or other error text"))
+                seen.append(out.stdout)
+            # A home with a sync's lock in it, naming a process: the lock is never read past, taken over or asked
+            # after (a process asked after ends the child with 99), and the home is left as it was.
+            with tempfile.TemporaryDirectory() as home:
+                data = os.path.join(home, "wsm", "data")
+                os.makedirs(data)
+                with open(os.path.join(data, "sync.lock"), "w") as f:
+                    f.write(str(os.getpid()))
+                before = tree(home)
+                out = run(home, cmd)
+                self.assertEqual(out.returncode, 3, (cmd, "with a lock", out.stdout, out.stderr))
+                self.assertEqual(tree(home), before, f"{cmd}: the home changed")
+        if real:                     # on Windows itself, also the script run straight, as a person runs it
+            for cmd in (["status"], ["setup", "--dry-run"], ["--version"]):
+                with tempfile.TemporaryDirectory() as home:
+                    out = run(home, cmd, direct=True)
+                    self.assertEqual((out.returncode, out.stderr), (3, ""), (cmd, out.stdout, out.stderr))
+                    self.assertEqual(os.listdir(home), [])
+                    seen.append(out.stdout)
+        # The words last: the same one line, every time, naming what is not there, in which version, and when.
+        for s in seen:
+            self.assertEqual(s, words + "\n")
 
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
@@ -13092,7 +13170,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(macs("test-mac"), [("macos-26", "3.13")])
         self.assertIn("    if: github.event_name != 'pull_request'\n", job["test-mac"])
         self.assertEqual(job["test"].split("steps:", 1)[1], job["test-mac"].split("steps:", 1)[1], "the same steps")
-        self.assertIn("needs: [test, test-mac]", job["gate"])
+        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
         self.assertIn(f"--expect ${{{{ {pr} && 4 || 5 }}}}", wf)
         self.assertIn(f"group: ${{{{ {pr} && format('pr-{{0}}', github.event.pull_request.number) || "
                       "format('run-{0}', github.run_id) }}", wf)
@@ -13233,6 +13311,65 @@ class Strand(unittest.TestCase):
         self.assertIn(f"run: python -I tests/test_mirror.py -v --gate-only {RULE3_GATE}\n", job["rule-3-gate"])
         self.assertNotIn("needs:", job["rule-3-gate"])
         self.assertEqual(wf.count(APART_FLAG), 2)
+
+    @plants(5)
+    def test_T12_the_windows_job_is_counted_test_by_test_in_the_join(self):
+        """M208: GitHub's Windows runner (windows-2025, Python 3.9 and 3.13) runs the tests named for it, by a flag
+        that takes nothing else, apart from the legs; the join counts each named test's PASSED from every Windows
+        report by name, and refuses a missing pass, a missing report, a report from another system and a report
+        that ran other tests. Every built row whose test leans on GitHub's Windows runner is named for it."""
+        rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
+        on_runner = {r["test"] for r in rows if r.get("test") and "GitHub's Windows runner" in r.get("stand_in", "")}
+        self.assertTrue(on_runner, "no built row leans on GitHub's Windows runner")
+        self.assertLessEqual(on_runner, set(WINDOWS_JOB), "a row's Windows test is not run on the Windows job")
+        self.assertLessEqual(set(WINDOWS_JOB), plan_proofs() | row_tests(), "a Windows job test no gate counts")
+        tests = collected_tests()
+        self.assertTrue(all(n in tests for n in WINDOWS_JOB))
+        # The join, with planted reports.
+        with tempfile.TemporaryDirectory(prefix="wsm-join-") as d:
+            proofs = sorted(plan_proofs() | row_tests())
+            n = [0]
+            def report(**over):
+                n[0] += 1
+                path = os.path.join(d, f"r{n[0]}.json")
+                body = {"system": "linux/x86_64", "python": "3.13.0", "passed": proofs, "refused": [], "apart": []}
+                body.update(over)
+                with open(path, "w") as f:
+                    json.dump(body, f)
+                return path
+            win = lambda **o: report(**dict(dict(system="windows/x86_64", python="3.9.13", passed=list(WINDOWS_JOB),
+                                                 windows_job=list(WINDOWS_JOB)), **o))
+            def joined(paths, windows):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = join_reports(paths, 2, windows)
+                return rc, [x for x in out.getvalue().splitlines() if x.startswith("GATE:")]
+            legs = [report(), report()]
+            self.assertEqual(joined(legs + [win(), win(python="3.13.1")], 2), (0, []))
+            for case, wins in (("a Windows report without a named test's pass", [win(), win(passed=[])]),
+                               ("one Windows report where two are named", [win()]),
+                               ("a Windows report from another system", [win(), win(system="linux/x86_64")]),
+                               ("a Windows report that ran other tests", [win(), win(windows_job=["test_T3_a_commits_checks_run_once"])])):
+                rc, gate_lines = joined(legs + wins, 2)
+                self.assertEqual(rc, 1, case)
+                planted_refused(case, gate_lines)
+        # The flag takes nothing else.
+        r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), WINDOWS_FLAG, "G1"],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                           env={k: v for k, v in os.environ.items() if k != "WSM_TEST_REPORT"})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr[-800:])
+        planted_refused("the Windows job's flag with a test's name beside it", r.stderr.strip())
+        # The workflow: the job on the named image, both Pythons, on pull requests too, its report in the join.
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
+        job = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
+        legs_ = re.findall(r'\{os: (windows-[0-9]+), python: "([0-9.]+)"\}', job["test-windows"])
+        self.assertEqual(legs_, [("windows-2025", "3.9"), ("windows-2025", "3.13")])
+        self.assertNotIn("if:", job["test-windows"].split("steps:")[0], "the Windows job runs on every event")
+        self.assertIn(f"run: python -I tests/test_mirror.py -v {WINDOWS_FLAG}\n", job["test-windows"])
+        self.assertIn("name: report-${{ matrix.os }}-${{ matrix.python }}", job["test-windows"])
+        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
+        self.assertIn(f" --windows {len(legs_)} reports/*/report.json", job["gate"])
 
     def test_T1_each_planted_case_says_in_the_log_that_it_was_refused(self):
         """M228 (2026-12-05): the tests that hold a refusal with planted cases printed only 'ok', so no job log
@@ -13563,19 +13700,35 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_T8_every_row_number_a_text_names_is_a_row",
-                 "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else")
+                 "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
+                 "test_T12_the_windows_job_is_counted_test_by_test_in_the_join")
 APART_FLAG = "--without-rule3-gate"
+# T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
+# from every Windows report by name. The rest of the suite does not run on Windows yet.
+WINDOWS_FLAG = "--windows-job"
+WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",)
 
 
-def join_reports(paths, expect):
-    reports = [jload(p) for p in paths]
+def join_reports(paths, expect, windows=0):
+    every = [jload(p) for p in paths]
+    reports = [r for r in every if not r.get("windows_job")]
+    wins = [r for r in every if r.get("windows_job")]
     proofs = plan_proofs() | row_tests()
     if reports and all(r.get("apart") == [RULE3_GATE] for r in reports):
         proofs -= {RULE3_GATE}                        # judged in its own job, never by the legs
-    passed = set().union(*(set(r["passed"]) for r in reports)) if reports else set()
-    refused = [x for r in reports for x in r["refused"]]
+    passed = set().union(*(set(r["passed"]) for r in every)) if every else set()
+    refused = [x for r in every for x in r["refused"]]
     if len(reports) != expect:
         refused.append(f"{len(reports)} job reports, {expect} expected")
+    if len(wins) != windows:                          # T12: each Windows job, by name
+        refused.append(f"{len(wins)} Windows job reports, {windows} expected")
+    for r in wins:
+        where = f"{r.get('system')}, Python {r.get('python')}"
+        if not str(r.get("system", "")).startswith("windows/"):
+            refused.append(f"a Windows job report from another system ({where})")
+        if sorted(r.get("windows_job") or []) != sorted(WINDOWS_JOB):
+            refused.append(f"a Windows job report that ran other tests than the ones named for it ({where})")
+        refused += [f"{n} did not pass on the Windows job ({where})" for n in WINDOWS_JOB if n not in r["passed"]]
     refused += [f"{n} passed on none of the {len(reports)} jobs" for n in sorted(proofs - passed)]
     for x in refused:
         print("GATE:", x)
@@ -13607,9 +13760,31 @@ def main(argv):
     args = [a for a in argv if a != "-v"]
     if args[:1] == ["--join"]:
         expect = int(args[args.index("--expect") + 1]) if "--expect" in args else 0
-        files = [a for i, a in enumerate(args[1:], 1) if a != "--expect" and args[i - 1] != "--expect"]
-        return join_reports(files, expect)
+        windows = int(args[args.index("--windows") + 1]) if "--windows" in args else 0
+        files = [a for i, a in enumerate(args[1:], 1)
+                 if a not in ("--expect", "--windows") and args[i - 1] not in ("--expect", "--windows")]
+        return join_reports(files, expect, windows)
     me = sys.modules[__name__]
+    if WINDOWS_FLAG in args:
+        if args != [WINDOWS_FLAG]:
+            print(f"{WINDOWS_FLAG} runs the tests named for the Windows job, and takes nothing else.", file=sys.stderr)
+            return 2
+        tests = collected_tests()
+        suite = unittest.TestSuite([tests[n](n) for n in WINDOWS_JOB if n in tests])
+        result = unittest.TextTestRunner(verbosity=verbosity, resultclass=Recorder, stream=sys.stderr).run(suite)
+        refused = [f"{n}: {result.outcome.get(n) or 'never ran'}" for n in WINDOWS_JOB
+                   if result.outcome.get(n) != "passed"]
+        for x in refused:
+            print("GATE:", x)
+        print(f"{len(WINDOWS_JOB) - len(refused)} of {len(WINDOWS_JOB)} tests named for the Windows job passed")
+        report = os.environ.get("WSM_TEST_REPORT")
+        if report:
+            with open(report, "w", encoding="utf-8") as f:
+                json.dump({"system": "/".join(mirror.system()), "python": sys.version.split()[0],
+                           "passed": sorted(n for n, o in result.outcome.items() if o == "passed"),
+                           "not_run_here": [], "refused": refused, "apart": [],
+                           "windows_job": list(WINDOWS_JOB)}, f, indent=1)
+        return 0 if result.wasSuccessful() and not refused else 1
     apart = APART_FLAG in args
     if apart and args != [APART_FLAG]:
         print(f"{APART_FLAG} runs the whole suite but one test, and takes nothing else.", file=sys.stderr)
