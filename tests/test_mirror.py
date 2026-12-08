@@ -6262,6 +6262,104 @@ class G6(unittest.TestCase):
                           "gone now, and if another copy of this skill is on this computer, its uninstall "
                           "--delete-copies does it, in a terminal window of your own. Setup run again later", kept[0])
 
+    def test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone(self):
+        """M232 (seen 2026-12-05 on Linux, Python 3.9, 3.12 and 3.13, each line piped into `| head -c 0`: --version and
+        --help ended with 120 where they end with 0, and a real Python 3.8.20's floor stop with 120 where it ends with
+        3, each with Python's two lines about a broken pipe on stderr; with the output closed before the run, --version
+        and --help wrote their words to stderr, and with both closed ended with 1 on 3.9, and the floor's stop with 1
+        and a traceback). Each line the tool prints, the floor's stop, --version and --help included, is run three
+        ways: into a pipe whose reader is gone before the first word, with standard output closed, and with both
+        closed. Its code is the one it ends with when it is read, and nothing comes on stderr. On Windows (the
+        Windows job) the pipe is the one way run, where a closed pipe raises OSError 22, not BrokenPipeError: a
+        Windows child has no way to start with its output closed here, so those two ways are Linux's and macOS's."""
+        import ast
+        import errno
+        win = sys.platform == "win32"
+        src = fread(SCRIPT)
+        floor = ast.parse(src).body[2]                 # the floor, as G1.12 holds it: the third statement
+        self.assertEqual(ast.unparse(floor.test), "sys.version_info < (3, 9)")
+        cut = "".join(src.splitlines(True)[:floor.end_lineno])
+        # Stand-in for an older Python: the floor's own lines, cut from the file before its first import past the
+        # floor, run with the version read set below 3.9 (the same as G1.12's).
+        stand_in = "import sys; sys.version_info = (3, 8, 20, 'final', 0)\n" + cut
+        lines = [("the floor's stop", [sys.executable, "-I", "-c", stand_in], 3),
+                 ("--version", [sys.executable, "-I", SCRIPT, "--version"], 3 if win else 0),
+                 ("--help", [sys.executable, "-I", SCRIPT, "--help"], 3 if win else 0),
+                 ("a stop said through the tool's print", [sys.executable, "-I", SCRIPT, "status"], None),
+                 ("a success said through the tool's print", [sys.executable, "-I", SCRIPT, "expose"], None)]
+        old = os.environ.get("WSM_OLD_PYTHON") or shutil.which("python3.8")
+        if old and not win:
+            lines.append(("a real older Python's floor stop", [old, "-I", SCRIPT, "setup"], 3))
+        home = tempfile.mkdtemp(prefix="wsm-reader-")
+        TEMPS.append(home)
+        env = dict(os.environ, WSM_HOME=os.path.join(home, "wsm"), HOME=home)
+        if win:
+            env["USERPROFILE"] = home
+        ways = ["a pipe whose reader is gone"] + ([] if win else ["standard output closed", "both closed"])
+        seen = []
+        for what, cmd, want in lines:
+            read = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+            self.assertEqual(read.stderr, "", (what, read.stderr))
+            self.assertTrue(read.stdout.strip(), what)
+            if want is None:
+                want = read.returncode
+            self.assertEqual(read.returncode, want, (what, read.stdout))
+            for way in ways:
+                if way == "a pipe whose reader is gone":
+                    r, w = os.pipe()
+                    os.close(r)                        # the reader is gone before the first word
+                    try:
+                        got = subprocess.run(cmd, stdout=w, stderr=subprocess.PIPE, timeout=120, env=env)
+                    finally:
+                        os.close(w)
+                else:
+                    shut = (1,) if way == "standard output closed" else (1, 2)
+                    got = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120, env=env,
+                                         preexec_fn=lambda: [os.close(fd) for fd in shut])
+                err = (got.stderr or b"").decode("utf-8", "replace")
+                seen.append(f"{what}, {way}: {got.returncode} (read: {want}), stderr {len(err)} characters")
+                self.assertEqual((got.returncode, err), (want, ""), f"{what}, {way}")
+        self.assertEqual(os.listdir(home), [], "a line made something")
+        # Windows' own form of a closed pipe, held here too, in the tool's one way out: OSError 22 is a closed pipe
+        # only where os.name is "nt" (the rest of the words go to the null device); on Linux and macOS 22 from a
+        # write is another fault and raises (the maintainer's read, 2026-12-08). Each system's answer is asked under
+        # both names, the one not its own stood in; any other error, a full disk, raises under both.
+        real_name = os.name
+        for name, code, taken in (("posix", errno.EINVAL, False), ("nt", errno.EINVAL, True),
+                                  ("posix", errno.EPIPE, True), ("nt", errno.EPIPE, True),
+                                  ("posix", errno.ENOSPC, False), ("nt", errno.ENOSPC, False)):
+            r, w = os.pipe()
+            try:
+                class Shut(io.StringIO):
+                    def write(self, text, code=code):
+                        raise OSError(code, os.strerror(code))
+
+                    def fileno(self, w=w):
+                        return w
+                if taken:
+                    mirror.os.name = name
+                    try:
+                        mirror.put(Shut(), "a line\n")
+                    finally:
+                        mirror.os.name = real_name
+                    os.write(w, b"x")                  # the null device now stands where the pipe was
+                    os.close(w)
+                    w = None
+                    self.assertEqual(os.read(r, 10), b"", "the closed pipe's place was not given to the null device")
+                else:
+                    mirror.os.name = name
+                    try:
+                        with self.assertRaises(OSError, msg=f"{name}: {errno.errorcode[code]} was taken"):
+                            mirror.put(Shut(), "a line\n")
+                    finally:
+                        mirror.os.name = real_name
+            finally:
+                os.close(r)
+                if w is not None:
+                    os.close(w)
+        mirror.put(None, "a line\n")                 # a stream that is not there takes nothing, and never raises
+        print("\nG6.39 (M232): " + "; ".join(seen), file=sys.stderr)
+
     def test_G6_11_a_reader_that_stops_reading_never_gets_a_traceback(self):
         """A real machine (2026-11-23): `status | head -3` ended in a Python traceback (a broken pipe). The tool is
         run with its output going to a pipe nobody reads: it ends with its own code, says nothing on stderr, and
@@ -13879,7 +13977,8 @@ APART_FLAG = "--without-rule3-gate"
 WINDOWS_FLAG = "--windows-job"
 WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
                "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
-               "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
+               "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
+               "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone")
 
 
 def join_reports(paths, expect, windows=0):
