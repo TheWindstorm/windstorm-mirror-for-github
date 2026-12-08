@@ -1924,9 +1924,22 @@ class G1(unittest.TestCase):
             "        return f(p, *a, **k)",
             "    return g",
             "for m, n in ((builtins, 'open'), (os, 'open'), (os, 'stat'), (os, 'lstat'), (os, 'listdir'), (os, 'scandir')):",
-            "    setattr(m, n, probe(getattr(m, n)))",
-            "" if real else "sys.platform = 'win32'; sys.modules.update(fcntl=None, pwd=None, grp=None, termios=None, "
-                            "resource=None)", ""])
+            "    setattr(m, n, probe(getattr(m, n)))"] + ([] if real else [
+            # Stand-in only: every module mirror.py imports is loaded first, in this system's own form, and only then
+            # is the child told it is on Windows. From Python 3.13 on, shutil imports a part only Windows has when it
+            # sees win32 at its own import. What Windows lacks stays missing; the Windows job stands in nothing.
+            "import ast, importlib",
+            "for _node in ast.walk(ast.parse(open(%r, encoding='utf-8').read())):" % SCRIPT,
+            "    for _name in ([a.name for a in _node.names] if isinstance(_node, ast.Import) else",
+            "                  [_node.module] if isinstance(_node, ast.ImportFrom) and _node.module and not _node.level",
+            "                  else []):",
+            "        if _name.split('.')[0] not in ('fcntl', 'pwd', 'grp', 'termios', 'resource'):",
+            "            try:",
+            "                importlib.import_module(_name)",
+            "            except ImportError:",
+            "                pass",
+            "sys.platform = 'win32'; sys.modules.update(fcntl=None, pwd=None, grp=None, termios=None, resource=None)"])
+            + [""])
         words = (f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet; none of its "
                  "commands works there. Nothing was made. Windows is planned for version 0.2.0; its date is not "
                  "set yet. Until then, run it on Linux or a Mac.")
