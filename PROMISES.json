@@ -3587,7 +3587,7 @@
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03 UTC, read in 0.1.0's code: a step the tool prints puts a setting in front of a command ('run it with that home: WSM_HOME=<home> <command>'), a form Windows PowerShell 5.1 refuses, as it refuses && and ||. 0.1.0 does not run on Windows (row M208), so no Windows person meets it yet. On a Windows 11 test computer the same day, python3 was the Microsoft Store's alias: 'python3 -I <script> status', the form the README and SKILL.md give, printed Windows' own 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.' and ended 9009 without reaching the script; python was Python 3.14.2, and py was not installed.",
