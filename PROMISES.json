@@ -216,12 +216,12 @@
    "ship_in": "0.1.1",
    "test": "test_G9_2_self_update_swaps_whole_and_never_during_a_sync",
    "stand_in": "GitHub (a stand-in's releases and downloads)",
-   "proven": "",
+   "proven": "Seen 2026-12-08 02:42Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3, systemd 255), no key: 0.1.0 installed from its tag as its README says, setup --linger, the forge and the sync timer active and no sync running; self-update from the installed copy said 'self-update: 0.1.0 to v0.1.1, replaced whole at ~/.local/share/windstorm-mirror/mirror.py. The forge was not changed.' The file took a new inode with the sum the v0.1.1 release names (9b8dd43e), no mirror.py.new was left, its mode and owner stood, the unit files were not doubled, the forge's process and binary were unchanged, and a read of the whole home found that file the only change. The half 'never while a sync runs' is held by its test G9.2 and was not walked.",
    "issue": "#100",
    "moved_why": "By the maintainer's word, 2026-11-23: a real move to a newer version needs a newer release, and there is none before 0.1.0; the tool reads releases with no key, so a private rehearsal cannot stand in. Its real proof is the first real update, 0.1.0 to 0.1.1, on a stock virtual machine, before 0.1.1 is announced. What 0.1.0 does promise of self-update is row M42.",
    "moved_by_person": "",
    "exception": "",
-   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Built; its test passes at 70fed48; not seen by us on a real machine."
+   "filed": ""
   },
   {
    "id": "M14",
@@ -687,7 +687,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "Seen 2026-12-05 02:43Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3), no key: self-update on 0.1.0 run from the README's clone, from the plugin's installed copy and from setup's copy each said 'This is the latest release (0.1.0). Its notes name mirror.py SHA-256 b002811a4721e46f27d5058674fe640a931bb2478ebe92ea1ddbcd6af4c394a6, and this file matches it. Nothing was changed.' and left each file's sum and the home's names as they were.",
+   "proven": "Seen 2026-12-05 02:43Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3), no key: self-update on 0.1.0 run from the README's clone, from the plugin's installed copy and from setup's copy each said 'This is the latest release (0.1.0). Its notes name mirror.py SHA-256 b002811a4721e46f27d5058674fe640a931bb2478ebe92ea1ddbcd6af4c394a6, and this file matches it. Nothing was changed.' and left each file's sum and the home's names as they were. Seen again 2026-12-08 02:43Z on the same kind of guest, on 0.1.1 after self-update from 0.1.0: 'This is the latest release (0.1.1). Its notes name mirror.py SHA-256 9b8dd43eba5dc5c1c641a24a87af70047fe9d53fd0ddaa6701030080e779bc2e, and this file matches it. Nothing was changed.', the file's sum and inode as they were.",
    "moved_why": "",
    "moved_by_person": "",
    "id": "M42",
@@ -1360,7 +1360,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
-   "proven": "Seen 2026-12-05 02:37Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3), no key, after the pin was already on main: the README's clone of v0.1.0, setup --no-linger, then status --check-release said 'newer release: none (latest v0.1.0)' with the release_check record tag v0.1.0, gitea 28.4.0, security false; a second status asked nothing (allowance 60 then 59).",
+   "proven": "Seen 2026-12-05 02:37Z on a stock Ubuntu 24.04.5 guest (Python 3.12.3), no key, after the pin was already on main: the README's clone of v0.1.0, setup --no-linger, then status --check-release said 'newer release: none (latest v0.1.0)' with the release_check record tag v0.1.0, gitea 28.4.0, security false; a second status asked nothing (allowance 60 then 59). Seen again 2026-12-08 on the same kind of guest, no key: status on 0.1.0 said 'newer release of this skill: v0.1.1 (this is 0.1.0); self-update is your choice' (a fresh read, 02:42Z); after self-update, status on 0.1.1 said 'newer release: none (latest v0.1.1)' from its once-a-day record, with no call counted against the allowance (56 before and after).",
    "moved_why": "",
    "moved_by_person": "",
    "id": "M83",
