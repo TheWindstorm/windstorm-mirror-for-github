@@ -130,6 +130,36 @@ jobs:
           name: report-${{ matrix.os }}-${{ matrix.python }}
           path: ${{ runner.temp }}/report.json
           if-no-files-found: error
+  test-windows:
+    # Windows: GitHub's own Windows runner, its image named, Windows' own Python, native (not WSL). Its first
+    # runs are read to learn what breaks there; it is not yet in the gate's join (its report is named windows-*, not
+    # report-*), and becomes part of it once every test that cannot run on Windows is marked with its reason.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, python: "3.9"}
+          - {os: windows-2025, python: "3.13"}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The tests, on Windows' own Python
+        env:
+          WSM_TEST_CACHE: ${{ runner.temp }}/wsm-cache
+          WSM_TEST_REPORT: ${{ runner.temp }}/report.json
+        run: python -I tests/test_mirror.py -v
+      - name: Keep what this job saw, apart from the gate's join
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-report-${{ matrix.os }}-${{ matrix.python }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: warn
   gate:
     needs: [test, test-mac, test-windows]
     if: always()
