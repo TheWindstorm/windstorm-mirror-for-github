@@ -1903,6 +1903,100 @@ class G1(unittest.TestCase):
         self.assertIn('{os: macos-26, python: "3.9"}', wf)
         self.assertNotRegex(wf, r"runs-on:.*-latest|os: [a-z]+-latest", "a job runs on an image nobody named")
 
+    def test_G1_27_the_data_and_settings_folders_are_this_accounts_alone(self):
+        """G1.27 (M218): setup makes the data and settings folders 700, and closes one of them that is the skill's
+        own and open to group or others in any way, saying so in one line; status names such a folder in a problem
+        line with its one step and ends 1. Seen 2026-12-05 on a stock Ubuntu 24.04 guest: a data folder the person
+        made 775 before setup was left 755 by 0.1.0's setup, and a second account read the forge's database whole."""
+        def setup(h):
+            mirror._made_start.update(data=None, fresh=None, use=False)     # each command is a new start
+            if not os.path.exists(mirror.paths()["bin"]):
+                h.place_gitea()                                  # stands in for setup's own download
+            rc, out = h.setup()
+            self.assertEqual(rc, 0, out)
+            return out
+
+        def mode(d):
+            return os.stat(d).st_mode & 0o777
+
+        def closed_line(d, was):
+            return (f"{d} was open to other accounts on this computer (mode {was:o}): setup closed it to this "
+                    "account alone (700).")
+
+        # (a) the stock place, (b) WSM_HOME with its data folder there already: each made 775 by the person before
+        # setup, empty, as on the guest
+        for world in ("stock place", "WSM_HOME"):
+            with self.subTest(world=world), Home(linger="yes") as h:
+                if world == "stock place":
+                    os.environ.pop("WSM_HOME")                    # put back by Home on its way out
+                p = mirror.paths()
+                os.makedirs(p["data"])
+                os.chmod(p["data"], 0o775)
+                out = setup(h)
+                self.assertEqual(mode(p["data"]), 0o700, out)
+                self.assertEqual(mode(p["conf"]), 0o700, out)
+                self.assertIn(closed_line(os.path.abspath(p["data"]), 0o775), out)
+                self.assertEqual(out.count(" was open to other accounts on this computer "), 1, out)
+        # (c) WSM_HOME set to a path that does not exist: setup makes it, and the two folders in it are 700; the
+        # folder above them, WSM_HOME itself, is made at the mode this account's umask gives, named here
+        with Home(linger="yes") as h, contextlib.ExitStack() as stack:
+            os.environ["WSM_HOME"] = os.path.join(h.tmp, "not-there-yet", "wsm")
+            p = mirror.paths()
+            g = real_gitea()
+            if not g:
+                h.place_gitea()                                  # skips, or fails where the real Gitea is required
+            # Setup's own download, stood in: the pinned program copied where the download puts it, when setup asks
+            # for it, so nothing of the home is there before setup makes it (place_gitea would make the data folder
+            # first, at the umask's mode).
+            def fetched(p_, base=None):
+                os.makedirs(os.path.dirname(p_["bin"]), exist_ok=True)
+                shutil.copyfile(g, p_["bin"])
+                os.chmod(p_["bin"], 0o755)
+                mirror.claim(p_["bin"])
+                return True
+            stack.callback(setattr, mirror, "fetch_forge", mirror.fetch_forge)
+            mirror.fetch_forge = fetched
+            self.assertFalse(os.path.exists(os.environ["WSM_HOME"]))
+            mirror._made_start.update(data=None, fresh=None, use=False)
+            rc, out = h.setup()
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((mode(p["data"]), mode(p["conf"])), (0o700, 0o700), out)
+            self.assertNotIn(" was open to other accounts ", out)
+            print(f"\nG1.27 (M218): WSM_HOME made by setup is {mode(os.environ['WSM_HOME']):o}; its data and settings "
+                  "folders are 700", file=sys.stderr)
+        # (d) a mirror whose data and settings folders were left 755 (as 0.1.0 left a data folder made before it):
+        # status names each in a problem line with its one step and ends 1; the step as printed closes it; setup
+        # closes the other, saying so; then status names neither.
+        with Home(linger="yes") as h, contextlib.ExitStack() as stack:
+            os.environ["WSM_GITHUB_API"] = "http://127.0.0.1:9"     # status reads the latest release: not here
+            stack.callback(os.environ.pop, "WSM_GITHUB_API", None)
+            p = mirror.paths()
+            setup(h)
+            h.start_forge()             # the forge answers, so the folders' lines are status's only problems
+            data, conf = os.path.abspath(p["data"]), os.path.abspath(p["conf"])
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, [x for x in out.splitlines() if x.startswith("problem: ")]), (0, []), out)
+            for d in (data, conf):
+                os.chmod(d, 0o755)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual(rc, 1, out)
+            for d in (data, conf):
+                self.assertIn(f"problem: {d} is open to other accounts on this computer (mode 755), and what it holds "
+                              f"is this account's alone. The one next step: chmod 700 {shlex.quote(d)}", out)
+            subprocess.run(f"chmod 700 {shlex.quote(conf)}", shell=True, check=True)    # the step as printed
+            self.assertEqual(mode(conf), 0o700)
+            out = setup(h)
+            self.assertEqual(mode(data), 0o700, out)
+            self.assertIn(closed_line(data, 0o755), out)
+            self.assertNotIn(f"{conf} was open", out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn(" is open to other accounts on this computer ", out)
+            # group-only read counts too (any 0o077 bit): 750 is named
+            os.chmod(data, 0o750)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertIn(f"problem: {data} is open to other accounts on this computer (mode 750)", out)
+
     def test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet(self):
         """M208: on Windows, every command's first act says in the tool's own words what is not there yet in this
         version and when, before any other act: before the sync's lock is read and before anything asks after a
