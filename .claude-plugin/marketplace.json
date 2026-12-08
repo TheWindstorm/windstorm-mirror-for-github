@@ -11,8 +11,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-mirror-for-github.git",
-        "ref": "v0.1.0",
-        "sha": "46e117e3fafa8c722fe8f4d2ddab4caee8a0ad4f"
+        "ref": "v0.1.1",
+        "sha": "9b17cf0f12a2d586e31305e251552812276c6a29"
       },
       "description": "Windstorm Mirror for GitHub: a second, always-current copy of all your GitHub projects on a computer you own."
     }
