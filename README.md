@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.0 (2026-11-25)
+Status: 0.1.1 (2026-12-07)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -23,7 +23,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.0 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -156,7 +156,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.0 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.1 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
 - **Give the go for the first copy, yourself, in a terminal window of your own**: run `go` there (the agent
@@ -198,6 +198,14 @@ The copy is as private as this computer. Anyone who can read this account's file
 
 As of 2026-12-04, with 0.1.0's own tool, Linux is seen. On a Mac, setup, status and uninstall are seen with it, in
 test accounts with no key; a sync and a restore on a Mac are not seen yet.
+
+As of 2026-12-07, on the Ubuntu guest below: with the release branch's tool at 9ff4dc7, which differs from 0.1.1
+only in its version line, setup stops before its first write on a folder whose path holds a semicolon, and nothing
+in the home changes; run over a 0.1.0 install on such a folder, it stops the same way and says setup has already run
+there. With the tool at 7d7e152, which differs from 0.1.1 in its version line and in the words of the stop over an
+earlier setup, the same stop was seen for a number sign and a backslash, and a folder whose path holds a space and a
+quote was read whole through setup, a sync, status and uninstall. On a Mac, the release branch's tool at 9ff4dc7 is
+seen only through the test suite on GitHub's hosted macOS runners, not on a person's Mac.
 
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
@@ -271,18 +279,24 @@ test accounts with no key; a sync and a restore on a Mac are not seen yet.
   - a Mac whose disk keeps upper and lower case apart, and GitHub itself holding two branch or tag names that
     differ only in case or in how an accented letter is written;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (not supported in 0.1);
-  - `self-update` moving to a newer version: none exists before 0.1.0. Its read of the latest release is seen at
-    the release. The road that always works: Claude Code's own plugin update, then `setup`;
+  - Windows (not supported in 0.1): as of 2026-12-07, 0.1.1 has no Windows work. On Windows, mirror.py ends at
+    import with a Python error (no module named fcntl) and makes nothing, as 0.1.0 did, seen on a Windows 11 computer
+    on an earlier commit whose import is the same; 0.1.1 was not run on Windows, and its imports are unchanged. The
+    lines the skill prints are not read on Windows. Windows' first act, every command saying in the tool's own words
+    what is not there yet and making nothing, is due 0.1.2;
+  - updating from 0.1.0 with `self-update`: not seen by us at this release's tag. The road that always works:
+    Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
-  - do not keep the skill's things in a folder whose path holds `;`, `#` or a backslash: a folder you name with
-    WSM_HOME or XDG_DATA_HOME, or your account's home folder if its own path holds one. With `;` or `#`, setup stops,
-    but before it stops it can leave a file beside that folder, or turn an empty file of yours there into the forge's
-    database. With a backslash, setup finishes, and the forge then writes its files into another folder of yours and
-    can change files there. Known in part before release; due 0.1.1. If your path holds one, set WSM_HOME to a folder
-    whose path does not, before you run setup (row M138);
+  - uninstall keeps the forge's own data in the folder of copies: its database, its settings file with Gitea's own
+    secrets, and a signing key file. "Taking it off", below, names them, where they are, and the one step that
+    removes them. Due 0.1.2 (row M216);
+  - if the folder of copies existed before you ran setup (you made it, or brought it back from a copy), give that
+    folder mode 700 (chmod 700 on it), so that it is open to your account and this computer's administrators and to
+    no other account. Setup does not check it yet. Due 0.1.2 (row M218);
+  - a line printed to a program that has stopped reading, or that was started with its output closed, can end with
+    another code than its own (`--version`, `--help`, the Python floor). Due 0.1.2 (row M232);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -359,19 +373,35 @@ On a Mac (the path holds a space, so it is quoted):
 python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" uninstall
 ```
 
-This removes the service, the timer and their links, Gitea, the settings and every key, and each folder setup
-made that is empty now. It switches lingering off only if setup
-switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and the
-last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+This removes the service, the timer and their links, Gitea's program, the skill's settings folder with every key
+and password the skill kept in it, and each folder setup made that is empty now. It switches lingering off only if
+setup switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and
+the last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+
 Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
 says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (from the
 folder you downloaded the skill into: python3 -I scripts/mirror.py uninstall), and it changes nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
 after you type how many copies it holds.
 
+The forge's own data stays in the folder of copies too, and uninstall does not remove it or name it yet (due 0.1.2):
+its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`), and a
+signing key file (`forge/data/jwt/private.pem`). The folder of copies is `~/.local/share/windstorm-mirror`; on a Mac,
+`~/Library/Application Support/windstorm-mirror`; with `WSM_HOME` set, the `data` folder in it; on Linux with
+`XDG_DATA_HOME` set, `windstorm-mirror` in that folder. They go with the folder of copies, and only with it: once you
+want no copy in it, run this in a terminal window of your own, in place of the uninstall above (on a Mac, the same
+with the Mac path above); it asks you to type the number of copies:
+
+```bash
+python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall --delete-copies
+```
+
+After an uninstall has run, that line finds no script; the copy you ran setup from does it, from the folder you
+downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
+
 Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
-they run the copy of the script that setup made in the folder above, not the plugin's files. The command above
-takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
+they run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall
+line at the top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
 with that command. Nothing of the skill's acts on your Claude Code sessions, and nothing runs from the plugin's old
 folder: a command run from there stops and names the copy setup made.
 
@@ -401,7 +431,7 @@ If setup has not run, in the folder you downloaded the skill into:
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.0`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.1`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).

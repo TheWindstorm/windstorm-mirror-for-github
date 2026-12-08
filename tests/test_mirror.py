@@ -212,13 +212,12 @@ def offers_install(readme):
 def version_wrong(root):
     """(the version the PROMISES gates judge by, why they may not use it or None) read from the tree at `root` (the
     family's rule 45): every place that states it is read, an error is never an absence, and one version is said
-    everywhere. 0.0.0 stands only in a tree that offers nothing for install."""
+    everywhere. 0.0.0 stands only in a tree that offers nothing for install. The catalog entry is not such a place:
+    it names no version of its own (G10.19, M237)."""
     said = {}
     try:
         man = jload(os.path.join(root, ".claude-plugin", "plugin.json"))
         said["plugin.json"] = man["version"]
-        cat = jload(os.path.join(root, ".claude-plugin", "marketplace.json"))
-        said["marketplace.json"] = [p for p in cat["plugins"] if p["name"] == "windstorm-mirror-for-github"][0]["version"]
         m = re.search(r'^VERSION = "([^"]*)"$', fread(os.path.join(root, "scripts", "mirror.py")), re.M)
         said["scripts/mirror.py"] = m.group(1) if m else None
         readme = fread(os.path.join(root, "README.md"))
@@ -2218,9 +2217,10 @@ class G1(unittest.TestCase):
         name and checksum, and no canary anywhere. For each name of FORGE_CUTS, which the forge would read as another
         folder (seen 2026-12-06: its files written beside the home, and a person's files there changed), setup stops
         before its first write, naming the character, what the forge would do, and the one next step; nothing beside
-        the home or in it changes. Where such a home is already set up, setup's stop says so and names the folder the
-        forge may have written into, with no line that deletes anything. The real forge only: a stand-in parser of
-        the settings proved nothing here (help read a backslash's path back whole while the forge wrote elsewhere)."""
+        the home or in it changes. Where setup has already run in such a home, finished or not, setup's stop says
+        so and names the folder the forge may have written into, with no line that deletes anything. The real forge
+        only: a stand-in parser of the settings proved nothing here (help read a backslash's path back whole while
+        the forge wrote elsewhere)."""
         if not real_gitea() and not os.environ.get("WSM_REQUIRE_GITEA"):
             raise unittest.SkipTest("no real pinned Gitea for this system")
         here = tempfile.mkdtemp(prefix="wsm-here-")
@@ -2279,16 +2279,21 @@ class G1(unittest.TestCase):
                         self.assertIn(f"Stopped: the folder this skill keeps its things in holds {named}", out)
                         self.assertIn("Nothing was changed. The one next step: set WSM_HOME to a folder of your own "
                                       "whose path holds no semicolon, number sign or backslash, and run setup again.", out)
+                        # seen on a stock guest 2026-12-07: a 0.1.0 setup that stopped at the account step leaves
+                        # its record and settings file, so the words say setup has run, finished or not, never
+                        # "already set up"
+                        self.assertNotIn("already set up", out)
                         if already is True:
-                            self.assertIn("is already set up in this folder", out)
-                        if already == "unread":     # never said as a home not set up
-                            self.assertIn("Setup could not read whether the skill is already set up in this folder; "
-                                          "if it is, the forge may already have written into", out)
+                            self.assertIn("Setup has already run in this folder (finished or not), so the forge may "
+                                          "already have written into", out)
+                        if already == "unread":     # never said as a home where setup has not run
+                            self.assertIn("Setup could not read whether setup has already run in this folder (finished "
+                                          "or not); if it has, the forge may already have written into", out)
                         if already:
                             self.assertIn(os.path.join(above, *goes), out)      # the folder the forge may have written into
                             self.assertIn("look there for files of yours it changed", out)
                         else:
-                            self.assertNotIn("set up in this folder", out)
+                            self.assertNotIn("in this folder (finished or not)", out)
                         self.assertNotRegex(out.lower(), r"\b(rm|delete|remove)\b")     # no line that takes anything away
                         self.assertEqual(self.sums_outside(above, home), before, f"{name!r}: beside the home changed")
                         self.assertEqual(tree(home), inside, f"{name!r}: the home changed")
@@ -12162,15 +12167,12 @@ class G10(unittest.TestCase):
 
     def test_G10_9_one_version_in_every_place(self):
         """The family's rule 10: one version, in every place it is written: the manifest, the script, the
-        changelog's first heading ('Unreleased' only while nothing is released), this repository's own catalog
-        entry, and the README's own status line and every clone line (rule 15, at the tag; G10.14)."""
+        changelog's first heading ('Unreleased' only while nothing is released), and the README's own status line
+        and every clone line (rule 15, at the tag; G10.14). This repository's own catalog entry left the list on
+        2026-12-07: it names no version, and the label is the pinned code's own (G10.19, M237)."""
         ver = version()
         self.assertEqual(mirror.VERSION, ver, "the script")
-        entry = [p for p in jload(os.path.join(ROOT, ".claude-plugin", "marketplace.json"))["plugins"]
-                 if p["name"] == "windstorm-mirror-for-github"]
-        self.assertEqual(len(entry), 1)
-        self.assertEqual(entry[0].get("version"), ver, "the catalog entry")
-        heads = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        heads =re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
         self.assertTrue(heads, "the changelog has no heading")
         if ver == "0.0.0":
             self.assertEqual(heads[0], "Unreleased")
@@ -12248,9 +12250,12 @@ class G10(unittest.TestCase):
                  "a second clone line of main": (good + "git clone https://github.com/TheWindstorm/x\n", "0.1.0"),
                  "no clone line": ("Status: 0.1.0\n", "0.1.0"),
                  "a link to the release branch": (good + "See https://github.com/TheWindstorm/x/tree/release-0.1.0\n",
-                                                  "0.1.0")}
+                                                  "0.1.0"),
+                 "a gap marked for this version": (good + "<!-- gap until 0.1.0: a line -->\n", "0.1.0"),
+                 "a gap marked for an older version": (good + "<!-- gap until 0.0.9: a line -->\n", "0.1.0")}
         for why, (readme, ver) in wrong.items():
             self.assertIsNotNone(readme_release_wrong(readme, ver), why)
+        self.assertIsNone(readme_release_wrong(good + "<!-- gap until 0.1.1: a line -->\n", "0.1.0"), "a later gap")
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), version()), "this README")
         # Step 0 (an agent of another kind is told so first): one sentence, before any step that installs. It says
         # "has not been tried", never "does not work": that was not seen either.
@@ -12356,7 +12361,7 @@ class G10(unittest.TestCase):
         entry = [p for p in jload(os.path.join(ROOT, ".claude-plugin", "marketplace.json"))["plugins"]
                  if p["name"] == "windstorm-mirror-for-github"][0]
         heads = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
-        self.assertIsNone(catalog_entry_wrong(entry, version(), heads, git_commit_of(ROOT)))
+        self.assertIsNone(catalog_entry_wrong(entry, version(), heads, git_commit_of(ROOT), git_label_of(ROOT)))
 
     @plants(3)
     def test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to(self):
@@ -12383,6 +12388,49 @@ class G10(unittest.TestCase):
             g("tag", "-d", "v0.1.0")
             self.assertIn("not in this clone", planted_refused("a tag not in this clone", catalog_entry_wrong(
                 pin(commit), "0.1.0", heads, git_commit_of(d))))
+
+    @plants(5)
+    def test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes(self):
+        """M237 (2026-12-07, before 0.1.1's tag): this repository's own catalog entry names no version of its own, so
+        the label a person is shown can only be the pinned code's: an entry that said 0.1.1 over 0.1.0's pinned code
+        would hand out 0.1.0 labelled 0.1.1, and an update by label might then never move that install. Where the
+        entry is pinned, the pinned commit's own plugin.json says the ref's version. Planted: an entry naming the
+        ref's version, one naming a newer one, a './' entry naming one; in a real clone, a tag whose commit's
+        plugin.json says another version, and one whose commit has none. This tree's entry is read last."""
+        heads = ["0.1.1 (2026-12-07)", "0.1.0 (2026-11-24)"]
+        pin = lambda sha, ref="v0.1.0", **k: dict({"source": {"source": "url", "ref": ref, "sha": sha,
+                                                   "url": "https://github.com/TheWindstorm/windstorm-mirror-for-github.git"}}, **k)
+        for case, e in (("an entry naming the ref's version", pin("a" * 40, version="0.1.0")),
+                        ("an entry naming a newer version over older code", pin("a" * 40, version="0.1.1")),
+                        ("a './' entry naming a version", {"source": "./", "version": "0.1.1"})):
+            self.assertIn("names a version of its own", planted_refused(case, catalog_entry_wrong(e, "0.1.1", heads)))
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+                       GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, text=True,
+                                          env=env).stdout.strip()
+            def label(ver):
+                os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
+                with open(os.path.join(d, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
+                    json.dump({"name": "windstorm-mirror-for-github", "version": ver}, f)
+                g("add", "-A"); g("commit", "-q", "-m", ver)
+            g("init", "-q"); label("0.1.0"); g("tag", "-a", "v0.1.0", "-m", "0.1.0")
+            right = g("rev-parse", "v0.1.0^{commit}")
+            self.assertIsNone(catalog_entry_wrong(pin(right), "0.1.1", heads, git_commit_of(d), git_label_of(d)))
+            label("0.0.9"); g("tag", "-f", "-a", "v0.1.0", "-m", "0.1.0")
+            why = planted_refused("a tag whose commit's plugin.json says another version", catalog_entry_wrong(
+                pin(g("rev-parse", "v0.1.0^{commit}")), "0.1.1", heads, git_commit_of(d), git_label_of(d)))
+            self.assertIn("'0.0.9'", why)
+            g("rm", "-q", "-r", ".claude-plugin"); g("commit", "-q", "-m", "none"); g("tag", "-f", "-a", "v0.1.0", "-m", "0.1.0")
+            why = planted_refused("a tag whose commit has no plugin.json", catalog_entry_wrong(
+                pin(g("rev-parse", "v0.1.0^{commit}")), "0.1.1", heads, git_commit_of(d), git_label_of(d)))
+            self.assertIn("could not be read", why)
+        entry = [p for p in jload(os.path.join(ROOT, ".claude-plugin", "marketplace.json"))["plugins"]
+                 if p["name"] == "windstorm-mirror-for-github"]
+        self.assertEqual(len(entry), 1)
+        self.assertNotIn("version", entry[0], "this repository's own catalog entry names a version of its own")
+        mine = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        self.assertIsNone(catalog_entry_wrong(entry[0], version(), mine, git_commit_of(ROOT), git_label_of(ROOT)))
 
     def test_G10_11_the_cold_starts_are_the_first_evals_as_cases(self):
         """The family's rule 13: the cold-start runs, written as cases, are the first evals. Each case loads in
@@ -12668,6 +12716,20 @@ def git_commit_of(root):
     return commit_of
 
 
+def git_label_of(root):
+    """The version a commit's own .claude-plugin/plugin.json says, read from the clone at `root`, or None when it
+    could not be read (no such commit or file, not JSON, no string version)."""
+    def label_of(sha):
+        r = subprocess.run(["git", "-C", root, "show", sha + ":.claude-plugin/plugin.json"],
+                           capture_output=True, text=True)
+        try:
+            got = json.loads(r.stdout).get("version") if r.returncode == 0 else None
+        except (ValueError, AttributeError):
+            return None
+        return got if isinstance(got, str) else None
+    return label_of
+
+
 def rows_not_here(texts, ids):
     """Each row number (M and digits, standing alone) that a text names and `ids` does not hold: [(number, where)]."""
     out = []
@@ -12704,7 +12766,12 @@ def to_build_wrong(plan, rows, ver):
 def readme_release_wrong(readme, ver):
     """Why the README does not match version `ver`, or None (the family's rule 15, at the tag; G10.14, M67). Once a
     version is released the README states it on one line of its own, 'Status: X.Y.Z', and every `git clone` line
-    names that version's tag with --branch, never a release branch; before the first release it claims no status."""
+    names that version's tag with --branch, never a release branch; before the first release it claims no status.
+    A line left open on a release branch is marked '<!-- gap until X.Y.Z: ... -->' and refuses version X.Y.Z and every
+    later one: what is tagged never carries a gap."""
+    for g in re.findall(r"<!-- gap until (\d+\.\d+\.\d+)", readme):
+        if v(g) <= v(ver):
+            return f"the README holds a gap marked for {g}"
     status = re.findall(r"^Status: (\S+)", readme, re.M)
     clones = [l.strip() for l in readme.splitlines() if "git clone" in l and not l.lstrip().startswith(("#", ">"))]
     if ver == "0.0.0":
@@ -12721,13 +12788,18 @@ def readme_release_wrong(readme, ver):
     return None
 
 
-def catalog_entry_wrong(entry, ver, heads, commit_of=None):
+def catalog_entry_wrong(entry, ver, heads, commit_of=None, label_of=None):
     """M57 (the family's rule 16): why this repository's own catalog entry is wrong at version `ver`, given the
     changelog's headings, or None. `./` hands out whatever main holds, so it stands only while no version older
     than this one is released (0.0.0, and the release commit itself, before the tag exists to pin to). Otherwise
     the entry is an https url pinned to a released version no newer than this one: ref v<that version>, and a sha
     that is the commit that ref points to (`commit_of`): Claude Code refuses an annotated tag's own id, and installs
-    by the sha, without a word, when the ref says something else."""
+    by the sha, without a word, when the ref says something else.
+    M237 (G10.19): the entry names no version of its own, so the label a person sees can only be the pinned code's
+    own; and the pinned commit's plugin.json (`label_of`) says the ref's version."""
+    if "version" in entry:
+        return (f"the entry names a version of its own ({entry['version']!r}): a label beside the pinned code can "
+                "say one version over another's code; the label is the pinned code's plugin.json")
     released = [h.split(" ")[0] for h in heads if re.match(r"^\d+\.\d+\.\d+(?: \(\d{4}-\d{2}-\d{2}\))?$", h)]
     src = entry.get("source")
     if src == "./":
@@ -12747,6 +12819,12 @@ def catalog_entry_wrong(entry, ver, heads, commit_of=None):
         if c != sha:
             return (f"the sha is not the commit {ref} points to ({c}): an annotated tag's own id is refused, and a "
                     "sha that disagrees with its ref is installed by the sha without a word")
+    if label_of is not None:
+        label = label_of(sha)
+        if label is None:
+            return "the pinned commit's .claude-plugin/plugin.json could not be read, so its label is not known"
+        if label != ref[1:]:
+            return f"the pinned commit's plugin.json says {label!r}, not the ref's {ref[1:]!r}"
     return None
 
 
@@ -12908,10 +12986,9 @@ class Promises(unittest.TestCase):
             doc = J(p, d)
             fn(doc)
             write(d, p, json.dumps(doc))
-        M, C = os.path.join(".claude-plugin", "plugin.json"), os.path.join(".claude-plugin", "marketplace.json")
-        def ver(d, new, places="mcs"):
+        M = os.path.join(".claude-plugin", "plugin.json")
+        def ver(d, new, places="ms"):
             if "m" in places: edit(d, M, lambda x: x.update(version=new))
-            if "c" in places: edit(d, C, lambda x: x["plugins"][0].update(version=new))
             if "s" in places:
                 p = os.path.join(d, "scripts", "mirror.py")
                 write(d, os.path.join("scripts", "mirror.py"), re.sub(r'(?m)^VERSION = ".*"$', f'VERSION = "{new}"', fread(p)))
@@ -12943,11 +13020,9 @@ class Promises(unittest.TestCase):
             "manifest not JSON": (lambda d: write(d, M, "{ not json"), {g: read for g in gates}),
             "manifest is a list": (lambda d: write(d, M, "[]"), {g: read for g in gates}),
             "not a version": (lambda d: ver(d, "0.1", "m"), {g: read for g in gates}),
-            "catalog gone": (lambda d: os.remove(os.path.join(d, C)), {g: read for g in gates}),
             "script has no VERSION line": (lambda d: write(d, os.path.join("scripts", "mirror.py"), re.sub(
                 r'(?m)^VERSION = .*$', 'VERSION = __import__("json").__name__', fread(os.path.join(d, "scripts", "mirror.py")))), {g: read for g in gates}),
             "README gone": (lambda d: os.remove(os.path.join(d, "README.md")), {g: read for g in gates}),
-            "the catalog says another": (lambda d: ver(d, "9.9.9", "c"), {g: differ for g in gates}),
             "the script says another": (lambda d: ver(d, "9.9.9", "s"), {g: differ for g in gates}),
             "the README says another": (lambda d: write(d, "README.md", re.sub(r"(?m)^Status: \S+", "Status: 9.9.9", fread(os.path.join(d, "README.md")))), {g: differ for g in gates}),
             "the changelog says another": (lambda d: write(d, "CHANGELOG.md", "# Changelog\n\n## 9.9.9 (2026-11-25)\n\n" + fread(os.path.join(d, "CHANGELOG.md"))), {g: differ for g in gates}),
@@ -13485,6 +13560,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_12_a_ruling_says_whose_word_it_was_by_role",
                  "test_G10_13_our_own_catalog_entry_is_pinned_once_a_version_is_released",
                  "test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to",
+                 "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else")
