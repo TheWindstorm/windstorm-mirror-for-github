@@ -3423,7 +3423,7 @@
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
    "stand_in": "Windows, by GitHub's Windows runner",
    "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on GitHub's Windows runner (Python 3.9 and 3.13): the preferred encoding and a piped standard output were cp1252, Python's UTF-8 mode off. Read in 0.1.0's code the same day: the tool does not set its standard streams to UTF-8, so a line holding a character outside cp1252 cannot be printed whole there; 0.1.0's own words are plain ASCII, so nothing it says today is lost.",
