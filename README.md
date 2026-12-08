@@ -373,10 +373,11 @@ On a Mac (the path holds a space, so it is quoted):
 python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" uninstall
 ```
 
-This removes the service, the timer and their links, Gitea's program, the skill's settings folder with every key
-and password the skill kept in it, and each folder setup made that is empty now. It switches lingering off only if
-setup switched it on. It keeps the folder of copies and the record of what the skill did here, which are yours, and
-the last thing it prints says what is gone and what is kept. If a sync is running, it waits for it to end.
+This removes the service, the timer and their links, Gitea's program, the skill's settings folder with the GitHub
+keys, your Gitea account's password and the `mirror` account's key that the skill kept in it, and each folder setup
+made that is empty now. It switches lingering off only if setup switched it on. It keeps the folder of copies and the
+record of what the skill did here, which are yours, and the last thing it prints says what is gone and what is kept.
+If a sync is running, it waits for it to end.
 
 Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
 says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (from the
@@ -384,9 +385,11 @@ folder you downloaded the skill into: python3 -I scripts/mirror.py uninstall), a
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
 after you type how many copies it holds.
 
-The forge's own data stays in the folder of copies too, and uninstall does not remove it or name it yet (due 0.1.2):
-its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`), and a
-signing key file (`forge/data/jwt/private.pem`). The folder of copies is `~/.local/share/windstorm-mirror`; on a Mac,
+The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
+size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),
+and a signing key file (`forge/data/jwt/private.pem`). The same line says who can read the folder: only your account
+and this computer's administrators (mode 700, as setup leaves it), or, if it is open to other accounts, that it is, and
+the `chmod 700` line that closes it. The folder of copies is `~/.local/share/windstorm-mirror`; on a Mac,
 `~/Library/Application Support/windstorm-mirror`; with `WSM_HOME` set, the `data` folder in it; on Linux with
 `XDG_DATA_HOME` set, `windstorm-mirror` in that folder. They go with the folder of copies, and only with it: once you
 want no copy in it, run this in a terminal window of your own, in place of the uninstall above (on a Mac, the same
