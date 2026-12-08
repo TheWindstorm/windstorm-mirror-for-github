@@ -3375,7 +3375,7 @@
    "codon": "G1.28",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
    "stand_in": "Windows, by GitHub's Windows runner and a Windows 11 test laptop",
    "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "seen": "2026-12-03, on a Windows 11 test laptop (Python 3.14.2): status ended 1 in Python's traceback for a module Windows does not have; nothing was made. There python3 was the Microsoft Store's alias, which answers in Windows' own words and never reaches the script. Read again the same day, in a test account in PowerShell 5.1: 'python -I mirror.py status' with 0.1.0's mirror.py (which imports fcntl first, as the tag does) printed Python's own traceback ending \"ModuleNotFoundError: No module named 'fcntl'\" and ended 1 before any word of the tool's. Seen first by emulation on Linux the same day.",
