@@ -7065,6 +7065,41 @@ def stayed_for(p, foreign):
     return held
 
 
+def kept_forge_words(p):
+    """M216 (G9.3): what of the forge's own stays in the kept folder of copies, each file named only where it is, the
+    folder's size, and who can read it: read here, after the removal, and said as read (or that it could not
+    be read)."""
+    files = []
+    for w, f in (("its database", os.path.join(p["forge"], "data", "gitea.db")),
+                 ("its settings file, with Gitea's own secrets", p["app_ini"]),
+                 ("a signing key file", os.path.join(p["forge"], "data", "jwt", "private.pem"))):
+        try:
+            os.lstat(f)
+            files.append(f"{w} ({os.path.relpath(f, p['data'])})")
+        except FileNotFoundError:
+            pass                           # not there: not named
+        except OSError:                    # an error is never read as an absence (the maintainer's read, 2026-12-08)
+            files.append(f"{w} ({os.path.relpath(f, p['data'])}) (could not be read whether it is there)")
+    total, unread = 0, []
+    for top, dirs, names in os.walk(p["data"], onerror=unread.append):
+        for x in dirs + names:
+            try:
+                total += os.lstat(os.path.join(top, x)).st_size
+            except OSError as e:
+                unread.append(e)
+    size = f"{total / 1048576:.1f} MB" + (" or more: some of it could not be read" if unread else "")
+    try:
+        st_ = os.stat(p["data"])
+        mode = f"{st_.st_mode & 0o777:o}"
+        who = (f"Only your account and this computer's administrators can read it (mode {mode})."
+               if st_.st_uid == os.getuid() and not st_.st_mode & 0o077 else
+               f"It is open to other accounts on this computer (mode {mode}), and it holds the forge's secrets; "
+               f"chmod 700 {shlex.quote(p['data'])} closes it to your account and this computer's administrators.")
+    except OSError as e:
+        who = f"Who can read it could not be read ({type(e).__name__})."
+    return files, size, who
+
+
 def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign=(), unreadable=None,
                      left_service=(), unread_service=None, kept_jobs=(), told_off=(), not_deleted=False,
                      stays=None, owners=None):
@@ -7154,7 +7189,10 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
                "delete any folder of yours" if tool_copy(p) else
                "as you delete any folder of yours; the skill's own copy is gone now, and if another copy of this skill "
                "is on this computer, its uninstall --delete-copies does it, in a terminal window of your own")
-        say(f"Kept: the folder of copies, {p['data']} ({n} copies), with the record of what the skill did here. It "
+        files, size, who = kept_forge_words(p)
+        say(f"Kept: the folder of copies, {p['data']} ({n} copies, {size}), with the record of what the skill did "
+            "here" + (" and the forge's own data: " + ", ".join(files[:-1]) + (" and " if files[:-1] else "") + files[-1]
+                      if files else "") + f". {who} It "
             f"is yours; delete it only when you are sure, {how}. Setup run again later finds this folder and goes on "
             "from it: the mirror account gets a new key, and your Gitea account and its password are left as they "
             "are.")

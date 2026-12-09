@@ -11732,7 +11732,7 @@ class G9(unittest.TestCase):
                               w.home.calls)
             repos = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
             self.assertEqual(sorted(os.listdir(repos)), ["someone--alpha.git", "someone--beta.git"])
-            self.assertIn(f"Kept: the folder of copies, {p['data']} (2 copies), with the record", out)
+            self.assertIn(f"Kept: the folder of copies, {p['data']} (2 copies, ", out)
             saved = sys.stdin
 
             class AtTerminal(io.StringIO):
@@ -11756,6 +11756,82 @@ class G9(unittest.TestCase):
             # M179: a miss says what the command printed and what was left (seen once under load, 2026-11-26)
             self.assertEqual(rc, 0, out)
             self.assertFalse(os.path.exists(p["data"]), out + "\nleft: " + ", ".join(left_in(p["data"])))
+
+    def test_G9_3_the_kept_folder_names_the_forges_data_its_size_and_who_can_read_it(self):
+        """M216 (seen 2026-12-05 on a stock Ubuntu 24.04.5 guest with 0.1.0: uninstall ended 0 and its kept line named
+        only the folder of copies and the record, while the forge's database, its settings file with Gitea's own
+        secrets and a signing key file stayed in it, and the README said uninstall removes 'every key'). The kept line
+        names each of those three that is there, the folder's size, and who can read the folder, read after the
+        removal: at 700 only this account and the administrators; open to other accounts, said as open, with the
+        chmod line that closes it, and left as it was. The README's 'Taking it off' says the same, not 'every key'."""
+        section = fread(os.path.join(ROOT, "README.md")).split("\n## Taking it off\n", 1)[1].split("\n## ", 1)[0]
+        flat = " ".join(section.split())
+        self.assertNotIn("every key", flat)
+        for x in ("uninstall names it in its kept line, with the folder's size", "`forge/data/gitea.db`",
+                  "`forge/custom/conf/app.ini`", "`forge/data/jwt/private.pem`", "(mode 700, as setup leaves it)",
+                  "the `chmod 700` line that closes it"):
+            self.assertIn(x, flat)
+        for wide in (None, 0o755, "shut"):
+            with World(self) as w:
+                for n in ("alpha", "beta"):
+                    w.gh.add_repo("someone", n)
+                    w.gh.commit(f"someone/{n}", {"a": b"1"})
+                w.key_set()
+                self.assertEqual(w.first_sync()[0], 0)
+                p = w.p
+                self.assertEqual(os.stat(p["data"]).st_mode & 0o777, 0o700)     # as setup leaves it (M218)
+                shut = os.path.join(p["forge"], "data")
+                if wide == "shut":
+                    # the maintainer's read of the first cure (2026-12-08): a file that is there but cannot be read is
+                    # named as that, never left out as if it were not there
+                    os.chmod(shut, 0)
+                    try:
+                        with self.assertRaises(PermissionError):  # the world holds: the database cannot be read
+                            os.lstat(os.path.join(shut, "gitea.db"))
+                        rc, out = quiet(mirror.main, ["uninstall"])
+                    finally:
+                        os.chmod(shut, 0o700)
+                else:
+                    if wide:
+                        os.chmod(p["data"], wide)
+                    rc, out = quiet(mirror.main, ["uninstall"])
+                self.assertEqual(rc, 0, out)
+                kept = [x for x in out.splitlines() if x.startswith("Kept: the folder of copies")]
+                self.assertEqual(len(kept), 1, out)
+                k = kept[0]
+                self.assertEqual(os.stat(p["data"]).st_mode & 0o777, 0o755 if wide == 0o755 else 0o700,
+                                 "uninstall leaves the mode as it was")
+                if wide == "shut":
+                    for what, rel in (("its database", ("forge", "data", "gitea.db")),
+                                      ("a signing key file", ("forge", "data", "jwt", "private.pem"))):
+                        self.assertIn(f"{what} ({os.path.join(*rel)}) (could not be read whether it is there)", k)
+                    self.assertIn("its settings file, with Gitea's own secrets "
+                                  f"({os.path.join('forge', 'custom', 'conf', 'app.ini')}) and", k)
+                    self.assertRegex(k, r"\(2 copies, \d+\.\d MB or more: some of it could not be read\)")
+                    self.assertIn(". Only your account and this computer's administrators can read it (mode 700).", k)
+                    continue
+                for what, rel in (("its database", ("forge", "data", "gitea.db")),
+                                  ("its settings file, with Gitea's own secrets", ("forge", "custom", "conf", "app.ini")),
+                                  ("a signing key file", ("forge", "data", "jwt", "private.pem"))):
+                    there = os.path.lexists(os.path.join(p["data"], *rel))
+                    if rel[-1] != "private.pem":
+                        self.assertTrue(there, rel)
+                    self.assertEqual(f"{what} ({os.path.join(*rel)})" in k, there, k)
+                total = 0
+                for top, dirs, names in os.walk(p["data"]):
+                    total += sum(os.lstat(os.path.join(top, x)).st_size for x in dirs + names)
+                said = re.search(r"\(2 copies, (\d+\.\d) MB\)", k)
+                self.assertTrue(said, k)
+                self.assertAlmostEqual(float(said.group(1)), total / 1048576, delta=max(0.2, total / 1048576 * 0.05))
+                if wide is None:
+                    self.assertIn(". Only your account and this computer's administrators can read it (mode 700). It is "
+                                  "yours;", k)
+                    self.assertNotIn("open to other accounts", k)
+                else:
+                    self.assertIn(". It is open to other accounts on this computer (mode 755), and it holds the forge's "
+                                  f"secrets; chmod 700 {shlex.quote(p['data'])} closes it to your account and this "
+                                  "computer's administrators. It is yours;", k)
+                    self.assertNotIn("Only your account", k)
 
     def test_G9_21_a_delete_that_stops_part_way_says_what_stayed_and_why_and_never_ends_0(self):
         """M179 (seen 2026-11-26 in a whole run under load: G9.3's third uninstall --delete-copies ended 0 with the
@@ -12205,13 +12281,20 @@ class G9(unittest.TestCase):
             lines = out.strip().splitlines()
             # M144: the skill's own copy is gone now, so the way names the copy that runs, and the way with none left
             running = shlex.quote(os.path.abspath(mirror.__file__))
-            kept = lines.index(f"Kept: the folder of copies, {p['data']} (2 copies), with the record of what the skill "
-                               f"did here. It is yours; delete it only when you are sure, with: python3 -I {running} "
-                               "uninstall --delete-copies, in a terminal window of your own (it asks you to type the "
-                               "number of copies), or, once no copy of this skill is left on this computer, as you "
-                               "delete any folder of yours. Setup run again later finds this folder and goes on from it: "
-                               "the mirror account gets a new key, and your Gitea account and its password are left as "
-                               "they are.")
+            kept = [i for i, x in enumerate(lines) if x.startswith("Kept: the folder of copies")]
+            self.assertEqual(len(kept), 1, out)
+            kept = kept[0]
+            # M216: the size, the forge's own data and who can read the folder sit between the record and "It is yours"
+            self.assertRegex(lines[kept], "^" + re.escape(f"Kept: the folder of copies, {p['data']} (2 copies, ")
+                             + r"\d+\.\d MB" + re.escape("), with the record of what the skill did here and the forge's own "
+                                                       "data: its database (") + ".+?"
+                             + re.escape(". Only your account and this computer's administrators can read it (mode "
+                                         "700). It is yours; delete it only when you are sure, with: python3 -I "
+                                         f"{running} uninstall --delete-copies, in a terminal window of your own (it asks "
+                                         "you to type the number of copies), or, once no copy of this skill is left on "
+                                         "this computer, as you delete any folder of yours. Setup run again later finds "
+                                         "this folder and goes on from it: the mirror account gets a new key, and your "
+                                         "Gitea account and its password are left as they are.") + "$")
             self.assertEqual(lines[kept + 1], "Still on this computer, and not uninstall's to take:")
             self.assertTrue(all(x.startswith("  ") for x in lines[kept + 2:]), lines[kept:])
             self.assertIn("Gone now:", lines)
