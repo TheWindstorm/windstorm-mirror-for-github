@@ -48,7 +48,7 @@ def _a_home_of_the_suites_own():
     for k in SESSION_AND_MOVED:          # the account's session, and any setting that would move the tool's folders
         os.environ.pop(k, None)
     try:
-        got = subprocess.run(["git", "version"], capture_output=True, text=True, timeout=30).stdout
+        got = subprocess.run(["git", "version"], capture_output=True, encoding="utf-8", text=True, timeout=30).stdout
         knows = tuple(int(x) for x in re.findall(r"\d+", got)[:2]) >= (2, 32)
     except (OSError, subprocess.TimeoutExpired):
         knows = False
@@ -844,7 +844,7 @@ class Home:
         below_short_lived_ports(p)
         script = p["script"] if os.path.exists(p["script"]) else SCRIPT
         pr = subprocess.Popen([sys.executable, "-I", script, "run-forge"], env=dict(os.environ),
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", text=True)
         self.procs.append(pr)
         STARTED.append(pr)
         port = int(mirror.ini_value(p["app_ini"], "server", "HTTP_PORT"))
@@ -1115,7 +1115,7 @@ class G1(unittest.TestCase):
                                  f"the forge serves the runner service ({svc})")
             # Every start checks the port: a taken port is said, and the forge does not start.
             out = subprocess.run([sys.executable, "-I", p["script"], "run-forge"], env=dict(os.environ),
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, encoding="utf-8", text=True, timeout=30)
             self.assertEqual(out.returncode, 3)
             self.assertIn(f"port {port} on 127.0.0.1 is taken by another program", out.stdout)
 
@@ -1882,7 +1882,7 @@ class G1(unittest.TestCase):
                 code = ("import sys; sys.version_info = (3, 8, 20, 'final', 0); sys.argv = [%r] + %r; "
                         "exec(compile(open(%r).read(), %r, 'exec'), {'__name__': '__main__'})"
                         % (SCRIPT, cmd, SCRIPT, SCRIPT))
-                out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=30,
+                out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, encoding="utf-8", text=True, timeout=30,
                                      env=dict(os.environ, HOME=home, WSM_HOME=os.path.join(home, "wsm")))
                 self.assertEqual(out.returncode, 3, (cmd, out.stdout, out.stderr))
                 self.assertTrue(out.stdout.startswith("Stopped: this is Python 3.8.20 ("), out.stdout)
@@ -1892,7 +1892,7 @@ class G1(unittest.TestCase):
         old = os.environ.get("WSM_OLD_PYTHON") or shutil.which("python3.8")
         if old:
             with tempfile.TemporaryDirectory() as home:
-                out = subprocess.run([old, "-I", SCRIPT, "setup"], capture_output=True, text=True, timeout=30,
+                out = subprocess.run([old, "-I", SCRIPT, "setup"], capture_output=True, encoding="utf-8", text=True, timeout=30,
                                      env=dict(os.environ, HOME=home, WSM_HOME=os.path.join(home, "wsm")))
                 self.assertEqual(out.returncode, 3, out.stdout + out.stderr)
                 self.assertIn("this skill needs Python 3.9 or newer. Nothing was made.", out.stdout)
@@ -1970,15 +1970,23 @@ class G1(unittest.TestCase):
         with Home(linger="yes") as h, contextlib.ExitStack() as stack:
             os.environ["WSM_GITHUB_API"] = "http://127.0.0.1:9"     # status reads the latest release: not here
             stack.callback(os.environ.pop, "WSM_GITHUB_API", None)
+
+            def status():
+                # status is a process of its own: the door read setup made in this process a moment ago is not
+                # reused (seen on a GitHub runner: the forge answered within that read's 2 s, and status said it
+                # did not answer)
+                mirror.DOOR_SEEN.clear()
+                return quiet(mirror.main, ["status"])
+
             p = mirror.paths()
             setup(h)
             h.start_forge()             # the forge answers, so the folders' lines are status's only problems
             data, conf = os.path.abspath(p["data"]), os.path.abspath(p["conf"])
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual((rc, [x for x in out.splitlines() if x.startswith("problem: ")]), (0, []), out)
             for d in (data, conf):
                 os.chmod(d, 0o755)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual(rc, 1, out)
             for d in (data, conf):
                 self.assertIn(f"problem: {d} is open to other accounts on this computer (mode 755), and what it holds "
@@ -1989,12 +1997,12 @@ class G1(unittest.TestCase):
             self.assertEqual(mode(data), 0o700, out)
             self.assertIn(closed_line(data, 0o755), out)
             self.assertNotIn(f"{conf} was open", out)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual(rc, 0, out)
             self.assertNotIn(" is open to other accounts on this computer ", out)
             # group-only read counts too (any 0o077 bit): 750 is named
             os.chmod(data, 0o750)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertIn(f"problem: {data} is open to other accounts on this computer (mode 750)", out)
 
     def test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet(self):
@@ -2087,6 +2095,163 @@ class G1(unittest.TestCase):
         # The words last: the same one line, every time, naming what is not there, in which version, and when.
         for s in seen:
             self.assertEqual(s, words + "\n")
+
+    def test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop(self):
+        """M211: on Windows the tool's first act sets standard output and standard error to UTF-8 (a character it
+        cannot write shown in a replacement form) and standard input to UTF-8, before its first-act stop (M208). The
+        child's raw bytes are read with Python's UTF-8 mode off and PYTHONUTF8 and PYTHONIOENCODING removed and
+        seen absent: on Windows its streams are then the system's code page; elsewhere the child is told it is on
+        Windows and its language is C, so its streams are ASCII. Behaviour first: what each stream held when the
+        stop was said, and the bytes of a line holding U+2192 on each; the forms last. Every subprocess call of the
+        suite that reads text names its encoding."""
+        real = sys.platform == "win32"
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        self.assertNotIn("PYTHONUTF8", env)
+        self.assertNotIn("PYTHONIOENCODING", env)
+        if not real:
+            env.update(LC_ALL="C", LANG="C", PYTHONCOERCECLOCALE="0")
+        child = "\n".join([
+            "import json, sys",
+            "sys.path.insert(0, %r)" % os.path.dirname(SCRIPT),
+            "import mirror",
+            "before = (sys.stdout.encoding, sys.stderr.encoding, sys.stdin.encoding, sys.flags.utf8_mode)",
+            "" if real else "sys.platform = 'win32'",
+            "said, real_say = [], mirror.say",
+            "def spy(msg=''):",
+            "    said.append((sys.stdout.encoding.lower(), sys.stderr.encoding.lower(), sys.stdin.encoding.lower()))",
+            "    real_say(msg)",
+            "mirror.say = spy",
+            "rc = mirror.main(['status'])",
+            "mirror.say('arrow: a \\u2192 b')",
+            "sys.stderr.write('arrow: c \\u2192 d\\n'); sys.stderr.flush()",
+            "got = sys.stdin.readline()",
+            "mirror.say('read: ' + ' '.join('%04x' % ord(c) for c in got.rstrip('\\r\\n')))",
+            "mirror.say('lone: \\udcff')",
+            "print('lone print: \\udcff', flush=True)",
+            "sys.stderr.write('lone err: \\udcff\\n'); sys.stderr.flush()",
+            "real_say('seen: ' + json.dumps([before, rc, said[0] if said else None]))",
+        ])
+        with tempfile.TemporaryDirectory() as home:
+            env.update(HOME=home, USERPROFILE=home, WSM_HOME=os.path.join(home, "wsm"))
+            out = subprocess.run([sys.executable, "-X", "utf8=0", "-c", child], input="→x\n".encode("utf-8"),
+                                 capture_output=True, timeout=60, env=env)       # bytes: read raw, decoded by no one
+            self.assertEqual(os.listdir(home), [])
+        lines, err = out.stdout.splitlines(), out.stderr.splitlines()
+        self.assertEqual(out.returncode, 0, (out.stdout, out.stderr))
+        # The child's streams were not UTF-8 before the first act (the world is the one the row names) ...
+        seen = lines[-1].decode("ascii")
+        self.assertTrue(seen.startswith("seen: ["), seen)
+        before, rc, first = json.loads(seen[len("seen: "):])
+        self.assertEqual(before[3], 0, "Python's UTF-8 mode was on")
+        self.assertNotIn(before[0].lower().replace("-", ""), ("utf8",), before)
+        # ... and were UTF-8, all three, when the first-act stop was said, which ended with its own code.
+        self.assertEqual(first, ["utf-8", "utf-8", "utf-8"])
+        self.assertEqual(rc, 3)
+        # A character outside the code page, written whole on standard output and standard error; read whole from
+        # standard input; one no stream can write, in a replacement form, never an error.
+        self.assertIn(b"arrow: a \xe2\x86\x92 b", lines)
+        self.assertIn(b"arrow: c \xe2\x86\x92 d", err)
+        self.assertIn(b"read: 2192 0078", lines)
+        self.assertIn(b"lone: \\udcff", lines)
+        self.assertIn(b"lone print: \\udcff", lines)
+        self.assertIn(b"lone err: \\udcff", err)
+        # The forms last: the stop line is M208's, first; every text call of the suite names its encoding.
+        self.assertTrue(lines[0].startswith(b"Stopped: Windstorm Mirror for GitHub "), lines[0])
+        import ast
+        lacking = [n.lineno for n in ast.walk(ast.parse(fread(os.path.abspath(__file__))))
+                   if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                   and getattr(n.func.value, "id", None) == "subprocess"
+                   and {k.arg for k in n.keywords} & {"text", "universal_newlines"}
+                   and "encoding" not in {k.arg for k in n.keywords}]
+        self.assertEqual(lacking, [], "a subprocess call reads text in the system's encoding")
+
+    @plants(5)
+    def test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell(self):
+        """M223: every line that starts the tool for a Windows person or their agent is written for that system's
+        own shells: SKILL.md's Windows form of M (py -3, its python fallback, the path in double quotes) and the
+        README's PowerShell lines. On every leg, each such line, and the README's git and claude lines a Windows
+        person also pastes, joins nothing with && or ||, has no setting in front and no $( form, and the PowerShell
+        lines hold no bash ~ path. On the Windows job each is RUN in Windows PowerShell 5.1 and in PowerShell 7,
+        from a folder in a home whose path holds a space: the tool's lines reach its first act (the one stop line,
+        naming its version, ending with 3), and the system line prints text. Elsewhere that half is not run here:
+        a shell stood in for on another system proves nothing."""
+        flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
+        skill = flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")))
+        readme = fread(os.path.join(ROOT, "README.md"))
+        forms = re.search(r"On Windows, `M` means `([^`]+)`, with the path in double quotes: .*? If `py` is not "
+                          r"found, use `([^`]+)` instead\.", skill)
+        self.assertIsNotNone(forms, "SKILL.md gives no Windows form of M: an agent on Windows would run python3, "
+                                    "which a stock Windows hands to the Microsoft Store")
+        m_py, m_python = forms.groups()
+        self.assertEqual((m_py, m_python), ('py -3 -I "<that path>"', 'python -I "<that path>"'))
+        ps = [line for b in re.findall(r"```powershell\n(.*?)```", readme, re.S) for line in b.splitlines()
+              if line.strip()]
+        system = ("(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + "
+                  "(Get-CimInstance Win32_OperatingSystem).Version")
+        version = "py -3 -I scripts\\mirror.py --version"
+        self.assertEqual(ps, [system, version])
+        self.assertIn("If `py` is not found, use `python` in its place.", flat(readme))
+        fallback = "python -I scripts\\mirror.py --version"
+        pasted = [line for b in re.findall(r"```bash\n(.*?)```", readme, re.S) for line in b.splitlines()
+                  if line.split()[:1] in (["git"], ["claude"])]
+        self.assertTrue(pasted, "the README's git clone and claude plugin lines were not found")
+
+        def faults(line, powershell):
+            return [what for what, bad in (("joined with && or ||", "&&" in line or "||" in line),
+                                           ("a $( form", "$(" in line),
+                                           ("a setting in front", re.match(r"\s*[A-Za-z_]\w*=\S*\s", line)),
+                                           ("a bash ~ path", powershell and re.search(r"(^|\s)~[/\\]", line)))
+                    if bad]
+        for line in [m_py, m_python, fallback] + ps:
+            self.assertEqual(faults(line, True), [], line)
+        for line in pasted:
+            self.assertEqual(faults(line, False), [], line)
+        for case, line in (("joined with &&", "py -3 -I scripts\\mirror.py setup && py -3 -I scripts\\mirror.py go"),
+                           ("joined with ||", "py -3 -I scripts\\mirror.py status || exit 1"),
+                           ("a setting in front", "WSM_HOME=C:\\x py -3 -I scripts\\mirror.py status"),
+                           ("a $( form", "py -3 -I $(Get-Location)\\scripts\\mirror.py status"),
+                           ("a bash ~ path", "py -3 -I ~/.local/share/windstorm-mirror/mirror.py status")):
+            planted_refused(case, faults(line, True))
+
+        if sys.platform != "win32":
+            print("\nG1.28 (M223): the PowerShell half is not run here; the Windows job runs it, in Windows "
+                  "PowerShell 5.1 and PowerShell 7", flush=True)
+            return
+        home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
+        TEMPS.append(home)
+        folder = os.path.join(home, "the skill")
+        os.makedirs(os.path.join(folder, "scripts"))
+        script = os.path.join(folder, "scripts", "mirror.py")
+        shutil.copy2(SCRIPT, script)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        stop = f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet"
+        for exe in ("py", "python"):
+            which = subprocess.run([exe, "-3", "-c", "import sys; print(sys.executable, sys.version.split()[0])"]
+                                   if exe == "py" else
+                                   [exe, "-c", "import sys; print(sys.executable, sys.version.split()[0])"],
+                                   capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=folder,
+                                   stdin=subprocess.DEVNULL, timeout=60)
+            print(f"\nG1.28 (M223): {exe} runs {which.stdout.strip() or which.stderr.strip()}", flush=True)
+        tool_lines = [version, fallback, m_py.replace("<that path>", script) + " setup --dry-run",
+                      m_python.replace("<that path>", script) + " setup --dry-run"]
+        for name, exe in (("Windows PowerShell 5.1", "powershell.exe"), ("PowerShell 7", "pwsh")):
+            self.assertTrue(shutil.which(exe), f"{name} ({exe}) is not on this system")
+
+            def ps_run(line):
+                return subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", f"{line}; exit $LASTEXITCODE"],
+                                      capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=folder,
+                                      stdin=subprocess.DEVNULL, timeout=120)
+            for line in tool_lines:
+                r = ps_run(line)
+                self.assertEqual(r.returncode, 3, (name, line, r.stdout, r.stderr))
+                self.assertIn(stop, r.stdout, (name, line, r.stdout, r.stderr))
+            r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", system], capture_output=True,
+                               encoding="utf-8", errors="replace", env=env, cwd=folder, stdin=subprocess.DEVNULL,
+                               timeout=120)
+            self.assertEqual(r.returncode, 0, (name, system, r.stdout, r.stderr))
+            self.assertIn("Windows", r.stdout, (name, system, r.stdout, r.stderr))
+            print(f"G1.28 (M223): {name}: {len(tool_lines)} lines reached the stop with 3; the system line said "
+                  f"{r.stdout.strip()!r}", flush=True)
 
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
@@ -2581,7 +2746,7 @@ class G1(unittest.TestCase):
 
         def run(sh, line, key, what, env=None):
             """The line as printed, in one shell, from an empty folder: it ends 0 and writes nothing where it ran."""
-            r = subprocess.run([sh, "-c", line], cwd=here, capture_output=True, text=True,
+            r = subprocess.run([sh, "-c", line], cwd=here, capture_output=True, encoding="utf-8", text=True,
                                env=env or dict(os.environ), stdin=subprocess.DEVNULL)
             self.assertEqual(r.returncode, 0, f"{key} x {what} in {sh}: {line}\n{r.stderr}")
             self.assertEqual(os.listdir(here), [], f"{key} x {what} in {sh}: it wrote where it ran")
@@ -3562,7 +3727,7 @@ class World:
         env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.http://127.0.0.1:{self.port}/.extraheader",
                    GIT_CONFIG_VALUE_0=hdr, GIT_TERMINAL_PROMPT="0")
         out = subprocess.run(["git", "ls-remote", f"http://127.0.0.1:{self.port}/mirror/{name}.git"],
-                             env=env, capture_output=True, text=True)
+                             env=env, capture_output=True, encoding="utf-8", text=True)
         return {r: s for s, r in (line.split("\t") for line in out.stdout.splitlines()) if not r.endswith("^{}") and r != "HEAD"}
 
     def gh_refs(self, full):
@@ -3953,7 +4118,7 @@ class G3(unittest.TestCase):
                 self.assertFalse(os.path.exists(ran), "the fetch went over ssh")
                 self.assertNotEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
                 listed = subprocess.run(["git", "config", "--global", "--get-regexp", "insteadof"], capture_output=True,
-                                        text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL=gc))
+                                        encoding="utf-8", text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL=gc))
                 self.assertIn(f"{base}/someone/alpha.git", listed.stdout)    # the step names the line to take out
                 os.remove(gc)
                 rc, out = w.sync()
@@ -3968,7 +4133,7 @@ class G3(unittest.TestCase):
                 self.assertIn("the address git would use for GitHub could not be read (fatal: bad config line 1", out)
                 self.assertIn("This command shows the git setting it stops at; with that line mended, the next sync refreshes "
                               "it:\n    git config --global --list", out)
-                shown = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, text=True,
+                shown = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, encoding="utf-8", text=True,
                                        env=dict(os.environ, GIT_CONFIG_GLOBAL=gc))
                 self.assertIn(f"bad config line 1 in file {gc}", shown.stderr)
                 os.remove(gc)
@@ -4384,7 +4549,7 @@ class G3(unittest.TestCase):
             capture_output=True).returncode in (0, 1)
         probe = subprocess.run([sys.executable, "-I", "-c", "import sys; print(sys.getfilesystemencoding())"],
                                env=dict({k: v for k, v in os.environ.items() if not k.startswith(("LC_", "LANG"))},
-                                        LANG="en_US.ISO-8859-1", LOCPATH=loc), capture_output=True, text=True).stdout
+                                        LANG="en_US.ISO-8859-1", LOCPATH=loc), capture_output=True, encoding="utf-8", text=True).stdout
         if probe.strip() != "iso8859-1":
             if sys.platform.startswith("linux") and os.environ.get("WSM_REQUIRE_GITEA"):
                 raise AssertionError(f"a Latin-1 language could not be made here (localedef: {made}): {probe!r}")
@@ -5266,7 +5431,7 @@ class G4(unittest.TestCase):
             self.assertEqual(len(w.gh.log), asked, "GitHub was asked before the reset")
             # 3. Nor by a fresh process: the timer's own run after a restart of the service or the computer.
             r = subprocess.run([sys.executable, "-I", w.p["script"], "sync", "--from-timer"], env=dict(os.environ),
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, encoding="utf-8", text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("spent until", r.stdout)
             self.assertEqual(len(w.gh.log), asked, "a fresh process asked GitHub before the reset")
@@ -5527,7 +5692,7 @@ class G5(unittest.TestCase):
             self.assertEqual(w.first_sync()[0], 0)
             cache = next(os.path.join(w.p["cache"], d) for d in os.listdir(w.p["cache"]))
             g = lambda *a: subprocess.run(["git", "--git-dir", cache, *a], check=True, capture_output=True, input="",
-                                          text=True, env=dict(os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.invalid",
+                                          encoding="utf-8", text=True, env=dict(os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.invalid",
                                                               GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.invalid")).stdout.strip()
             main = g("rev-parse", "refs/heads/main")
             lone = g("commit-tree", "-m", "only a kept ref reaches me", g("mktree", "--missing"))
@@ -5572,9 +5737,9 @@ class G5(unittest.TestCase):
             for d in os.listdir(w.p["cache"]):
                 cache = os.path.join(w.p["cache"], d)
                 url = subprocess.run(["git", "--git-dir", cache, "config", "remote.github.pushurl"],
-                                     capture_output=True, text=True).stdout.strip()
+                                     capture_output=True, encoding="utf-8", text=True).stdout.strip()
                 self.assertEqual(url, mirror.NO_PUSH)
-                out = subprocess.run(["git", "--git-dir", cache, "push", "github", "HEAD"], capture_output=True, text=True)
+                out = subprocess.run(["git", "--git-dir", cache, "push", "github", "HEAD"], capture_output=True, encoding="utf-8", text=True)
                 self.assertNotEqual(out.returncode, 0)
             self.assertEqual(w.gh.writes(), [])
 
@@ -6207,7 +6372,7 @@ class G6(unittest.TestCase):
         no user bus), that is 2 both ways; past them, 0."""
         home = tempfile.mkdtemp(prefix="wsm-pipe-")
         TEMPS.append(home)
-        read = subprocess.run([sys.executable, "-I", SCRIPT, "setup", "--dry-run"], capture_output=True, text=True,
+        read = subprocess.run([sys.executable, "-I", SCRIPT, "setup", "--dry-run"], capture_output=True, encoding="utf-8", text=True,
                               timeout=120, env=dict(os.environ, WSM_HOME=home))
         self.assertIn(read.returncode, (0, 2), read.stdout + read.stderr)
         if read.returncode == 2:            # 2 only from a floor's own line, read here as the tool reads it
@@ -6229,7 +6394,7 @@ class G6(unittest.TestCase):
         os.close(r)                                   # the reader is gone before the first word
         try:
             pr = subprocess.run([sys.executable, "-I", SCRIPT, "setup", "--dry-run"], stdout=w, stderr=subprocess.PIPE,
-                                text=True, timeout=120, env=dict(os.environ, WSM_HOME=home))
+                                encoding="utf-8", text=True, timeout=120, env=dict(os.environ, WSM_HOME=home))
         finally:
             os.close(w)
         self.assertEqual(pr.returncode, read.returncode, pr.stderr)
@@ -7147,7 +7312,7 @@ class G6(unittest.TestCase):
                                 self.assertNotIn(never, out)
                 finally:
                     step = last.split("give it back its mode: ", 1)[1].split("; then run", 1)[0]   # as printed
-                    ran = subprocess.run(step, shell=True, capture_output=True, text=True)   # the step, as printed
+                    ran = subprocess.run(step, shell=True, capture_output=True, encoding="utf-8", text=True)   # the step, as printed
                     if ran.returncode:
                         os.chmod(folder, mode)
                 self.assertEqual((ran.returncode, ran.stderr), (0, ""))
@@ -7983,12 +8148,12 @@ def bare_home(root, name, with_commit=False):
 def git_all_refs(path):
     """Every ref a bare folder holds, as git holds it: {name: commit or tag object}."""
     out = subprocess.run(["git", "--git-dir", path, "for-each-ref", "--format=%(objectname) %(refname)"],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, encoding="utf-8", text=True, check=True).stdout
     return dict(reversed(l.split(" ", 1)) for l in out.splitlines())
 
 
 def lsremote(path):
-    out = subprocess.run(["git", "ls-remote", path], capture_output=True, text=True).stdout
+    out = subprocess.run(["git", "ls-remote", path], capture_output=True, encoding="utf-8", text=True).stdout
     return {r: s for s, r in (l.split("\t") for l in out.splitlines()) if r.startswith(("refs/heads/", "refs/tags/"))}
 
 
@@ -8179,7 +8344,7 @@ class G7(unittest.TestCase):
             listing = [l for l in out.splitlines() if l.startswith("  git ") and " for-each-ref " in l]
             self.assertEqual(len(listing), 1, out)
             listed = subprocess.run(["bash", "-c", listing[0].strip()],
-                                    capture_output=True, text=True, cwd=root, stdin=subprocess.DEVNULL)
+                                    capture_output=True, encoding="utf-8", text=True, cwd=root, stdin=subprocess.DEVNULL)
             for b in hidden:
                 self.assertIn("refs/heads/" + b, listed.stdout)                  # that line lists each, as git holds it
             self.assertIn("Run each git line above as it stands, in a terminal", out)
@@ -8189,7 +8354,7 @@ class G7(unittest.TestCase):
             here = tempfile.mkdtemp(prefix="wsm-shell-")
             TEMPS.append(here)
             for l in lines:
-                r = subprocess.run(["bash", "-c", l.strip()], cwd=here, capture_output=True, text=True,
+                r = subprocess.run(["bash", "-c", l.strip()], cwd=here, capture_output=True, encoding="utf-8", text=True,
                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL)
                 self.assertEqual(r.returncode, 0, (l, r.stderr))
             self.assertEqual(os.listdir(here), [], "a command inside a name ran")
@@ -8323,7 +8488,7 @@ class G7(unittest.TestCase):
             TEMPS.append(here)
             road = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="1",
                         GIT_CONFIG_KEY_0=f"url.{home}.insteadOf", GIT_CONFIG_VALUE_0=url)
-            r = subprocess.run(["bash", "-c", lines[0].strip()], cwd=here, capture_output=True, text=True, env=road,
+            r = subprocess.run(["bash", "-c", lines[0].strip()], cwd=here, capture_output=True, encoding="utf-8", text=True, env=road,
                                stdin=subprocess.DEVNULL)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(os.listdir(here), [])
@@ -8347,7 +8512,7 @@ class G7(unittest.TestCase):
             far = tempfile.mkdtemp(prefix="wsm-far-")
             TEMPS.append(far)
             g = lambda *a: subprocess.run(["git", "-C", far, "-c", "user.email=a@example.invalid", "-c", "user.name=a",
-                                           *a], check=True, capture_output=True, text=True)
+                                           *a], check=True, capture_output=True, encoding="utf-8", text=True)
             g("init", "-q", "-b", "main")
             with open(os.path.join(far, "README"), "w") as fh:
                 fh.write("theirs\n")
@@ -8358,7 +8523,7 @@ class G7(unittest.TestCase):
             g("push", "-q", full, "refs/heads/main:refs/heads/main", "refs/heads/theirs:refs/heads/theirs",
               "refs/tags/v1:refs/tags/v1")
             before = git_all_refs(full)
-            r = subprocess.run(["bash", "-c", lines[0].strip()], cwd=here, capture_output=True, text=True,
+            r = subprocess.run(["bash", "-c", lines[0].strip()], cwd=here, capture_output=True, encoding="utf-8", text=True,
                                env=dict(road, GIT_CONFIG_KEY_0=f"url.{full}.insteadOf"), stdin=subprocess.DEVNULL)
             self.assertNotEqual(r.returncode, 0, r.stderr)
             after = git_all_refs(full)
@@ -8625,7 +8790,7 @@ class Stranger:
         cmd = [py, "-I", "-c", STRANGER, str(port)]
         if as_account:
             cmd = ["sudo", "-n", "-u", as_account, *cmd]
-        self.pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd="/")
+        self.pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", text=True, cwd="/")
         first = self.pr.stdout.readline()
         who = as_account or "this account"
         if not first.startswith("LISTENING"):
@@ -8699,7 +8864,7 @@ def other_account():
         if os.environ.get("CI"):
             raise AssertionError("CI runs G8.7 with another account: WSM_OTHER_ACCOUNT is not set")
         return None
-    out = subprocess.run(["sudo", "-n", "-u", name, "true"], capture_output=True, text=True)
+    out = subprocess.run(["sudo", "-n", "-u", name, "true"], capture_output=True, encoding="utf-8", text=True)
     if out.returncode != 0:
         raise AssertionError(f"WSM_OTHER_ACCOUNT={name}, and sudo -n -u {name} does not run: {out.stderr[-200:]}")
     return name
@@ -10845,7 +11010,7 @@ class G9(unittest.TestCase):
                             self.assertEqual(h.units_up, set(), out)
                             # the line exactly as printed, run as a person pastes it into a shell
                             ran = subprocess.run(said[0].rsplit("when you want: ", 1)[1], shell=True,
-                                                 capture_output=True, text=True)
+                                                 capture_output=True, encoding="utf-8", text=True)
                             self.assertEqual((ran.returncode, ran.stderr), (0, ""))
                             self.assertFalse(os.path.lexists(link))
                         else:
@@ -11003,7 +11168,7 @@ class G9(unittest.TestCase):
                             # the line as printed, run as a person pastes it into a shell: the link goes, and a
                             # second uninstall says nothing of it
                             ran = subprocess.run(said[0].rsplit("when you want: ", 1)[1], shell=True,
-                                                 capture_output=True, text=True)
+                                                 capture_output=True, encoding="utf-8", text=True)
                             self.assertEqual((ran.returncode, ran.stderr), (0, ""))
                             self.assertFalse(os.path.lexists(link))
                             rc2, out2 = quiet(mirror.main, ["uninstall"])
@@ -11155,7 +11320,7 @@ class G9(unittest.TestCase):
             self.assertIn(f"self-update: {mirror.VERSION} to v0.2.0, replaced whole", out)
             self.assertIn("v0.2.0 pins Gitea 28.9.0: run upgrade-forge when you choose", out)
             self.assertEqual(fread_bytes(target), new)
-            ran = subprocess.run([sys.executable, "-I", target, "--version"], capture_output=True, text=True)
+            ran = subprocess.run([sys.executable, "-I", target, "--version"], capture_output=True, encoding="utf-8", text=True)
             self.assertIn("0.2.0", ran.stdout)
             self.assertEqual((mirror.sha256_of(w.p["bin"]), mirror.load_json(w.p["state"], {})["gitea"]), (binary, gitea_ver),
                              "the self-update changed the forge")
@@ -11500,7 +11665,7 @@ class G9(unittest.TestCase):
         home = os.path.join(cc, "home")
         env = dict(os.environ, HOME=home, WSM_HOME=os.path.join(cc, "wsm"), XDG_CONFIG_HOME=os.path.join(home, ".config"))
         for cmd in (["status"], ["sync"], ["setup"], ["uninstall"]):
-            r = subprocess.run([sys.executable, "-I", here, *cmd], env=env, capture_output=True, text=True, timeout=60)
+            r = subprocess.run([sys.executable, "-I", here, *cmd], env=env, capture_output=True, encoding="utf-8", text=True, timeout=60)
             self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
             self.assertIn(f"in a folder Claude Code set aside when its plugin was removed or updated ({ver})", r.stdout)
             self.assertIn("Nothing was done. Nothing of the skill's is set up on this computer; to use it, install "
@@ -11509,13 +11674,13 @@ class G9(unittest.TestCase):
         own = os.path.join(env["WSM_HOME"], "data", "mirror.py")
         os.makedirs(os.path.dirname(own))
         shutil.copyfile(mirror.__file__, own)
-        r = subprocess.run([sys.executable, "-I", here, "uninstall"], env=env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", here, "uninstall"], env=env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(r.returncode, 3, r.stdout)
         self.assertIn(f"The skill set up on this computer is {own}; run it there: python3 -I {own} uninstall",
                       r.stdout)
         self.assertTrue(os.path.exists(own), "nothing removed")
         os.remove(os.path.join(ver, ".orphaned_at"))
-        r = subprocess.run([sys.executable, "-I", here, "status"], env=env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", here, "status"], env=env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertNotIn("set aside", r.stdout)
 
         with World(self) as w:
@@ -12555,7 +12720,7 @@ class G10(unittest.TestCase):
             hits = labels_found({"planted.md": "a first line\n" + line + "\n"}, ours)
             self.assertIn(("planted.md:2", i), hits, f"pattern {i}: the reader misses a planted line")
             planted_refused(f"pattern {i} of {len(ours)}", [w for w, n in hits if n == i])
-        files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split()
+        files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, encoding="utf-8", text=True).stdout.split()
         if not files:                                  # a copy with no .git (a test box): every file but caches
             files = [os.path.relpath(os.path.join(d, n), ROOT) for d, ds, ns in os.walk(ROOT)
                      for n in ns if "__pycache__" not in d and not n.endswith(".pyc")]
@@ -12640,7 +12805,7 @@ class G10(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
                        GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-            g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, text=True,
+            g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, encoding="utf-8", text=True,
                                           env=env).stdout.strip()
             g("init", "-q"); g("commit", "-q", "--allow-empty", "-m", "one"); first = g("rev-parse", "HEAD")
             g("commit", "-q", "--allow-empty", "-m", "two"); g("tag", "-a", "v0.1.0", "-m", "0.1.0")
@@ -12675,7 +12840,7 @@ class G10(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
                        GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-            g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, text=True,
+            g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, encoding="utf-8", text=True,
                                           env=env).stdout.strip()
             def label(ver):
                 os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
@@ -12979,7 +13144,7 @@ def git_commit_of(root):
     """The commit a ref points to in the clone at `root` (an annotated tag peeled to its commit), or None."""
     def commit_of(ref):
         r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "-q", ref + "^{commit}"],
-                           capture_output=True, text=True)
+                           capture_output=True, encoding="utf-8", text=True)
         return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
     return commit_of
 
@@ -12989,7 +13154,7 @@ def git_label_of(root):
     could not be read (no such commit or file, not JSON, no string version)."""
     def label_of(sha):
         r = subprocess.run(["git", "-C", root, "show", sha + ":.claude-plugin/plugin.json"],
-                           capture_output=True, text=True)
+                           capture_output=True, encoding="utf-8", text=True)
         try:
             got = json.loads(r.stdout).get("version") if r.returncode == 0 else None
         except (ValueError, AttributeError):
@@ -13326,7 +13491,7 @@ class Promises(unittest.TestCase):
                 mutate(d)
                 for g, words in want.items():
                     r = subprocess.run([sys.executable, "-I", os.path.join(d, "tests", "test_mirror.py"), "--gate-only", g],
-                                       capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=300)
+                                       capture_output=True, encoding="utf-8", text=True, env=env, stdin=subprocess.DEVNULL, timeout=300)
                     said = r.stdout + r.stderr[-3000:]
                     if words is None:
                         self.assertEqual(r.returncode, 0, f"{case}: {g} refused a tree that offers nothing\n{said}")
@@ -13401,7 +13566,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(fread(SUITE_GITCONFIG), "")
         self.assertEqual([k for k in SESSION_AND_MOVED if k in os.environ], [])
         self.assertTrue(mirror.paths()["data"].startswith(SUITE_HOME + os.sep), mirror.paths()["data"])
-        read = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, text=True)
+        read = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, encoding="utf-8", text=True)
         self.assertEqual((read.stdout, read.stderr), ("", ""), "git reads a global config that is not the empty one")
         d = tempfile.mkdtemp(prefix="wsm-t6-")
         self.addCleanup(shutil.rmtree, d, True)
@@ -13413,7 +13578,7 @@ class Strand(unittest.TestCase):
             return        # git older than 2.32 reads the home's config, and the home is the suite's own and empty
         saved = os.environ.pop("GIT_CONFIG_GLOBAL")
         try:
-            dropped = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, text=True)
+            dropped = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, encoding="utf-8", text=True)
             self.assertNotEqual(dropped.returncode, 0, "a git call that drops GIT_CONFIG_GLOBAL does not fail")
             self.assertIn("bad config", dropped.stderr)
             self.assertIsNone(git_commit_of(d)("HEAD"), "git_commit_of read the home's config and went on")
@@ -13473,7 +13638,7 @@ class Strand(unittest.TestCase):
         for case, extra in (("the flag with a test's name beside it", ["G1"]),
                             ("the flag with --gate-only beside it", ["--gate-only", "test_T3_a_commits_checks_run_once"])):
             r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), APART_FLAG, *extra],
-                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                               capture_output=True, encoding="utf-8", text=True, stdin=subprocess.DEVNULL, timeout=120,
                                env={k: v for k, v in os.environ.items() if k != "WSM_TEST_REPORT"})
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr[-800:])
             planted_refused(case, r.stderr.strip())
@@ -13545,7 +13710,7 @@ class Strand(unittest.TestCase):
                 planted_refused(case, gate_lines)
         # The flag takes nothing else.
         r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), WINDOWS_FLAG, "G1"],
-                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                           capture_output=True, encoding="utf-8", text=True, stdin=subprocess.DEVNULL, timeout=120,
                            env={k: v for k, v in os.environ.items() if k != "WSM_TEST_REPORT"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr[-800:])
         planted_refused("the Windows job's flag with a test's name beside it", r.stderr.strip())
@@ -13600,7 +13765,7 @@ class Strand(unittest.TestCase):
             env["WSM_OUTCOME"] = seen
             r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
                                 *[f"{tests[n].__name__}.{n}" for n in sorted(want)]],
-                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=1800)
+                               capture_output=True, encoding="utf-8", text=True, env=env, stdin=subprocess.DEVNULL, timeout=1800)
             outcome = jload(seen)
         planted = PLANTED_LINE.findall(r.stderr)
         not_here = NOT_REFUSED_HERE_LINE.findall(r.stderr)
@@ -13628,7 +13793,7 @@ class Strand(unittest.TestCase):
             env.update(TMPDIR=d, HOME=d)
             quiet_run = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
                                         "Package.test_the_script_and_the_plugin_carry_the_same_version"],
-                                       capture_output=True, text=True, env=env, cwd=d, stdin=subprocess.DEVNULL,
+                                       capture_output=True, encoding="utf-8", text=True, env=env, cwd=d, stdin=subprocess.DEVNULL,
                                        timeout=300)
             self.assertEqual(quiet_run.returncode, 0, quiet_run.stderr[-2000:])
             self.assertEqual(os.listdir(d), [], "a run without WSM_OUTCOME wrote a file")
@@ -13696,7 +13861,7 @@ class Strand(unittest.TestCase):
                 copy = os.path.join(d, "tests", "test_mirror.py")
                 with open(copy, "w", encoding="utf-8") as f:
                     f.write(text)
-                r = subprocess.run([sys.executable, "-I", copy, "--gate-only", name], capture_output=True, text=True,
+                r = subprocess.run([sys.executable, "-I", copy, "--gate-only", name], capture_output=True, encoding="utf-8", text=True,
                                    env=env, stdin=subprocess.DEVNULL, timeout=300)
                 said = r.stdout + r.stderr[-2000:]
                 if case.startswith("left as it is"):
@@ -13891,12 +14056,15 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
-                 "test_T12_the_windows_job_is_counted_test_by_test_in_the_join")
+                 "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
+                 "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
 # from every Windows report by name. The rest of the suite does not run on Windows yet.
 WINDOWS_FLAG = "--windows-job"
-WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",)
+WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
+               "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
+               "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
 
 
 def join_reports(paths, expect, windows=0):

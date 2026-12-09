@@ -7235,6 +7235,13 @@ def main(argv=None):
     # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
     # read or made before it: no lock, no process asked after, no folder.
     if sys.platform == "win32":
+        # G1.28 (M211): first, the streams. Windows gives a pipe its code page (cp1252 on GitHub's runner),
+        # which cannot write most of the world's characters; UTF-8 can, and a character no stream can write
+        # (half of a pair) is written in a backslash form, never an error.
+        for stream, errors in ((sys.stdout, "backslashreplace"), (sys.stderr, "backslashreplace"),
+                               (sys.stdin, "strict")):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors=errors)
         say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
             "there. Nothing was made. Windows is planned for version 0.2.0; its date is not set yet. Until then, run "
             "it on Linux or a Mac.")

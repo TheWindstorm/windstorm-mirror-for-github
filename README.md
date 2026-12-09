@@ -416,6 +416,23 @@ Open an issue at https://github.com/TheWindstorm/windstorm-mirror-for-github/iss
 - your system and its version (on a Mac, `sw_vers`; on Linux, the first lines of `/etc/os-release`),
   `python3 --version`, `claude --version`, and the skill's version, from the line below that fits.
 
+On Windows, in PowerShell, give instead: the exit code (`$LASTEXITCODE` right after the command); your system and
+its version, from the line below; `py -3 --version`; `claude --version`; and the skill's version, from the line
+after it.
+
+```powershell
+(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).Version
+```
+
+```powershell
+py -3 -I scripts\mirror.py --version
+```
+
+Run that one in the folder you cloned the skill into. This version does not run on Windows: it prints one line that
+names the skill's version and says so, and ends with 3. If `py` is not found, use `python` in its place. If `python`
+opens the Microsoft Store or says Python was not found, Python is not installed; it comes from
+https://www.python.org/downloads/windows/.
+
 The skill's version, once setup has run:
 
 ```bash

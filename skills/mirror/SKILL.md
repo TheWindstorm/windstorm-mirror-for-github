@@ -15,6 +15,12 @@ The whole tool is one script: `scripts/mirror.py`, two levels above this skill's
 `~/.local/share/windstorm-mirror/mirror.py` (Linux) or `~/Library/Application Support/windstorm-mirror/mirror.py`
 (macOS; that path holds a space, so in a command it is quoted, as the tool prints it); the timer runs that copy.
 
+On Windows, `M` means `py -3 -I "<that path>"`, with the path in double quotes: `py` is the launcher that Python's
+installer from python.org puts there. If `py` is not found, use `python -I "<that path>"` instead. If `python` opens
+the Microsoft Store or says Python was not found, Python is not installed: tell the person to install it from
+https://www.python.org/downloads/windows/, and stop. This version does not run on Windows: every command stops at
+once with one line that says so and ends with 3. Give the person that line whole, and stop.
+
 ## The order
 
 **Step 0.** If your person reaches you through OpenClaw, Hermes or any other gateway or chat app,
