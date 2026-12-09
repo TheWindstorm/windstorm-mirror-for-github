@@ -1970,15 +1970,23 @@ class G1(unittest.TestCase):
         with Home(linger="yes") as h, contextlib.ExitStack() as stack:
             os.environ["WSM_GITHUB_API"] = "http://127.0.0.1:9"     # status reads the latest release: not here
             stack.callback(os.environ.pop, "WSM_GITHUB_API", None)
+
+            def status():
+                # status is a process of its own: the door read setup made in this process a moment ago is not
+                # reused (seen on a GitHub runner: the forge answered within that read's 2 s, and status said it
+                # did not answer)
+                mirror.DOOR_SEEN.clear()
+                return quiet(mirror.main, ["status"])
+
             p = mirror.paths()
             setup(h)
             h.start_forge()             # the forge answers, so the folders' lines are status's only problems
             data, conf = os.path.abspath(p["data"]), os.path.abspath(p["conf"])
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual((rc, [x for x in out.splitlines() if x.startswith("problem: ")]), (0, []), out)
             for d in (data, conf):
                 os.chmod(d, 0o755)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual(rc, 1, out)
             for d in (data, conf):
                 self.assertIn(f"problem: {d} is open to other accounts on this computer (mode 755), and what it holds "
@@ -1989,12 +1997,12 @@ class G1(unittest.TestCase):
             self.assertEqual(mode(data), 0o700, out)
             self.assertIn(closed_line(data, 0o755), out)
             self.assertNotIn(f"{conf} was open", out)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertEqual(rc, 0, out)
             self.assertNotIn(" is open to other accounts on this computer ", out)
             # group-only read counts too (any 0o077 bit): 750 is named
             os.chmod(data, 0o750)
-            rc, out = quiet(mirror.main, ["status"])
+            rc, out = status()
             self.assertIn(f"problem: {data} is open to other accounts on this computer (mode 750)", out)
 
     def test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet(self):
