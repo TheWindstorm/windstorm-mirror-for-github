@@ -2063,6 +2063,94 @@ class G1(unittest.TestCase):
                    and "encoding" not in {k.arg for k in n.keywords}]
         self.assertEqual(lacking, [], "a subprocess call reads text in the system's encoding")
 
+    @plants(5)
+    def test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell(self):
+        """M223: every line that starts the tool for a Windows person or their agent is written for that system's
+        own shells: SKILL.md's Windows form of M (py -3, its python fallback, the path in double quotes) and the
+        README's PowerShell lines. On every leg, each such line, and the README's git and claude lines a Windows
+        person also pastes, joins nothing with && or ||, has no setting in front and no $( form, and the PowerShell
+        lines hold no bash ~ path. On the Windows job each is RUN in Windows PowerShell 5.1 and in PowerShell 7,
+        from a folder in a home whose path holds a space: the tool's lines reach its first act (the one stop line,
+        naming its version, ending with 3), and the system line prints text. Elsewhere that half is not run here:
+        a shell stood in for on another system proves nothing."""
+        flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
+        skill = flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")))
+        readme = fread(os.path.join(ROOT, "README.md"))
+        forms = re.search(r"On Windows, `M` means `([^`]+)`, with the path in double quotes: .*? If `py` is not "
+                          r"found, use `([^`]+)` instead\.", skill)
+        self.assertIsNotNone(forms, "SKILL.md gives no Windows form of M: an agent on Windows would run python3, "
+                                    "which a stock Windows hands to the Microsoft Store")
+        m_py, m_python = forms.groups()
+        self.assertEqual((m_py, m_python), ('py -3 -I "<that path>"', 'python -I "<that path>"'))
+        ps = [line for b in re.findall(r"```powershell\n(.*?)```", readme, re.S) for line in b.splitlines()
+              if line.strip()]
+        system = ("(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + "
+                  "(Get-CimInstance Win32_OperatingSystem).Version")
+        version = "py -3 -I scripts\\mirror.py --version"
+        self.assertEqual(ps, [system, version])
+        self.assertIn("If `py` is not found, use `python` in its place.", flat(readme))
+        fallback = "python -I scripts\\mirror.py --version"
+        pasted = [line for b in re.findall(r"```bash\n(.*?)```", readme, re.S) for line in b.splitlines()
+                  if line.split()[:1] in (["git"], ["claude"])]
+        self.assertTrue(pasted, "the README's git clone and claude plugin lines were not found")
+
+        def faults(line, powershell):
+            return [what for what, bad in (("joined with && or ||", "&&" in line or "||" in line),
+                                           ("a $( form", "$(" in line),
+                                           ("a setting in front", re.match(r"\s*[A-Za-z_]\w*=\S*\s", line)),
+                                           ("a bash ~ path", powershell and re.search(r"(^|\s)~[/\\]", line)))
+                    if bad]
+        for line in [m_py, m_python, fallback] + ps:
+            self.assertEqual(faults(line, True), [], line)
+        for line in pasted:
+            self.assertEqual(faults(line, False), [], line)
+        for case, line in (("joined with &&", "py -3 -I scripts\\mirror.py setup && py -3 -I scripts\\mirror.py go"),
+                           ("joined with ||", "py -3 -I scripts\\mirror.py status || exit 1"),
+                           ("a setting in front", "WSM_HOME=C:\\x py -3 -I scripts\\mirror.py status"),
+                           ("a $( form", "py -3 -I $(Get-Location)\\scripts\\mirror.py status"),
+                           ("a bash ~ path", "py -3 -I ~/.local/share/windstorm-mirror/mirror.py status")):
+            planted_refused(case, faults(line, True))
+
+        if sys.platform != "win32":
+            print("\nG1.28 (M223): the PowerShell half is not run here; the Windows job runs it, in Windows "
+                  "PowerShell 5.1 and PowerShell 7", flush=True)
+            return
+        home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
+        TEMPS.append(home)
+        folder = os.path.join(home, "the skill")
+        os.makedirs(os.path.join(folder, "scripts"))
+        script = os.path.join(folder, "scripts", "mirror.py")
+        shutil.copy2(SCRIPT, script)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        stop = f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet"
+        for exe in ("py", "python"):
+            which = subprocess.run([exe, "-3", "-c", "import sys; print(sys.executable, sys.version.split()[0])"]
+                                   if exe == "py" else
+                                   [exe, "-c", "import sys; print(sys.executable, sys.version.split()[0])"],
+                                   capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=folder,
+                                   stdin=subprocess.DEVNULL, timeout=60)
+            print(f"\nG1.28 (M223): {exe} runs {which.stdout.strip() or which.stderr.strip()}", flush=True)
+        tool_lines = [version, fallback, m_py.replace("<that path>", script) + " setup --dry-run",
+                      m_python.replace("<that path>", script) + " setup --dry-run"]
+        for name, exe in (("Windows PowerShell 5.1", "powershell.exe"), ("PowerShell 7", "pwsh")):
+            self.assertTrue(shutil.which(exe), f"{name} ({exe}) is not on this system")
+
+            def ps_run(line):
+                return subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", f"{line}; exit $LASTEXITCODE"],
+                                      capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=folder,
+                                      stdin=subprocess.DEVNULL, timeout=120)
+            for line in tool_lines:
+                r = ps_run(line)
+                self.assertEqual(r.returncode, 3, (name, line, r.stdout, r.stderr))
+                self.assertIn(stop, r.stdout, (name, line, r.stdout, r.stderr))
+            r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", system], capture_output=True,
+                               encoding="utf-8", errors="replace", env=env, cwd=folder, stdin=subprocess.DEVNULL,
+                               timeout=120)
+            self.assertEqual(r.returncode, 0, (name, system, r.stdout, r.stderr))
+            self.assertIn("Windows", r.stdout, (name, system, r.stdout, r.stderr))
+            print(f"G1.28 (M223): {name}: {len(tool_lines)} lines reached the stop with 3; the system line said "
+                  f"{r.stdout.strip()!r}", flush=True)
+
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
         self.assertGreaterEqual(mirror.FIRST_START_WAIT, 3 * mirror.FIRST_START_SEEN)
@@ -13783,13 +13871,15 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
-                 "test_T12_the_windows_job_is_counted_test_by_test_in_the_join")
+                 "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
+                 "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
 # from every Windows report by name. The rest of the suite does not run on Windows yet.
 WINDOWS_FLAG = "--windows-job"
 WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
-               "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop")
+               "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
+               "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
 
 
 def join_reports(paths, expect, windows=0):
