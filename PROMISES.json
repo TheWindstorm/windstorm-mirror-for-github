@@ -3538,7 +3538,7 @@
    "codon": "G1.27",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G1_27_the_data_and_settings_folders_are_this_accounts_alone",
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), and its cure is code, not text alone, so it holds 0.1.2.",
    "seen": "Seen 2026-12-05 02:48Z on a stock Ubuntu 24.04.5 guest (UMASK 022, HOME_MODE 0750, the person's shell umask 0002), no key, 0.1.0: with WSM_HOME=/var/tmp/wsm-person and its data folder made 775 by the person before setup, setup ended 0 and left it 755, saying nothing of it, and a second account on the guest read the forge's gitea.db whole (2224128 bytes); status ended 0 and named nothing; uninstall kept that folder as it was. With the stock place made 775 before setup, setup left it 755, and the second account was stopped only by the 750 home. Named, not seen tonight: Ubuntu before 21.04 made homes 755, as do many other Linux systems, where the stock place made before setup would be open the same way. A Mac home is 755 but ~/Library is 700, so the Mac place sits under a closed folder. Also seen 2026-12-05 on a Linux computer of ours: a 775 data folder left by an earlier build (a test run of ours before the suite had a home of its own) stood in the stock place; 0.1.0's setup --dry-run refused it as holding things the skill did not make, and changed nothing.",

@@ -871,7 +871,26 @@ def open_folders(p, close=False):
     rec, why = read_made(p)
     own = set(own_roots(p)) | set(rec or {}) | set(load_json(p["state"], {}).get("made_folders") or [])
     lines, accts = [], accounts()
+    # G1.27 (M218): the data and settings folders hold the forge's data, the copies, the keys and the forge's own
+    # secrets, so they are this account's alone (700), not only closed to writing. One of them that is this account's
+    # and open to group or others in any way setup closes, and says so; status names it, with the one step.
+    tight = {os.path.abspath(p["data"]), os.path.abspath(p["conf"])}
     for d in folders_above(p):
+        if d in tight:
+            try:
+                st_ = os.stat(d)
+                wide = st_.st_mode & 0o777 if st_.st_uid == os.getuid() and st_.st_mode & 0o077 else 0
+            except OSError:
+                wide = 0
+            if wide:
+                if close:
+                    os.chmod(d, 0o700)
+                    lines.append(f"{d} was open to other accounts on this computer (mode {wide:o}): setup closed it to "
+                                 "this account alone (700).")
+                else:
+                    lines.append(f"{d} is open to other accounts on this computer (mode {wide:o}), and what it holds is "
+                                 f"this account's alone. The one next step: chmod 700 {shlex.quote(d)}")
+                continue
         try:
             mine = d in own and os.stat(d).st_uid == os.getuid() and os.stat(d).st_mode & 0o022
         except OSError:
