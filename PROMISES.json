@@ -3727,7 +3727,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen on GitHub's runner, run 48466906537 (pull request #276, head 98e01d1): in both Windows jobs, 148881126284 and 148881126287 (windows-2025; Python 3.9 and 3.13), test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone passed by name, with its G6.39 line, and each said 4 of 4 tests named for the Windows job passed; it passed too in the same run's three Ubuntu jobs (Python 3.9, 3.10, 3.13) and its one macOS job (Python 3.9).",
    "moved_by_person": "",
    "exception": "",
    "issue": "#271",
@@ -3870,6 +3870,54 @@
    "moved_why": "By the maintainer's word, 2026-12-08: setup says nothing false in that world, loses nothing and runs nothing it should not, and names the place the person set; 0.1.2 does not wait for it.",
    "seen": "2026-12-08 UTC, on a Linux machine, in the suite's own world with 0.1.2's change that closes open data and settings folders (row M218), setup's download stood in: with WSM_HOME set to a path that did not exist, setup made that folder and the folder above it (755, as this account makes folders) and the data and settings folders in it (700), and said only 'WSM_HOME is set: this skill's folders are under <that path>.', nothing of the folders it made or of their modes.",
    "promise": "When setup makes folders that were not there, it says so in one line in that run, naming each folder it made and its mode; a run that made no folder has no such line. A test holds a setup into a WSM_HOME that did not exist (the line names every folder setup made, each with its mode) and a setup that made nothing (no such line)."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "test": "",
+   "moved_why": "",
+   "id": "M242",
+   "codon": "G1.29",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "stand_in": "Gitea's download site (a server on this computer that sends its answer slowly)",
+   "seen": "2026-12-10 06:45-06:55Z, on a Linux machine: setup run against a stand-in for Gitea's download site that sent 1 byte every 100 s had not ended at 600 s, its part file at 0 bytes. Read in the code: the download's limit is 120 s for each read, with none on the whole, and setup says nothing before it starts. The fault is in v0.1.0 and v0.1.1 as released.",
+   "promise": "Before the download, setup says it is downloading Gitea <version> (about N MB) from <site>. The whole download has a time limit. At the limit setup stops, says how long it waited, and gives its one next step, with nothing run and the part file removed. The README names the limit, and where a person on a slow line can raise it. A test with a slow stand-in site holds the stop, its words and the removed part file."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "test": "",
+   "moved_why": "",
+   "id": "M243",
+   "codon": "G6.1",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "stand_in": "none",
+   "seen": "2026-12-10, in the test suite's timing lines on GitHub's macOS runner (macOS 26, Python 3.9; run 48490163736, job 148958821880): each of 168 status calls took 35.1 to 35.5 s, about 5,900 s of the job's 8,704 s; in the Ubuntu job of the same run no status call took 5 s. The call that waits is not yet named. CI Mac only: not seen on a person's Mac, or in a fresh test account on a Mac.",
+   "promise": "status on a Mac spends no fixed wait that the same status on Linux does not. The call that took 35 s on the CI macOS runner is named by a timing line inside status, written only under the suite's marker; its cure, or the README's words on how long status takes there and why, follows from what that line shows."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "test": "",
+   "moved_why": "",
+   "id": "M244",
+   "codon": "G5.4",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "stand_in": "launchctl and the system's resolver (each a stand-in that never answers)",
+   "seen": "2026-12-10, read in the code of v0.1.1 and of main, not seen on any machine: status makes three calls with no time limit of the tool's own: launchctl print, twice on a Mac (whether this account has a session at the screen, and the sync's next run), and the system's resolver, asked for this computer's own name. If one never answers, status never ends.",
+   "promise": "Each of those calls has a limit of its own, and its read has three answers: read, not there, could not be read. At the limit the read is 'could not be read', said in status's line with the call named, and status goes on to its end. A test with a stand-in launchctl and a stand-in resolver that never answer holds it, red first."
   }
  ],
  "declined": []
