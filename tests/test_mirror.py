@@ -7067,10 +7067,17 @@ class G6(unittest.TestCase):
                 self.assertIn("Taken on again, on your word (--use-this-folder)", out)
                 w.port = int(mirror.ini_value(p["app_ini"], "server", "HTTP_PORT"))
                 end = time.time() + 60                       # the stand-in's service starts the forge on its own
-                rc, out = quiet(mirror.main, ["status"])
+
+                def status():
+                    # status is a process of its own: a door read made in this process a moment ago is not reused,
+                    # so each turn of this wait reads the door afresh (with the read kept 600 s, not 2.0 s, the
+                    # wait never saw the forge come up)
+                    mirror.DOOR_SEEN.clear()
+                    return quiet(mirror.main, ["status"])
+                rc, out = status()
                 while rc != 0 and time.time() < end and "the forge does not answer" in out:
                     time.sleep(1)
-                    rc, out = quiet(mirror.main, ["status"])
+                    rc, out = status()
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(w.sync()[0], 0)
                 now = {r["name"]: w.forge_refs(r["name"]) for r in w.forge_get("/user/repos?limit=50")[1]}
