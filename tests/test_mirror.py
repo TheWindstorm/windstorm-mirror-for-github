@@ -112,6 +112,46 @@ PLANTED_LINE = re.compile(r"^PLANTED (test_\w+) \| ", re.M)
 NOT_REFUSED_HERE_LINE = re.compile(r"^NOT REFUSED HERE (test_\w+) \| ", re.M)
 _written = set()
 
+# The timing lines (2026-12-08): where the suite's time goes, in the job log, so a slow Mac job can be read test by
+# test and a slow call of the tool can be found. Each line carries a test's name, the first word of a command or a
+# phase's own name, and seconds: never an argument, a path or a value the tool read (the log is public). They go to
+# the process's own stderr, so a test that captures stderr never reads one; no test holds a time. A TIMING line is
+# never a pass: the gate and the join count what the runner reports passed, never a name found as text (T13).
+TIMING_LINE = re.compile(r"^TIMING (test_\w+|-)[ :]", re.M)
+TIMING_FLOOR = 20                                     # a test this many seconds or slower writes its line
+TOOL_FLOOR = 5                                        # a call of the tool this many seconds or slower writes its line
+_now_testing = [None]
+
+
+def timing(what, seconds, extra="", lead=None):
+    """One TIMING line for the running test: `what` is a phase's own name, or empty for the whole test."""
+    err = sys.__stderr__
+    if err is None:
+        return
+    name = _now_testing[0] or "-"
+    if lead is None:                                  # inside a test the runner's own line may stand open
+        lead = "\n" if what and name not in _written else ""
+    if what:
+        _written.add(name)
+    err.write(f"{lead}TIMING {name}{' ' + what if what else ''}: {seconds:.1f} s{extra}\n")
+    err.flush()
+
+
+@contextlib.contextmanager
+def timed(phase):
+    """A phase of a slow test, timed whatever its end."""
+    t = time.monotonic()
+    try:
+        yield
+    finally:
+        timing("phase " + phase, time.monotonic() - t)
+
+
+def command_word(args):
+    """The first word of a command the tool was given, when it is a plain command word; nothing else of it."""
+    first = args[0][0] if args and isinstance(args[0], (list, tuple)) and args[0] else ""
+    return first if isinstance(first, str) and re.fullmatch(r"[a-z][a-z-]{0,23}", first) else "(not a command word)"
+
 
 def plants(n):
     """How many planted cases the test below says were refused, each on its own PLANTED line, where every case
@@ -843,10 +883,7 @@ class Home:
         """choose: the person already said yes to lingering (--linger), unless the test says otherwise."""
         if choose and not {"--dry-run", "--linger", "--no-linger"} & set(args):
             args = (*args, "--linger")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = mirror.main(["setup", *args])
-        return rc, out.getvalue()
+        return quiet(mirror.main, ["setup", *args])
 
     def start_forge(self, seconds=None):
         """Start the forge and wait for its first answer, as long as setup itself waits (G1.9). If it stops or does
@@ -860,12 +897,16 @@ class Home:
         self.procs.append(pr)
         STARTED.append(pr)
         port = int(mirror.ini_value(p["app_ini"], "server", "HTTP_PORT"))
-        end = time.monotonic() + seconds
+        started = time.monotonic()
+        end = started + seconds
+        reads = 0
         while True:
             try:
+                reads += 1
                 # the suite's own read of the forge on this computer takes no proxy of the environment (G8.6)
                 urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
                     f"http://127.0.0.1:{port}/api/healthz", timeout=2)
+                timing("forge start to first answer", time.monotonic() - started, f" ({reads} reads)")
                 return port, pr
             except (urllib.error.URLError, OSError):
                 if pr.poll() is not None:
@@ -3625,8 +3666,12 @@ class G2(unittest.TestCase):
 
 def quiet(fn, *args):
     out = io.StringIO()
+    t = time.monotonic()
     with contextlib.redirect_stdout(out):
         rc = fn(*args)
+    took = time.monotonic() - t
+    if fn is mirror.main and took >= TOOL_FLOOR:
+        timing("tool " + command_word(args), took)
     return rc, out.getvalue()
 
 
@@ -9729,19 +9774,26 @@ class G8(unittest.TestCase):
         try:
             mirror.DOOR_SEEN.clear()
             mirror.read_door = lambda p, port: ("none", "nothing listens")
-            code, body = f.call("GET", "/version")
+            with timed("API call read as none"):
+                code, body = f.call("GET", "/version")
             self.assertEqual((code, body), (0, {"message": f"nothing listens on 127.0.0.1:{port}"}))
             self.assertEqual(mirror.Forge.why(code, body), "it did not answer")
-            out = mirror.forge_call(f, None, "ls-remote", url)
+            with timed("git read as none"):
+                out = mirror.forge_call(f, None, "ls-remote", url)
             self.assertEqual(out.returncode, 128)
             self.assertIn(f"nothing listens on 127.0.0.1:{port}", out.stderr)
-            self.assertEqual(s.close(), [], "a request reached a listener the door read as none")
-            s = Stranger(port)
+            with timed("listener closed"):
+                self.assertEqual(s.close(), [], "a request reached a listener the door read as none")
+            with timed("listener started"):
+                s = Stranger(port)
             mirror.DOOR_SEEN.clear()
             mirror.read_door = lambda p, port: ("mine", "this mirror's own forge holds it")
-            self.assertEqual(f.call("GET", "/version")[0], 200)
-            mirror.forge_call(f, None, "ls-remote", url)
-            seen = s.close()                               # git may ask again by the older road (its own choice)
+            with timed("API call read as mine"):
+                self.assertEqual(f.call("GET", "/version")[0], 200)
+            with timed("git read as mine"):
+                mirror.forge_call(f, None, "ls-remote", url)
+            with timed("listener closed"):
+                seen = s.close()                           # git may ask again by the older road (its own choice)
             self.assertEqual(seen[:2], ["REQ GET /api/v1/version auth=1", "REQ GET /mirror/alpha.git/info/refs auth=1"])
             self.assertTrue(all(x.endswith(" auth=1") for x in seen), seen)
         finally:
@@ -13872,6 +13924,57 @@ class Strand(unittest.TestCase):
         self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
         self.assertIn(f" --windows {len(legs_)} reports/*/report.json", job["gate"])
 
+    @plants(1)
+    def test_T13_a_timing_line_is_never_counted_as_a_pass(self):
+        """The timing lines (2026-12-08) carry a test's name, so a line could be taken for that test's: it never is.
+        In a throwaway copy of the suite with every test timed (its floor at 0 s), one proof is planted to fail: its
+        TIMING line is written to the job's log, and the gate refuses it, and so does the join of the report that
+        run writes. Left as it is, the same copy passes with its line. The lines go to stderr only."""
+        name = "test_G1_6_on_a_mac_it_comes_back_by_itself_only_with_the_systems_own_login"
+        src = fread(os.path.abspath(__file__))
+        head = f"    def {name}(self):\n"
+        floor = "TIMING_FLOOR" + " = 20 "
+        self.assertEqual((src.count(head), src.count(floor)), (1, 1))
+        every = src.replace(floor, "TIMING_FLOOR" + " = 0  ", 1)
+        cases = [("left as it is, every test timed", every),
+                 ("planted to fail, its TIMING line in the log", every.replace(head, head + '        self.fail("planted")\n', 1))]
+        env = {k: val for k, val in os.environ.items() if k not in ("WSM_TEST_REPORT", "WSM_OUTCOME")}
+        for case, text in cases:
+            with tempfile.TemporaryDirectory(prefix="wsm-timing-") as d:
+                for f in ("scripts", "skills", "docs", ".claude-plugin", "DNA-STRAND-MASTER-PLAN.md", "PROMISES.json",
+                          "README.md", "CHANGELOG.md"):
+                    if os.path.exists(os.path.join(ROOT, f)):
+                        os.symlink(os.path.join(ROOT, f), os.path.join(d, f))
+                os.makedirs(os.path.join(d, "tests"))
+                os.symlink(os.path.join(ROOT, "tests", "fake_github.py"), os.path.join(d, "tests", "fake_github.py"))
+                copy = os.path.join(d, "tests", "test_mirror.py")
+                with open(copy, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                report = os.path.join(d, "report.json")
+                r = subprocess.run([sys.executable, "-I", copy, "--gate-only", name], capture_output=True,
+                                   encoding="utf-8", text=True, env=dict(env, WSM_TEST_REPORT=report),
+                                   stdin=subprocess.DEVNULL, timeout=300)
+                said = r.stdout + r.stderr[-2000:]
+                self.assertRegex(r.stderr, rf"(?m)^TIMING {name}: [0-9]+\.[0-9] s$", f"{case}: no TIMING line\n{said}")
+                self.assertNotIn("TIMING", r.stdout, case)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    join_rc = join_reports([report], 1)
+                none_line = f"GATE: {name} passed on none of the 1 jobs"
+                if case.startswith("left as it is"):
+                    self.assertEqual(r.returncode, 0, said)
+                    self.assertNotIn("GATE:", r.stdout, said)
+                    self.assertIn(name, jload(report)["passed"])
+                    self.assertNotIn(none_line, out.getvalue().splitlines())
+                else:
+                    self.assertNotEqual(r.returncode, 0, f"{case}: the gate let it through\n{said}")
+                    gate_lines = [x for x in r.stdout.splitlines() if x.startswith("GATE:")]
+                    self.assertIn(f"GATE: {name}: failed", gate_lines, said)
+                    self.assertNotIn(name, jload(report)["passed"])
+                    self.assertEqual(join_rc, 1)
+                    self.assertIn(none_line, out.getvalue().splitlines())
+                    planted_refused(case, gate_lines + [none_line])
+
     def test_T1_each_planted_case_says_in_the_log_that_it_was_refused(self):
         """M228 (2026-12-05): the tests that hold a refusal with planted cases printed only 'ok', so no job log
         showed a planted case refused. Each such test says how many cases it plants; one run of them all, by name,
@@ -13909,9 +14012,10 @@ class Strand(unittest.TestCase):
             seen = os.path.join(d, "outcome.json")
             env = {k: val for k, val in os.environ.items() if k != "WSM_TEST_REPORT"}
             env["WSM_OUTCOME"] = seen
-            r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
-                                *[f"{tests[n].__name__}.{n}" for n in sorted(want)]],
-                               capture_output=True, encoding="utf-8", text=True, env=env, stdin=subprocess.DEVNULL, timeout=1800)
+            with timed("one run of every test that plants"):
+                r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
+                                    *[f"{tests[n].__name__}.{n}" for n in sorted(want)]],
+                                   capture_output=True, encoding="utf-8", text=True, env=env, stdin=subprocess.DEVNULL, timeout=1800)
             outcome = jload(seen)
         planted = PLANTED_LINE.findall(r.stderr)
         not_here = NOT_REFUSED_HERE_LINE.findall(r.stderr)
@@ -13937,10 +14041,11 @@ class Strand(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="wsm-planted-") as d:
             env = {k: val for k, val in os.environ.items() if k not in ("WSM_TEST_REPORT", "WSM_OUTCOME")}
             env.update(TMPDIR=d, HOME=d)
-            quiet_run = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
-                                        "Package.test_the_script_and_the_plugin_carry_the_same_version"],
-                                       capture_output=True, encoding="utf-8", text=True, env=env, cwd=d, stdin=subprocess.DEVNULL,
-                                       timeout=300)
+            with timed("a run without the outcome file"):
+                quiet_run = subprocess.run([sys.executable, "-I", os.path.abspath(__file__),
+                                            "Package.test_the_script_and_the_plugin_carry_the_same_version"],
+                                           capture_output=True, encoding="utf-8", text=True, env=env, cwd=d,
+                                           stdin=subprocess.DEVNULL, timeout=300)
             self.assertEqual(quiet_run.returncode, 0, quiet_run.stderr[-2000:])
             self.assertEqual(os.listdir(d), [], "a run without WSM_OUTCOME wrote a file")
         if skipped_here:                                  # never a pass: what this machine could not refuse
@@ -14128,6 +14233,19 @@ class Recorder(unittest.TextTestResult):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.outcome = {}
+        self._began = None
+
+    def startTest(self, test):
+        _now_testing[0] = test.id().rsplit(".", 1)[-1]
+        self._began = time.monotonic()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        took = time.monotonic() - self._began
+        if took >= TIMING_FLOOR:                      # written whatever the outcome: a time, never a pass (T13)
+            timing("", took, lead="\n" if self.dots else "")     # after a dot its line stands open
+        _now_testing[0] = None
 
     def _set(self, test, what):
         name = test.id().rsplit(".", 1)[-1]
@@ -14203,7 +14321,8 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
                  "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
-                 "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell")
+                 "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
+                 "test_T13_a_timing_line_is_never_counted_as_a_pass")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
 # from every Windows report by name. The rest of the suite does not run on Windows yet.
