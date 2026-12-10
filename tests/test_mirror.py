@@ -9190,7 +9190,11 @@ class G8(unittest.TestCase):
             # The count is of the addresses status itself read: on a computer whose addresses come and go (a VPN, a
             # virtual machine's bridge), a count read earlier by the test can differ by then (seen 2026-11-23).
             read, real = [], mirror.own_addresses
-            mirror.own_addresses = lambda: read.append(real()) or read[-1]
+            def addresses():                             # G5.4 (M244): status reads (addresses, unread)
+                got = real()
+                read.append(got[0])
+                return got
+            mirror.own_addresses = addresses
             try:
                 rc, out = status()
             finally:
@@ -10136,9 +10140,10 @@ class G8(unittest.TestCase):
             self.assertEqual(w.first_sync()[0], 0)
             read, caught, real_addrs, real_ans = [], [], mirror.own_addresses, mirror.answers_on
 
-            def addrs():
-                read.append(real_addrs())
-                return read[-1]
+            def addrs():                                 # G5.4 (M244): status reads (addresses, unread)
+                got = real_addrs()
+                read.append(got[0])
+                return got
 
             def ans(a, p):
                 caught.append(real_ans(a, p))
