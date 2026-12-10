@@ -93,6 +93,10 @@ away; not seen on a Mac.
   against a pinned SHA-256. Gitea runs from `~/.local/share/windstorm-mirror/` and listens on this computer only
   (127.0.0.1), with sign-up closed. Setup needs no administrator rights. Setup and its dry run check the program
   against the pinned SHA-256 each time they run; the service's start does not check it again.
+  The download is about 120 MB, and setup says its size before the file comes. The whole download has a limit
+  of 30 minutes, and setup can wait up to 2 minutes past the limit before it stops; then it runs nothing and
+  removes the part it downloaded. On a slow line, give it longer: `setup --download-minutes 90` (any whole
+  number from 1 to 1440; `upgrade-forge` takes it too).
 - It makes two Gitea accounts: yours, and `mirror`, which owns the copies. Each password and each key is kept in a
   file that only your account and this computer's administrators can read. If you leave and come back, setup leaves your account and its password as they are,
   and says when it holds no password for it; `setup --new-password`, which is yours to type, then gives your account

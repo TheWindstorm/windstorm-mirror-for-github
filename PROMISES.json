@@ -3877,7 +3877,7 @@
    "moved_by_person": "",
    "exception": "",
    "issue": "#279",
-   "test": "",
+   "test": "test_G1_29_the_download_says_what_it_fetches_and_stops_at_its_limit",
    "moved_why": "",
    "id": "M242",
    "codon": "G1.29",
