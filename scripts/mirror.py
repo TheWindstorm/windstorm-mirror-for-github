@@ -2726,6 +2726,18 @@ def suite_home():
     return bool(h) and os.path.isfile(os.path.join(h, SUITE_MARKER))
 
 
+# T14 (row M243): where status's time goes, by a phase's own name, for the test suite's timing lines. The suite sets
+# the clock in its own process; a person's run has none, and outside the suite's own home nothing is handed to it
+# even where one is set. A phase's name is a fixed word of this file, never a value the tool read.
+PHASE_CLOCK = None
+
+
+def phase(name):
+    """Hand the suite's clock the end of one phase of status, by its name only (T14)."""
+    if PHASE_CLOCK is not None and suite_home():
+        PHASE_CLOCK(name)
+
+
 def on_loopback(url):
     try:
         u = urllib.parse.urlsplit(url)
@@ -5429,11 +5441,13 @@ def own_addresses():
         if out.returncode == 0:
             found |= set(re.findall(r"\binet6?\s+(?:addr:)?([0-9a-fA-F:.]+[0-9a-fA-F])", out.stdout))
             break
+    phase("addresses listed")
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None):
             found.add(info[4][0])
     except OSError:
         pass
+    phase("own name looked up")
     return sorted(a.split("%")[0] for a in found if a)
 
 
@@ -5493,6 +5507,7 @@ def cmd_status(args):
     except KeptUnread as e:          # M155, M156, M159: the forge's key or settings, said with its one step
         say(f"problem: {e.path} {e.said}. The one next step: {kept_step(p, e)}.")
         return 1
+    phase("files read")
     problems, notes = [], []
     lost = read_made(p)[1]
     if lost:                    # M158 (G6.25): said as that, never as another's files
@@ -5507,13 +5522,16 @@ def cmd_status(args):
     if not shutil.which("git"):
         problems.append("git is not installed on this computer, so no copy can refresh until it is")
     problems += open_folders(p)                     # rule 28: said again each time, until it is closed
+    phase("keys and folders read")
     try:
         code, ver = forge.call("GET", "/version")
         shut = shut_kind = None
     except DoorShut as e:                           # G8.7: said in its one line, and nothing sent to that port
         code, ver, shut, shut_kind = 0, None, str(e)[len("problem: "):], e.kind
     up = code == 200                                # the door read mine AND the forge answered
+    phase("forge asked")
     no_screen = not up and not shut and mac_no_screen()     # M143: the cause is read, never guessed
+    phase("screen read")
     if shut:
         problems.append(shut)
     elif no_screen:
@@ -5565,12 +5583,14 @@ def cmd_status(args):
             problems.append(f"the key for {owner} expires {exp}" + (" (it has expired)" if left < 0 else
                             f", in {int(left)} day(s): make a new one, then run key set {owner}"))
         notes.append(f"key for {owner}: expires {exp}")
+    phase("copies read")
     free_mb = shutil.disk_usage(p["data"]).free // (1024 * 1024)
     floor_mb = setting(s, "disk_floor_mb")
     if free_mb < floor_mb:
         problems.append(f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB: syncs do not start")
     addrs = own_addresses()
     outside = answers_on(addrs, st["port"])
+    phase("addresses tried")
     for a in outside:
         # "the forge" is what answers only when the door read mine and the forge answered: then every listener on
         # the port is ours (the owner's ruling, 11-24: the subject of the sentence is what was read)
@@ -5604,7 +5624,9 @@ def cmd_status(args):
         warn = theirs_line(p, reads)
         if warn:
             notes.append("note: " + warn)
+    phase("services read")
     when, tproblem = next_sync()
+    phase("next sync read")
     if tproblem:
         problems.append(tproblem + (": this account is not logged in at this Mac's screen" if no_screen else ""))
     n, found = key_scan(p, st)
@@ -5612,7 +5634,9 @@ def cmd_status(args):
         problems.append("the key scan read no files, so it proves nothing")
     for f in found:
         problems.append(f"something shaped like a key, or a key itself, is in {f}")
+    phase("key scan")
     rel = release_check(st, force=getattr(args, "check_release", False))
+    phase("release asked")
     save_state(p, st)
     if epoch_of(st.get("github_wait_until")) > time.time():
         notes.append(f"github: {spent_line(st)}")

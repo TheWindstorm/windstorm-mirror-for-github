@@ -120,6 +120,9 @@ _written = set()
 TIMING_LINE = re.compile(r"^TIMING (test_\w+|-)[ :]", re.M)
 TIMING_FLOOR = 20                                     # a test this many seconds or slower writes its line
 TOOL_FLOOR = 5                                        # a call of the tool this many seconds or slower writes its line
+PHASE_FLOOR = 1                                       # inside such a status call, a phase this long writes its line (T14)
+STATUS_PHASES = ("files read", "keys and folders read", "forge asked", "screen read", "copies read", "addresses listed",
+                 "own name looked up", "addresses tried", "services read", "next sync read", "key scan", "release asked")
 _now_testing = [None]
 
 
@@ -3666,12 +3669,24 @@ class G2(unittest.TestCase):
 
 def quiet(fn, *args):
     out = io.StringIO()
+    marks = []                      # T14 (row M243): status's own phases, by name, while it runs here
+    word = command_word(args) if fn is mirror.main else ""
+    if word == "status":
+        mirror.PHASE_CLOCK = lambda name: marks.append((name, time.monotonic()))
     t = time.monotonic()
-    with contextlib.redirect_stdout(out):
-        rc = fn(*args)
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = fn(*args)
+    finally:
+        mirror.PHASE_CLOCK = None
     took = time.monotonic() - t
     if fn is mirror.main and took >= TOOL_FLOOR:
-        timing("tool " + command_word(args), took)
+        timing("tool " + word, took)
+        last = t
+        for name, at in (marks + [("after the last phase", t + took)] if word == "status" else []):
+            if at - last >= PHASE_FLOOR:
+                timing("phase status " + name, at - last)
+            last = at
     return rc, out.getvalue()
 
 
@@ -13922,6 +13937,40 @@ class Strand(unittest.TestCase):
         self.assertIn("name: report-${{ matrix.os }}-${{ matrix.python }}", job["test-windows"])
         self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
         self.assertIn(f" --windows {len(legs_)} reports/*/report.json", job["gate"])
+
+    def test_T14_status_hands_where_its_time_goes_only_to_the_suites_clock(self):
+        """T14 (row M243): status took 35 s a call on GitHub's macOS runner, and the call is not yet named. Status
+        names the end of each of its phases to a clock only the suite sets, and only in the suite's own home: each
+        name a fixed word of the tool, never a value it read. Here: every phase the tool names is one this suite
+        knows, in its order, from a whole status; a person's run has no clock; and with the clock set outside the
+        suite's own home, nothing is handed to it."""
+        from unittest import mock
+        src = fread(SCRIPT)
+        named = re.findall(r'(?m)^ +phase\((.*)\)$', src)
+        self.assertEqual(named, [f'"{x}"' for x in ("addresses listed", "own name looked up")] +
+                         [f'"{x}"' for x in STATUS_PHASES if x not in ("addresses listed", "own name looked up")],
+                         "each phase of status is named by a fixed word of the tool, and the suite knows it")
+        self.assertIsNone(mirror.PHASE_CLOCK, "a person's run has no clock")
+        with World(self) as w:
+            marks = []
+            mirror.PHASE_CLOCK = lambda name: marks.append(name)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    mirror.main(["status"])
+                self.assertEqual(marks, list(STATUS_PHASES), "a whole status names each of its phases once, in order")
+                handed = []
+                mirror.PHASE_CLOCK = handed.append
+                outside = tempfile.mkdtemp(prefix="wsm-nomarker-")
+                TEMPS.append(outside)
+                with mock.patch.dict(os.environ, {"WSM_HOME": outside}):
+                    mirror.phase("files read")
+                self.assertEqual(handed, [], "outside the suite's own home nothing is handed to the clock")
+                mirror.phase("files read")
+                self.assertEqual(handed, ["files read"], "inside it, the phase is handed by its name")
+            finally:
+                mirror.PHASE_CLOCK = None
+            quiet(mirror.main, ["status"])
+            self.assertIsNone(mirror.PHASE_CLOCK, "the suite takes its clock back after each status")
 
     @plants(1)
     def test_T13_a_timing_line_is_never_counted_as_a_pass(self):
