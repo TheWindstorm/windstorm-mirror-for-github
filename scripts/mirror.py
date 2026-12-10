@@ -9,10 +9,20 @@ The plan this is built from: DNA-STRAND-MASTER-PLAN.md. Run with `python3 -I mir
 # whole file, stay readable by an older Python's grammar, so that an older Python reaches them and stops here.
 import sys
 if sys.version_info < (3, 9):
-    sys.stdout.write(
-        "Stopped: this is Python %d.%d.%d (%s), and this skill needs Python 3.9 or newer. Nothing was made. Run it "
-        "with a python3 of 3.9 or newer (python3 --version says which one runs); its tests pass on 3.9, 3.10 and "
-        "3.13.\n" % (sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python3"))
+    try:
+        sys.stdout.write(
+            "Stopped: this is Python %d.%d.%d (%s), and this skill needs Python 3.9 or newer. Nothing was made. Run it "
+            "with a python3 of 3.9 or newer (python3 --version says which one runs); its tests pass on 3.9, 3.10 and "
+            "3.13.\n" % (sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python3"))
+        sys.stdout.flush()
+    except Exception:
+        # G6.39 (M232): no reader (a closed pipe), or no standard output at all: the words go nowhere, and the stop
+        # still ends with 3, with nothing on stderr. What was not written goes to the null device at the exit.
+        try:
+            import os
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        except Exception:
+            pass
     sys.exit(3)
 import argparse
 import contextlib
@@ -118,19 +128,44 @@ def secret(value):
 
 
 def say(msg=""):
-    msg = str(msg)
+    put(sys.stdout, str(msg) + "\n")
+
+
+def put(stream, text):
+    """G6.4, G6.11 (M49), G6.39 (M232): the one way the tool writes to its own output, its --version and --help
+    (argparse's words) included, so no key or password it has read is ever written (G6.4). When the reader stopped
+    reading (`status | head`), the work goes on to its end and the rest of its words go nowhere, rather than a
+    traceback, a sync stopped halfway through, or another exit code at Python's own exit. A closed pipe is
+    BrokenPipeError on Linux and macOS and OSError 22 on Windows (22 is taken only there). A stream that is not there (closed before the run)
+    takes nothing, and its words are never moved to the other stream."""
+    if stream is None:
+        return
     for s in SECRETS:
-        msg = msg.replace(s, "<a key>")
+        text = text.replace(s, "<a key>")
     # M120: a character this terminal's language cannot write (the bytes of a name that are not UTF-8, as run()
     # reads them) is written as a backslash form; the print never raises, whatever the language.
-    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
-    msg = msg.encode(enc, "backslashreplace").decode(enc)
+    enc = getattr(stream, "encoding", None) or "utf-8"
+    text = text.encode(enc, "backslashreplace").decode(enc)
     try:
-        print(msg, flush=True)
-    except BrokenPipeError:
-        # G6.11 (M49): the reader stopped reading (`status | head`). The work goes on to its end; the rest of its
-        # words go nowhere, rather than a traceback, or a sync stopped halfway through by a closed pipe.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        print(text, end="", file=stream, flush=True)
+    except OSError as e:
+        # A closed pipe: EPIPE everywhere; EINVAL (22) only on Windows, where a write to a pipe whose reader has
+        # gone gives it. On Linux and macOS a write's EINVAL is another fault, and raises.
+        if not (isinstance(e, BrokenPipeError) or e.errno == errno.EPIPE
+                or (e.errno == errno.EINVAL and os.name == "nt")):
+            raise
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+        except (OSError, ValueError):
+            pass
+
+
+class Parser(argparse.ArgumentParser):
+    """G6.39 (M232): argparse's own words (--version, --help, a usage error) go out the tool's one way, put()."""
+
+    def _print_message(self, message, file=None):
+        if message:
+            put(file, message)
 
 
 def tell(lines, to_the_person=False):
@@ -7249,7 +7284,7 @@ def main(argv=None):
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
     # forge it starts makes can be written by other accounts; the person's own read bits are left as they are.
     os.umask(os.umask(0o022) | 0o022)
-    ap = argparse.ArgumentParser(prog="mirror.py", description=__doc__.splitlines()[0])
+    ap = Parser(prog="mirror.py", description=__doc__.splitlines()[0])
     ap.add_argument("--version", action="version", version=f"Windstorm Mirror for GitHub {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup", help="install the forge as your own service")

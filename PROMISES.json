@@ -3733,7 +3733,7 @@
    "issue": "#271",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
    "stand_in": "an older Python (the floor's own lines, cut from the file before its first import past the floor, run with the version read set below 3.9)",
    "moved_why": "By the maintainer's word, 2026-12-06: Windows' first act is its own release, 0.1.2; 0.1.1 holds only the folder-name rows.",
    "id": "M232",
