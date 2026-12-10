@@ -7820,6 +7820,7 @@ class G6(unittest.TestCase):
                           for r, ds, fs in os.walk(top) for n in ds + fs)
         try:
             with Home() as h:
+                h.place_gitea()                       # the suite's cached Gitea: setup downloads nothing here
                 self.assertEqual(h.setup("--no-linger")[0], 0)
                 p = mirror.paths()
                 before = tree(h.tmp)
