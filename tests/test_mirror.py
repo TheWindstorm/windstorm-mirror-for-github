@@ -6031,6 +6031,34 @@ class G5(unittest.TestCase):
                         self.assertTrue(line, f"no line names the resolver: {out}")
                         self.assertIn("could not be read", line[0], line[0])
                         self.assertIn("did not answer in 2 s", line[0], line[0])
+                        # The PROCESS ends too, not only the function: status run as a child of its own, whose
+                        # resolver never answers at all and whose every outside command is not there, exits within
+                        # 15 s with the tool's own limit in its words. A look-up left running would hold it open.
+                        child = "\n".join([
+                            "import socket, subprocess, sys, threading",
+                            f"sys.path.insert(0, {os.path.dirname(SCRIPT)!r})",
+                            "import mirror",
+                            "host, real = socket.gethostname(), socket.getaddrinfo",
+                            "def gai(h, *a, **kw):",
+                            "    if h == host:",
+                            "        threading.Event().wait()",
+                            "    return real(h, *a, **kw)",
+                            "socket.getaddrinfo = gai",
+                            "mirror.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 127, '', "
+                            "cmd[0] + ' is not installed on this computer')",
+                            "mirror.release_check = lambda st, force=False: []",
+                            "sys.exit(mirror.main(['status']))"])
+                        t1 = time.monotonic()
+                        try:
+                            got = subprocess.run([sys.executable, "-I", "-c", child], capture_output=True,
+                                                 encoding="utf-8", text=True, timeout=30, env=dict(os.environ))
+                        except subprocess.TimeoutExpired:
+                            self.fail("status as a process of its own did not exit in 30 s with a silent resolver")
+                        took = time.monotonic() - t1
+                        self.assertLess(took, 15, f"the process took {took:.1f} s: {got.stdout} {got.stderr}")
+                        self.assertIn("did not answer in 5 s", got.stdout,
+                                      got.stdout + got.stderr)
+                        self.assertIn("copies:", got.stdout, got.stdout + got.stderr)
         finally:
             mirror.system, mirror.read_door, mirror.release_check = saved, door, rel
             if saved_wait is None:
