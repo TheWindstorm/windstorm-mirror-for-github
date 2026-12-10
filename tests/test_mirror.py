@@ -3667,18 +3667,76 @@ class G2(unittest.TestCase):
 
 # ------------------------------------------------------------------ G3 find and copy (with G2.5)
 
+_LISTED = []
+
+
+def listed_here():
+    """TRIAL ONLY, never on main: the addresses the system's own ip or ifconfig lists, read once, by the real
+    program (a test's stand-ins on PATH are not asked)."""
+    if not _LISTED:
+        found = None
+        for cmd in (["/usr/sbin/ip", "-o", "addr", "show"], ["/sbin/ip", "-o", "addr", "show"],
+                    ["/sbin/ifconfig", "-a"], ["/usr/sbin/ifconfig", "-a"]):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if r.returncode == 0:
+                found = set(re.findall(r"\binet6?\s+(?:addr:)?([0-9a-fA-F:.]+[0-9a-fA-F])", r.stdout))
+                break
+        _LISTED.append(None if found is None else {a.split("%")[0] for a in found})
+    return _LISTED[0]
+
+
+def address_kind(a):
+    """TRIAL ONLY: an address's kind, never the address."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(a)
+    except ValueError:
+        return "unreadable"
+    return ("loopback" if ip.is_loopback else "link-local" if ip.is_link_local else
+            "private" if ip.is_private else "public") + (" v6" if ip.version == 6 else " v4")
+
+
 def quiet(fn, *args):
     out = io.StringIO()
     marks = []                      # T14 (row M243): status's own phases, by name, while it runs here
+    looked = []                     # TRIAL ONLY, never on main: the own-name lookup's outcome, while status runs here
     word = command_word(args) if fn is mirror.main else ""
+    real_lookup = mirror.socket.getaddrinfo
     if word == "status":
         mirror.PHASE_CLOCK = lambda name: marks.append((name, time.monotonic()))
+        own = socket.gethostname()
+
+        def lookup(host, *a, **k):
+            if host != own:
+                return real_lookup(host, *a, **k)
+            t0 = time.monotonic()
+            try:
+                got = real_lookup(host, *a, **k)
+            except Exception as e:
+                looked.append((f"failed: {type(e).__name__} errno {getattr(e, 'errno', None)}", [],
+                               time.monotonic() - t0))
+                raise
+            looked.append(("answered", sorted({i[4][0].split("%")[0] for i in got}), time.monotonic() - t0))
+            return got
+        mirror.socket.getaddrinfo = lookup
     t = time.monotonic()
     try:
         with contextlib.redirect_stdout(out):
             rc = fn(*args)
     finally:
         mirror.PHASE_CLOCK = None
+        mirror.socket.getaddrinfo = real_lookup
+    for how, got, secs in looked:
+        listed = listed_here()
+        if listed is None:
+            timing("own name lookup", secs, f": {how}, {len(got)} address(es); ip and ifconfig could not be read")
+            continue
+        new = [a for a in got if a not in listed]
+        timing("own name lookup", secs, f": {how}, {len(got)} address(es), {len(new)} not listed by ip or ifconfig"
+               + (" (" + ", ".join(sorted(address_kind(a) for a in new)) + ")" if new else ""))
     took = time.monotonic() - t
     if fn is mirror.main and took >= TOOL_FLOOR:
         timing("tool " + word, took)
