@@ -2120,7 +2120,7 @@ class G1(unittest.TestCase):
             # Setup's own download, stood in: the pinned program copied where the download puts it, when setup asks
             # for it, so nothing of the home is there before setup makes it (place_gitea would make the data folder
             # first, at the umask's mode).
-            def fetched(p_, base=None):
+            def fetched(p_, *a, **k):
                 os.makedirs(os.path.dirname(p_["bin"]), exist_ok=True)
                 shutil.copyfile(g, p_["bin"])
                 os.chmod(p_["bin"], 0o755)

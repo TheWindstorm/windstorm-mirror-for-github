@@ -3753,7 +3753,7 @@
    "stand_in": "none",
    "moved_why": "",
    "id": "M233",
-   "codon": "G1.29",
+   "codon": "G1.31",
    "seen": "2026-12-05 UTC, steered: against a local server made to fail so, on Linux (Python 3.9.25 and 3.12.3), the download of the pinned Gitea was refused, cut short, and answered with a line that is not HTTP. Refused, it ended in the tool's own words; cut short, it was named as a checksum that does not match; answered with a line that is not HTTP, it ended in a traceback (http.client.BadStatusLine), the same in setup, setup --from and upgrade-forge. No file was left. In upgrade-forge the backup came first and the old binary was never written over.",
    "promise": "A download of the pinned Gitea that fails in any way (refused, cut short, or answered with something that is not HTTP) ends every command that downloads it (setup, setup --from, upgrade-forge) with the tool's own stop line, never a traceback: the line names the failed download as what it was (a download cut short is said to be cut short, not a checksum that does not match) and the one next step, and ends with exit 1. Nothing is stopped, moved or replaced before the download is whole and its checksum matches.",
    "filed": "By the maintainer's word, 2026-12-06: waits for a real report. Seen by us only in a world made by hand or by a stand-in; no person's road reaches it."
