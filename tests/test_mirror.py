@@ -6076,6 +6076,116 @@ class G5(unittest.TestCase):
             st = mirror.load_json(w.p["state"], {})
             self.assertEqual([r["full_name"] for r in st["repos"].values() if r.get("gone_since")], [])
 
+    def test_G5_4_status_ends_when_launchctl_or_the_resolver_never_answers(self):
+        """M244 (read in the code, 2026-12-10): status asks launchctl print twice on a Mac (whether this account has
+        a session at the screen, and the sync's job) and the system's resolver for this computer's own name, none
+        with a limit of the tool's own. Each stand-in here never answers: a launchctl print given no limit is the
+        call that would never end, and one given a limit runs past it; the resolver waits 20 s and then fails.
+        Status ends anyway, each unread call is 'could not be read' in its line with the call named, and the
+        resolver's wait is the tool's own limit, not the stand-in's."""
+        import socket
+
+        class NeverAnswers(Exception):
+            """A stand-in launchctl print called with no limit: the real one, never answering, never ends."""
+
+        saved, door, rel = mirror.system, mirror.read_door, mirror.release_check
+        saved_wait = getattr(mirror, "RESOLVER_WAIT", None)
+        real_gai = socket.getaddrinfo
+        mirror.system = lambda: ("darwin", "arm64")
+        mirror.read_door = lambda p, port: ("none", "no program listens on it")    # nothing on the forge's port
+        mirror.release_check = lambda st, force=False: []
+        mirror.RESOLVER_WAIT = 2
+        try:
+            for world in ("launchctl never answers", "the resolver never answers"):
+                with self.subTest(world=world), Home():
+                    p = mirror.paths()
+                    s = socket.socket()
+                    s.bind(("127.0.0.1", 0))
+                    port = s.getsockname()[1]
+                    s.close()
+                    for d in (p["data"], p["conf"], os.path.dirname(p["plist"])):
+                        os.makedirs(d, mode=0o700, exist_ok=True)
+                        os.chmod(d, 0o700)
+                    mirror.save_state(p, {"port": port})
+                    with open(p["mirror_key"], "w") as f:
+                        f.write("5" * 40 + "\n")           # made up, in the form the forge gives (M156)
+                    shutil.copyfile(SCRIPT, p["script"])
+                    inner, prints = mirror.run, []
+
+                    def hanging(cmd, **kw):
+                        if world.startswith("launchctl") and cmd[:2] == ["launchctl", "print"]:
+                            prints.append((cmd[2], kw.get("timeout")))
+                            if kw.get("timeout") is None:
+                                raise NeverAnswers(" ".join(cmd))
+                            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+                        return inner(cmd, **kw)
+
+                    def gai(host, *a, **kw):
+                        if world.startswith("the resolver") and host == socket.gethostname():
+                            threading.Event().wait(20)
+                            raise OSError("the stand-in resolver never answered")
+                        return real_gai(host, *a, **kw)
+                    mirror.run, socket.getaddrinfo = hanging, gai
+                    mirror.DOOR_SEEN.clear()
+                    t0 = time.monotonic()
+                    try:
+                        rc, out = status()
+                    finally:
+                        mirror.run, socket.getaddrinfo = inner, real_gai
+                    took = time.monotonic() - t0
+                    self.assertLess(took, 15, f"{world}: status waited {took:.1f} s; {out}")
+                    self.assertIn("copies:", out, f"{world}: status did not reach its end: {out}")
+                    if world.startswith("launchctl"):
+                        uid = os.getuid()
+                        self.assertLessEqual({f"gui/{uid}", f"gui/{uid}/{mirror.SYNC_LABEL}"}, {c for c, _ in prints},
+                                             prints)
+                        self.assertNotIn(None, [w for _, w in prints], f"a launchctl print with no limit: {prints}")
+                        for call in (f"launchctl print gui/{uid} ", f"launchctl print gui/{uid}/{mirror.SYNC_LABEL} "):
+                            line = [x for x in out.splitlines() if call in x]
+                            self.assertTrue(line, f"no line names {call.strip()}: {out}")
+                            self.assertIn("could not be read", line[0], line[0])
+                            self.assertRegex(line[0], r"did not answer in [0-9]+ s", line[0])
+                    else:
+                        line = [x for x in out.splitlines() if "resolver" in x]
+                        self.assertTrue(line, f"no line names the resolver: {out}")
+                        self.assertIn("could not be read", line[0], line[0])
+                        self.assertIn("did not answer in 2 s", line[0], line[0])
+                        # The PROCESS ends too, not only the function: status run as a child of its own, whose
+                        # resolver never answers at all and whose every outside command is not there, exits within
+                        # 15 s with the tool's own limit in its words. A look-up left running would hold it open.
+                        child = "\n".join([
+                            "import socket, subprocess, sys, threading",
+                            f"sys.path.insert(0, {os.path.dirname(SCRIPT)!r})",
+                            "import mirror",
+                            "host, real = socket.gethostname(), socket.getaddrinfo",
+                            "def gai(h, *a, **kw):",
+                            "    if h == host:",
+                            "        threading.Event().wait()",
+                            "    return real(h, *a, **kw)",
+                            "socket.getaddrinfo = gai",
+                            "mirror.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 127, '', "
+                            "cmd[0] + ' is not installed on this computer')",
+                            "mirror.release_check = lambda st, force=False: []",
+                            "sys.exit(mirror.main(['status']))"])
+                        t1 = time.monotonic()
+                        try:
+                            got = subprocess.run([sys.executable, "-I", "-c", child], capture_output=True,
+                                                 encoding="utf-8", text=True, timeout=30, env=dict(os.environ))
+                        except subprocess.TimeoutExpired:
+                            self.fail("status as a process of its own did not exit in 30 s with a silent resolver")
+                        took = time.monotonic() - t1
+                        self.assertLess(took, 15, f"the process took {took:.1f} s: {got.stdout} {got.stderr}")
+                        self.assertIn("did not answer in 5 s", got.stdout,
+                                      got.stdout + got.stderr)
+                        self.assertIn("copies:", got.stdout, got.stdout + got.stderr)
+        finally:
+            mirror.system, mirror.read_door, mirror.release_check = saved, door, rel
+            if saved_wait is None:
+                if hasattr(mirror, "RESOLVER_WAIT"):
+                    del mirror.RESOLVER_WAIT
+            else:
+                mirror.RESOLVER_WAIT = saved_wait
+
     def test_G5_6_a_tag_deleted_on_github_leaves_the_copy_its_commit_kept(self):
         """M125 (seen 2026-11-25 in a reviewer's world): a tag deleted on GitHub stayed in the copy for ever, because
         the fetch from the forge followed tags and wrote the forge's tag back into the cache."""
@@ -9169,7 +9279,7 @@ def other_account():
 
 class G8(unittest.TestCase):
     def test_G8_1_the_forge_answers_on_this_computer_only(self):
-        addrs = mirror.own_addresses()
+        addrs = mirror.own_addresses()[0]
         others = [a for a in addrs if not (a == "::1" or a.startswith("127."))]
         # Something that listens on every address is caught, address by address.
         wide = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -9199,7 +9309,11 @@ class G8(unittest.TestCase):
             # The count is of the addresses status itself read: on a computer whose addresses come and go (a VPN, a
             # virtual machine's bridge), a count read earlier by the test can differ by then (seen 2026-11-23).
             read, real = [], mirror.own_addresses
-            mirror.own_addresses = lambda: read.append(real()) or read[-1]
+            def addresses():                             # G5.4 (M244): status reads (addresses, unread)
+                got = real()
+                read.append(got[0])
+                return got
+            mirror.own_addresses = addresses
             try:
                 rc, out = status()
             finally:
@@ -10145,9 +10259,10 @@ class G8(unittest.TestCase):
             self.assertEqual(w.first_sync()[0], 0)
             read, caught, real_addrs, real_ans = [], [], mirror.own_addresses, mirror.answers_on
 
-            def addrs():
-                read.append(real_addrs())
-                return read[-1]
+            def addrs():                                 # G5.4 (M244): status reads (addresses, unread)
+                got = real_addrs()
+                read.append(got[0])
+                return got
 
             def ans(a, p):
                 caught.append(real_ans(a, p))

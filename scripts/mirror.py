@@ -49,6 +49,7 @@ import re
 import secrets
 import shutil
 import socket
+import threading
 import stat
 import subprocess
 import tarfile
@@ -2164,7 +2165,11 @@ def install_timer(p, minutes):
 def next_sync():
     """(when, problem): the timer's next run as the system reads it. M12: 'on' with no next run is a problem."""
     if system()[0] == "darwin":
-        out = run(["launchctl", "print", f"gui/{os.getuid()}/{SYNC_LABEL}"])
+        call = ["launchctl", "print", f"gui/{os.getuid()}/{SYNC_LABEL}"]
+        try:
+            out = run(call, timeout=LAUNCHCTL_WAIT)
+        except subprocess.TimeoutExpired:       # G5.4 (M244): the third answer, never "not loaded"
+            return "", f"the sync timer could not be read: {' '.join(call)} did not answer in {LAUNCHCTL_WAIT} s"
         if out.returncode != 0:
             return "", "the sync timer is not loaded"
         m = re.search(r"run interval = (\d+) seconds", out.stdout)
@@ -2479,11 +2484,30 @@ LAUNCHD_WAIT = 30      # seconds launchd is given to let go of a job it was told
 LAUNCHD_NO_SCREEN = 125
 
 
+# G5.4 (M244): the limit of each launchctl print that status makes, and of its look-up of this computer's own name
+LAUNCHCTL_WAIT = 10
+RESOLVER_WAIT = 5
+
+
+def mac_screen_read():
+    """M143 (G1.16), M244 (G5.4): True on a Mac whose account's own domain answers LAUNCHD_NO_SCREEN to `launchctl
+    print gui/<uid>` (seen with no session at the screen: 2026-11-24 on macOS 13.7.8, 2026-11-25 on macOS 27.2.1);
+    False for any other answer, and off a Mac, where nothing is read. A print that runs past LAUNCHCTL_WAIT is the
+    third answer: the words that say it could not be read, with the call named."""
+    if system()[0] != "darwin":
+        return False
+    call = ["launchctl", "print", f"gui/{os.getuid()}"]
+    try:
+        return run(call, timeout=LAUNCHCTL_WAIT).returncode == LAUNCHD_NO_SCREEN
+    except subprocess.TimeoutExpired:
+        return (f"whether this account has a session at this Mac's screen could not be read: {' '.join(call)} did "
+                f"not answer in {LAUNCHCTL_WAIT} s")
+
+
 def mac_no_screen():
-    """M143 (G1.16): True only on a Mac whose account's own domain answers LAUNCHD_NO_SCREEN to `launchctl print
-    gui/<uid>` (seen with no session at the screen: 2026-11-24 on macOS 13.7.8, 2026-11-25 on macOS 27.2.1). Any
-    other answer, or none, is False, so every line built on it stays as it was; off a Mac nothing is read."""
-    return system()[0] == "darwin" and run(["launchctl", "print", f"gui/{os.getuid()}"]).returncode == LAUNCHD_NO_SCREEN
+    """True only when the screen read answers no session; a read that could not be made is not taken for one, so
+    every line built on it stays as it was."""
+    return mac_screen_read() is True
 
 
 def forge_no_screen(p):
@@ -5513,13 +5537,27 @@ def own_addresses():
             found |= set(re.findall(r"\binet6?\s+(?:addr:)?([0-9a-fA-F:.]+[0-9a-fA-F])", out.stdout))
             break
     phase("addresses listed")
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None):
-            found.add(info[4][0])
-    except OSError:
-        pass
+    # G5.4 (M244): the system's resolver, asked for this computer's own name, has no limit of its own; it is asked
+    # aside and waited for RESOLVER_WAIT at most. Past that its answer is "could not be read", said in status's notes.
+    box = []
+
+    def ask():
+        try:
+            box.append(socket.getaddrinfo(socket.gethostname(), None))
+        except OSError as e:
+            box.append(e)
+    asker = threading.Thread(target=ask, daemon=True)
+    asker.start()
+    asker.join(RESOLVER_WAIT)
     phase("own name looked up")
-    return sorted(a.split("%")[0] for a in found if a)
+    unread = None
+    if asker.is_alive():
+        unread = (f"this computer's own name could not be read from the system's resolver: it did not answer in "
+                  f"{RESOLVER_WAIT} s, so only the addresses ip or ifconfig listed were tried")
+    elif box and not isinstance(box[0], OSError):
+        for info in box[0]:
+            found.add(info[4][0])
+    return sorted(a.split("%")[0] for a in found if a), unread
 
 
 def answers_on(addresses, port):
@@ -5601,8 +5639,11 @@ def cmd_status(args):
         code, ver, shut, shut_kind = 0, None, str(e)[len("problem: "):], e.kind
     up = code == 200                                # the door read mine AND the forge answered
     phase("forge asked")
-    no_screen = not up and not shut and mac_no_screen()     # M143: the cause is read, never guessed
+    screen = False if up or shut else mac_screen_read()     # M143: the cause is read, never guessed
     phase("screen read")
+    no_screen = screen is True
+    if isinstance(screen, str):                     # G5.4 (M244): the screen read could not be made
+        problems.append(screen)
     if shut:
         problems.append(shut)
     elif no_screen:
@@ -5659,7 +5700,9 @@ def cmd_status(args):
     floor_mb = setting(s, "disk_floor_mb")
     if free_mb < floor_mb:
         problems.append(f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB: syncs do not start")
-    addrs = own_addresses()
+    addrs, name_unread = own_addresses()
+    if name_unread:
+        notes.append("note: " + name_unread)
     outside = answers_on(addrs, st["port"])
     phase("addresses tried")
     for a in outside:
