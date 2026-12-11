@@ -4432,7 +4432,17 @@ def key_end_epoch(exp):
 def key_end_line(owner, exp):
     """G6.9: what the person hears about a key's end before the go: a date and the warning, or that no warning
     can be promised and where the date can be read."""
-    if key_end_epoch(exp) is not None:
+    when = key_end_epoch(exp)
+    if when is not None:
+        # M101 (G6.42): the warning is promised only where it can come; status's own limit is 14 days
+        left = (when - time.time()) / 86400
+        if left < 0:
+            return (f"The key for {owner} ended {exp}. The one step: make a new key on GitHub's key page, then run "
+                    f"key set {owner}.")
+        if left < 14:
+            return (f"The key for {owner} ends {exp}, sooner than two weeks from now, so no warning two weeks before "
+                    f"can come; status names it as a problem from today. The one step: make a key for longer on "
+                    f"GitHub's key page, then run key set {owner}.")
         return f"The key for {owner} ends {exp}; the mirror warns you two weeks before."
     return (f"The end date of the key for {owner} could not be read, so no warning before it ends can be promised; "
             f"its end date is on GitHub's key page, {KEY_PAGE}.")
