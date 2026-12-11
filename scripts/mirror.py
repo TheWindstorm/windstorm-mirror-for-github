@@ -7387,6 +7387,9 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
             + ("; and, kept because that record cannot show them to be the skill's to take: " + "; ".join(held)
                if held else "") + ". Nothing of the skill's runs. They are yours, to keep or delete after you look "
             "at them.")
+    # M248 (G9.26): each path in one list only, the one that says what became of it, read after the act: what was
+    # read as not the skill's before the removal and is not there now is not said to be left where it is
+    foreign = [x for x in foreign if os.path.lexists(x)]
     if foreign:
         say("Not the skill's, so left where they are (yours, or put there since setup):")
         owners = owners or {}              # M180: whose, from the read made before the removal; never read here

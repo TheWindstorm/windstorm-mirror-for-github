@@ -3982,7 +3982,7 @@
    "issue": "#316",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G9_26_uninstall_names_each_path_in_one_list_only",
    "stand_in": "none",
    "moved_why": "",
    "id": "M248",

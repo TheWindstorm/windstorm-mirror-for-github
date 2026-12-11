@@ -12167,6 +12167,54 @@ class G9(unittest.TestCase):
                           + (f" Its command for this plugin:\n      claude plugin uninstall {mirror.PLUGIN}@thewindstorm"
                              if mirror.system()[0] != "darwin" else ""), lines)
 
+    def test_G9_26_uninstall_names_each_path_in_one_list_only(self):
+        """M248 (seen 2026-12-11 on a stock Ubuntu 24.04 guest at main 03b1144): after setup's download stopped at its
+        limit and left the empty folder it had made, on no record, plain uninstall named that folder under "Gone now:"
+        and also under "Not the skill's, so left where they are"; it was gone. Each path is in one list only, the one
+        that says what became of it, read after the act: every path under "Gone now:" is not there, and every path
+        said to be left is there."""
+        saved_limit = getattr(mirror, "DOWNLOAD_LIMIT_S", None)
+        mirror.DOWNLOAD_LIMIT_S = 2
+        try:
+            with Home():
+                p = mirror.paths()
+                site = SlowSite(None, count=12)
+                os.environ["WSM_GITEA_BASE"] = site.url
+                try:
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                        mirror.main(["setup", "--no-linger"])
+                finally:
+                    os.environ.pop("WSM_GITEA_BASE", None)
+                    site.close()
+                # A second such folder, at a place uninstall takes by name, made outside the skill and empty (the
+                # world does not hang on how setup's download leaves its own folder)
+                os.makedirs(p["cache"])
+                rc, out = quiet(mirror.main, ["uninstall"])
+                self.assertEqual(rc, 0, out)
+                lists, now = {"gone": [], "left": []}, None
+                for line in out.splitlines():
+                    if line.startswith("Gone now:"):
+                        now = "gone"
+                    elif line.startswith("Not the skill's, so left where they are"):
+                        now = "left"
+                    elif line.startswith("  ") and now:
+                        lists[now].append(line.strip().split(": ")[0])
+                    else:
+                        now = None
+                self.assertTrue(lists["gone"], out)
+                self.assertEqual(set(lists["gone"]) & set(lists["left"]), set(), out)
+                self.assertIn(os.path.abspath(p["cache"]), lists["gone"] + lists["left"], out)
+                for x in lists["gone"]:
+                    self.assertFalse(os.path.lexists(x), f"said gone, still there: {x}\n{out}")
+                for x in lists["left"]:
+                    self.assertTrue(os.path.lexists(x), f"said left where it is, not there: {x}\n{out}")
+        finally:
+            if saved_limit is None:
+                del mirror.DOWNLOAD_LIMIT_S
+            else:
+                mirror.DOWNLOAD_LIMIT_S = saved_limit
+
     def test_G9_6_after_claude_codes_own_uninstall_the_mirror_says_so_and_nothing_runs_from_a_set_aside_folder(self):
         """M55 (the family's rule 8, 2026-11-23): a person may leave by Claude Code's own `plugin uninstall` and never run
         ours. Claude Code takes the plugin's key out of its list of installed plugins and marks the plugin's folders
