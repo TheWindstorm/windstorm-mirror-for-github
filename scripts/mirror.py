@@ -4771,7 +4771,7 @@ def sync(p, args):
                        if rec.get("left_out") and not rec.get("gone_since")), key=lambda x: x[0].lower())
     for name, refs in left_out:
         say(f"problem: {name}: {not_text_line(refs)}")
-    say(f"sync: {len(found)} on GitHub, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
+    say(f"sync: {github_count_words(len(found), len(complete), len(owners))}, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
         f"{calls} GitHub API call(s)" + (", a full pass" if full_due else "")
         + (f", {len(lfs_missing)} cop{'y' if len(lfs_missing) == 1 else 'ies'} without its large files"
            if lfs_missing else "")
@@ -5628,6 +5628,8 @@ def cmd_status(args):
         answer, why = key_file_read(kp)
         if answer == "could not be read":
             problems.append(key_unread_line(p, owner, kp, why))
+        elif answer == "not there":                 # M92: as after a restore; said at once, never by age alone
+            problems.append(f"{owner}: no key is kept for it; run key set {owner}")
     if not shutil.which("git"):
         problems.append("git is not installed on this computer, so no copy can refresh until it is")
     problems += open_folders(p)                     # rule 28: said again each time, until it is closed
@@ -6173,6 +6175,22 @@ def make_backup(p, st, folder):
     return 0
 
 
+# M92 (G6.40): what restore says of the keys is what status shows at that moment.
+RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies current, make new keys and run key set "
+                    "for each owner: {owners}. Until then, nothing of theirs is refreshed, and status names each owner "
+                    "with no key as a problem, with its step.")
+
+
+def github_count_words(n, read, owners):
+    """M92 (G6.40): the sync line's count of what GitHub holds. A number stands only for owners whose list was read:
+    none read is said as that, never as 0; some read names how many of how many."""
+    if not read:
+        return "nothing read from GitHub"
+    if read == owners:
+        return f"{n} on GitHub"
+    return f"{n} on GitHub for {read} of {owners} owners"
+
+
 def backup_wrong(path):
     """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
     (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of three
@@ -6316,8 +6334,7 @@ def setup_from(p, args):
     else:
         say(f"Restored from {name}: {n} copies are in the restored data; the forge has not answered, so they are not "
             "counted there yet.")
-    say(f"Your GitHub keys are not in a backup. To keep the copies current, make new keys and run key set for "
-        f"each owner: {owners}. Until then, status shows them behind.")
+    say(RESTORED_NO_KEYS.format(owners=owners))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
         say(f"The forge's service did not start: {why}")

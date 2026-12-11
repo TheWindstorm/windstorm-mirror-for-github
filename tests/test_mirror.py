@@ -6340,6 +6340,33 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
+        """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
+        nothing of the missing key; restore had said status would show the copies behind; the sync line began
+        "sync: 0 on GitHub" for an owner it never asked. Now status names each owner with no key kept, with its one
+        step; restore's sentence says that; and the sync line's number stands only for the owners whose list was read."""
+        self.assertEqual(mirror.github_count_words(3, 2, 2), "3 on GitHub")
+        self.assertEqual(mirror.github_count_words(0, 1, 1), "0 on GitHub")          # read, and GitHub holds none
+        self.assertEqual(mirror.github_count_words(0, 0, 1), "nothing read from GitHub")
+        self.assertEqual(mirror.github_count_words(0, 0, 3), "nothing read from GitHub")
+        self.assertEqual(mirror.github_count_words(4, 1, 2), "4 on GitHub for 1 of 2 owners")
+        self.assertIn("status names each owner with no key as a problem, with its step", mirror.RESTORED_NO_KEYS)
+        self.assertNotIn("behind", mirror.RESTORED_NO_KEYS)
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            os.remove(mirror.key_path(w.p, "someone"))          # as after a restore: the owner stays, its key does not
+            rc, out = status()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("problem: someone: no key is kept for it; run key set someone", out)
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            line = next(x for x in out.splitlines() if x.startswith("sync: "))
+            self.assertTrue(line.startswith("sync: nothing read from GitHub, 0 copied now"), line)
+            self.assertNotIn("0 on GitHub", line)
+
     def test_G6_1_status_says_how_many_are_current_and_names_the_rest(self):
         with World(self) as w:
             for n in ("a", "b", "c"):
@@ -6404,7 +6431,7 @@ class G6(unittest.TestCase):
                     self.assertEqual(rc, 1, (why, out))
                     self.assertRegex(out, r"problem: someone: (GitHub refused the key for someone \((401)\)|the listing of "
                                           r"someone failed at page 1 \(GitHub answered 403\))", why)
-                    self.assertIn("sync: 0 on GitHub, 0 copied now, 0 unchanged, 1 problem(s)", out)
+                    self.assertIn("sync: nothing read from GitHub, 0 copied now, 0 unchanged, 1 problem(s)", out)
                     rc, out = status()
                 finally:
                     mirror.gh_get = real
