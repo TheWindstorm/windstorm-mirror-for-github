@@ -12600,6 +12600,51 @@ class G9(unittest.TestCase):
                     self.assertIn(f"  {u}: whose it is could not be read (PermissionError)\n", out)
                     self.assertTrue(out.rstrip("\n").split("\n")[-2].startswith("The copies are deleted"), out)
 
+    def test_G9_24_the_record_drops_a_folder_once_it_is_gone(self):
+        """M194 (seen 2026-11-27 on a stock Ubuntu 24.04.5 virtual machine): uninstall removed ~/.config/systemd/user,
+        which setup had made, and kept it on the record; other programs made it again, and every later uninstall
+        called it "a folder setup made". And restore --check, backup and the others claimed a work folder on the
+        record and removed it with the entry left (seen for restore --check: 17 entries before, 18 after). Now a
+        folder uninstall removes leaves the record in that run, and a command that removes its work folder takes its
+        entry off: after a command that ended well, no entry on the record is a path that is gone. When the skill's
+        record of what it made could not be read, uninstall writes nothing of the skill's (M158), so a folder it
+        removed stays on that record: G6.25's six forms of an unread record hold that half, byte for byte."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            for cmd in (["restore", "--check"], ["backup", folder]):
+                rc, out = quiet(mirror.main, cmd)
+                self.assertEqual(rc, 0, out)
+                rec, why = mirror.read_made(p)
+                self.assertIsNotNone(rec, why)
+                lock = os.path.join(p["data"], "sync.lock")         # a standing name, by design: not this row's
+                gone = [k for k in rec if not os.path.lexists(k) and k != lock]
+                self.assertEqual(gone, [], f"{cmd[0]}: an entry whose path is gone")
+            made = os.path.join(os.path.expanduser("~"), "made-by-setup")    # as ~/.config/systemd/user on the guest
+            os.makedirs(made)
+            st = mirror.load_json(p["state"], {})
+            st["made_folders"] = sorted(set(st.get("made_folders") or []) | {made})
+            mirror.save_state(p, st)
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"{made}: an empty folder setup made", out)
+            self.assertFalse(os.path.exists(made))
+            self.assertTrue(os.path.exists(p["state"]), "the plain uninstall keeps the record")
+            self.assertNotIn(made, mirror.load_json(p["state"], {}).get("made_folders") or [])
+            os.makedirs(made)                                   # another program makes it again, and writes in it
+            with open(os.path.join(made, "theirs.conf"), "w", encoding="utf-8") as f:
+                f.write("x\n")
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn(f"{made}: a folder setup made", out)
+            self.assertTrue(os.path.exists(os.path.join(made, "theirs.conf")))
+
     def test_G9_23_the_folders_setup_made_are_said_to_go_later_only_while_their_record_stays(self):
         """M181 (seen 2026-11-26 on a stock Ubuntu 24.04 guest: a delete that left the folder of copies, because
         another account's folder was in it, said the folders setup made to hold it "go with it once they are empty",
