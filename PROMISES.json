@@ -1695,10 +1695,10 @@
    "id": "M103",
    "codon": "G9.1",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.2",
+   "ship_in": "0.1.3",
    "test": "",
    "stand_in": "the service manager (the suite stops and starts the forge itself where the service would)",
-   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (upgrade's way back; read in the code, not met), so it holds 0.1.2.",
+   "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (upgrade's way back; read in the code, not met), so it holds 0.1.2. By the maintainer's word, 2026-12-11: no road reaches it while the pinned Gitea is 28.4.0 (setup installs exactly the pin, and upgrade-forge says \"Nothing to do\" before it stops anything), so it holds the release that first pins a Gitea newer than 28.4.0, and no release before it; until it is built the suite fails if the pin moves (codon T15).",
    "seen": "2026-11-24, read in 0.1.0's code before its tag by the skill's owner, not met by a person: when an upgrade fails after the new forge was started, upgrade-forge stops the service, waits, and copies the database and the settings file back without reading the wait's answer, so a new forge that has not stopped by then has the old database written under it. No one on 0.1.0 can reach that road: 0.1.0 pins Gitea 28.4.0 and setup installs exactly the pin, so upgrade-forge says \"Nothing to do\" before it stops anything; the road opens with the first release that pins a newer Gitea.",
    "promise": "upgrade-forge's way back copies nothing back until the stop wait says the forge has stopped: no listener on the forge's port AND no process of this account running this forge on this folder (the stop wait's own rule, row M102). On \"running\", \"another program\" or \"could not be read\", nothing is copied back: the tool says what was seen, keeps the copy of the database it made before the upgrade, and names the one next step. A test: the new forge does not stop at the way back, and the database file is the same bytes after as before."
   },
@@ -2798,7 +2798,8 @@
    "stand_in": "the tool's own kept files, made and damaged in a made home with a stand-in GitHub and the pinned Gitea run for real",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (a backup's settings that could not be read are written as empty; read in the code), so it holds 0.1.2.",
    "seen": "found on 2026-11-26 in a reading of the code, at function level, not run: setup --from reads the backup's own state and settings files with two answers, so one that could not be read is taken as not there (the state) or as empty (the settings, then written as an empty settings file).",
-   "promise": "setup --from reads the backup's own files with three answers: a file in the backup that could not be read is said as that, with the backup named and one step, and never brought over as empty or as not there."
+   "promise": "setup --from reads the backup's own files with three answers: a file in the backup that could not be read is said as that, with the backup named and one step, and never brought over as empty or as not there.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Read in the code, not run: setup --from reads the backup's settings from a folder this account has just unpacked from the backup, so a file there that cannot be read needs a damaged archive or disk; no one has met it."
   },
   {
    "owner": "maintainer",
@@ -2864,7 +2865,8 @@
    "stand_in": "the service managers, stood in for by the suite's own home, and a folder of the skill's own made so that this account cannot enter it",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault leaves running what the person asked to take off (read in the code), so it holds 0.1.2.",
    "seen": "found on 2026-11-26 in a read of the head before 0.1.0: with a folder of the skill's own that this account cannot enter, uninstall stops, as every command does; a person who is not an administrator, with a folder another account owns, cannot leave by the tool, while the forge's service and the sync's timer still run.",
-   "promise": "with a folder of the skill's own that it cannot enter, uninstall switches off what systemd or launchd shows is this home's own (the start line or the loaded job names this home's copy, read without that folder), reads it stopped, and names what it could not take and why, with the one step; nothing else is taken."
+   "promise": "with a folder of the skill's own that it cannot enter, uninstall switches off what systemd or launchd shows is this home's own (the start line or the loaded job names this home's copy, read without that folder), reads it stopped, and names what it could not take and why, with the one step; nothing else is taken.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Read in the code, not met: a folder of the skill's own that its account cannot enter is made only outside the tool (every command stops when run as root), and no one has met it."
   },
   {
    "owner": "maintainer",
@@ -3128,7 +3130,8 @@
    "stand_in": "to be chosen after what doas and pkexec each hand the program is read on a stock guest; no variable is named before it",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-26, on a stock Ubuntu 24.04 guest (systemd 255), log sha256 85971716290afec1: started by doas or by pkexec, status said \"Run setup first.\" (exit 2) and setup --dry-run stopped on the user bus (exit 2); neither said it ran as root. su -p, which keeps HOME, gave the root stop (exit 2).",
-   "promise": "a command started as root by doas or pkexec, whose mirror is another account's, stops as it stops under sudo (M177): it says that it runs as root, names whose mirror it is by number, and gives the one step, the same command run as that account; it never says \"Run setup first.\" to it, and never stops on the bus instead."
+   "promise": "a command started as root by doas or pkexec, whose mirror is another account's, stops as it stops under sudo (M177): it says that it runs as root, names whose mirror it is by number, and gives the one step, the same command run as that account; it never says \"Run setup first.\" to it, and never stops on the bus instead.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Seen only when the tool is started by doas or pkexec, which the README never names; the run makes nothing and ends 2, and only its first line is false."
   },
   {
    "owner": "maintainer",
@@ -3144,7 +3147,8 @@
    "stand_in": "launchd, stood in for by the suite (bootout answered, the file left in place)",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault starts again at the next login what the person turned off with Not now, an ordinary choice (read in the code), so it holds 0.1.2.",
    "seen": "from the code only (0.1.0's launchd_off): no Mac has been watched at a next login after such a Not now.",
-   "promise": "on a Mac, a Not now that took one of the skill's jobs off (by launchctl bootout) while its file stays in ~/Library/LaunchAgents says so whole: that job is off now, its file stays, and launchd loads it again at the next login unless uninstall is run again to its end."
+   "promise": "on a Mac, a Not now that took one of the skill's jobs off (by launchctl bootout) while its file stays in ~/Library/LaunchAgents says so whole: that job is off now, its file stays, and launchd loads it again at the next login unless uninstall is run again to its end.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Read in the code, not seen on a Mac: the Not now is the tool's own answer, not the person's choice, given only when launchd keeps one job past its wait and lets go of the other; the line is true and names the step (run uninstall again), and a job loaded again at the next login is how the computer was before uninstall."
   },
   {
    "owner": "maintainer",
@@ -3261,7 +3265,8 @@
    "stand_in": "the system: a Mac's layout made on Linux (system() answers darwin, no WSM_HOME); seen green on the suite's Mac legs before its tag",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault told a person something false on an ordinary road (seen), so it holds 0.1.2.",
    "seen": "2026-11-27 UTC, GitHub's macOS 26 runner image, Python 3.9 and 3.13 (jobs 140293318553 and 140293318480), and seen through the darwin road on Linux (a scratch script that calls setup's stop in a made home on each road, sha256 b4cc3d5d9119be7f): with no WSM_HOME and a folder keys made in the settings folder, the stop named both the data folder and the settings folder for that one entry; on the Linux road it named the settings folder alone.",
-   "promise": "setup's stop on things the skill did not make names each entry under the deepest own folder that holds it, so on a Mac with no WSM_HOME an entry in the settings folder names the settings folder alone, and one beside it in the data folder names the data folder; M187's Mac clause goes when it is built."
+   "promise": "setup's stop on things the skill did not make names each entry under the deepest own folder that holds it, so on a Mac with no WSM_HOME an entry in the settings folder names the settings folder alone, and one beside it in the data folder names the data folder; M187's Mac clause goes when it is built.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. On a Mac with no WSM_HOME the settings folder lies inside the data folder, so both folders named do hold the entry (row M187 says so and is proven); the line is less exact, not false. M187's Mac clause stands."
   },
   {
    "owner": "maintainer",
@@ -3698,7 +3703,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#303",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
    "test": "",
@@ -3714,7 +3719,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#304",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
    "test": "",
@@ -3788,7 +3793,8 @@
    "id": "M236",
    "codon": "G9.12",
    "seen": "2026-12-07 UTC, on a stock Ubuntu 24.04 guest: 0.1.0 was set up with the skill's folder at a path holding a semicolon, and its forge wrote a file of about 2 MB at the path the forge's settings reader cuts that folder's path to. 0.1.1's setup then stopped there and said the forge may already have written into that path, and that it is the person's to look at. 0.1.1's uninstall then said what it took and what stays on the computer, and did not name that path. Uninstall changed nothing there.",
-   "promise": "When the skill's folder has a path the forge's settings reader cuts (it holds a semicolon, a number sign or a backslash), uninstall's list of what is still on this computer names the folder the forge may have written into, and says that it is the person's to look at and that uninstall takes nothing there. A test reads that line in each such world, and reads that nothing in that folder changes."
+   "promise": "When the skill's folder has a path the forge's settings reader cuts (it holds a semicolon, a number sign or a backslash), uninstall's list of what is still on this computer names the folder the forge may have written into, and says that it is the person's to look at and that uninstall takes nothing there. A test reads that line in each such world, and reads that nothing in that folder changes.",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Reached only by a 0.1.0 setup at a folder whose path holds ; # or \\ (0.1.1's setup stops there); uninstall takes nothing there and its list lacks one folder; no one has met it outside the maintainer's own trials."
   },
   {
    "owner": "maintainer",
