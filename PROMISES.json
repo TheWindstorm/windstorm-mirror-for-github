@@ -3950,7 +3950,7 @@
    "issue": "#314",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G1_32_each_setup_step_taken_word_for_word_gets_out",
    "stand_in": "loginctl's answer on lingering (a stand-in that answers no)",
    "moved_why": "",
    "id": "M246",

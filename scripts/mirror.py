@@ -42,6 +42,7 @@ import getpass
 import urllib.parse
 import hashlib
 import random
+import functools
 import json
 import os
 import platform
@@ -1000,9 +1001,9 @@ def service_value_stop(p):
             ("the path of the Python this runs with", sys.executable,
              "run setup with a Python whose path has none (for example /usr/bin/python3)"),
             ("the folder this skill keeps its things in", p["data"],
-             "set WSM_HOME to a folder of your own whose path has none, and run setup again"),
+             f"set WSM_HOME to a folder of your own whose path has none, and run setup again{setup_with()}"),
             ("WSM_HOME", os.environ.get("WSM_HOME") or "",
-             "set WSM_HOME to a folder of your own whose path has none, and run setup again")):
+             f"set WSM_HOME to a folder of your own whose path has none, and run setup again{setup_with()}")):
         if what.startswith("the path of the Python") and not value:
             return ("Stopped: this Python does not say where its own program is, so the service could not be told "
                     "what to run. Nothing was changed. The one next step: run setup with /usr/bin/python3.")
@@ -1051,7 +1052,7 @@ def forge_cut_stop(p):
                "Setup could not read whether setup has already run in this folder (finished or not); if it has, the "
                f"forge may already have written into {goes}: " + look if None in there else "")
             + "Nothing was changed. The one next step: set WSM_HOME to a folder of your own whose path holds no "
-            "semicolon, number sign or backslash, and run setup again.")
+            f"semicolon, number sign or backslash, and run setup again{setup_with()}.")
 
 
 USE_FOLDER_STEP = "If this folder is your mirror and you want to go on with it, the one next step is yours to take: "
@@ -1064,7 +1065,7 @@ def lost_record_stop(p, lost):
             "setup cannot tell which files there are the skill's own, and changes nothing: nothing was copied, written "
             "or taken away, and the copies, the forge's settings and your keys are still there as they were.\n"
             "Needs you: going on with this folder is the person's own word.\n"
-            f"tell the person 1 of 2: {USE_FOLDER_STEP}{own_command(p, 'setup', '--use-this-folder')}\n"
+            f"tell the person 1 of 2: {USE_FOLDER_STEP}{setup_again(p, '--use-this-folder')}\n"
             "tell the person 2 of 2: It keeps that record, set aside under a name of its own, and makes a new one of "
             "what setup can show by its place and its form to be the skill's own; anything else in these folders "
             "stays where it is, off that record, and is named. Nothing is deleted or written over.")
@@ -1081,7 +1082,7 @@ def home_is_not_ours(p, use=False, dry=False):
     if h and os.path.realpath(h) == os.path.realpath(os.path.expanduser("~")):
         return (f"Stopped: WSM_HOME is your home folder ({h}). The skill makes its folders only in a folder of its "
                 "own, so nothing of yours is ever written over or taken away. Nothing was changed. The one next "
-                "step: set WSM_HOME to a folder that does not exist yet, or is empty, and run setup again.")
+                f"step: set WSM_HOME to a folder that does not exist yet, or is empty, and run setup again{setup_with()}.")
     for d in own_roots(p) + [os.path.dirname(p["bin"])]:
         try:
             s_ = os.stat(d)
@@ -1095,7 +1096,7 @@ def home_is_not_ours(p, use=False, dry=False):
                     + "), and the forge's program, your keys and the copies would live there, where someone else "
                     "could change them. Nothing was changed. The one next step: "
                     + ("set WSM_HOME to a folder of your own that does not exist yet" if h else
-                       f"make {d} yours alone (run chmod go-w {shlex.quote(d)} as its owner)") + ", and run setup again.")
+                       f"make {d} yours alone (run chmod go-w {shlex.quote(d)} as its owner)") + f", and run setup again{setup_with()}.")
     lost = read_made(p)[1]
     rec, taken_on = None, False
     if lost and holds_mirror(p):
@@ -1135,7 +1136,7 @@ def home_is_not_ours(p, use=False, dry=False):
                 "skill wrote " + ("it" if len(unread) == 1 else "them") + ", and does not write over "
                 + ("it" if len(unread) == 1 else "them") + ". Nothing was changed. The one next step: move "
                 + ("that file" if len(unread) == 1 else "those files") + f" out of {os.path.dirname(unread[0][0])} "
-                f"(into a folder of your own, to keep it), then run {own_command(p, 'setup')}")
+                f"(into a folder of your own, to keep it), then run {setup_again(p)}")
     changed = [f for f, (a, _) in states.items() if a == "no"]
     if changed:
         return ("Stopped: this computer already has " + ", ".join(changed) + (
@@ -1143,7 +1144,7 @@ def home_is_not_ours(p, use=False, dry=False):
                     "of what the skill wrote was not read)" if taken_on else
                     ", and not as the skill wrote it (it was changed since, or something else wrote it)")
                 + ", so setup does not write over it. Nothing was changed. The one next step: move it out of that "
-                "folder, and run setup again.")
+                f"folder, and run setup again{setup_with()}.")
     others = record_unread + not_ours(p, rec)
     if taken_on:
         # M158 (the owner's ruling, 11-26): on the way back, what setup does not take on stays where it is and is
@@ -1164,7 +1165,7 @@ def home_is_not_ours(p, use=False, dry=False):
                 "The one next step: " + ("set WSM_HOME to a folder that does not exist yet, or is empty"
                                          if second else "move those out of " + ("the folder each is in" if two else
                                                                                 "it")
-                                         + " (into a folder of your own, to keep them)") + ", and run setup again.")
+                                         + " (into a folder of your own, to keep them)") + f", and run setup again{setup_with()}.")
     if taken_on and not dry:
         _take_on_pending[:] = [(p, lost, rec)]     # taken on at setup's first write, after its last stop (a stock Ubuntu 24.04 guest, 2026-11-26)
     return None
@@ -1253,7 +1254,7 @@ class DownloadLate(Exception):
     pass
 
 
-def fetch_forge(p, base=None, minutes=None, again=("setup",)):
+def fetch_forge(p, base=None, minutes=None, again=None):
     """Download the pinned Gitea and check its SHA-256 before it is ever run. A mismatch deletes the file.
     G1.29 (M242): once the site answers, and before the file itself comes, one line names the version, its size and
     the site: the size from the answer's Content-Length, else from PIN_SIZES, else no size at all (never a guessed
@@ -1294,13 +1295,14 @@ def fetch_forge(p, base=None, minutes=None, again=("setup",)):
                 left = remove_part(part)
                 raise SystemExit(
                     f"Gitea {GITEA_VERSION} was not downloaded within its limit of {minutes_words(limit, bare=True)}: "
-                    f"{again[0]} waited {int(waited)} s for {url} and stopped. "
+                    f"{again[0] if again else 'setup'} waited {int(waited)} s for {url} and stopped. "
                     + ("Nothing was run, and the part downloaded was removed. " if not left else
                        f"Nothing was run. The part downloaded is left at {left[0]}: it could not be removed "
                        f"({left[1]}). ")
                     + "The one next step, on a slow line: give it longer, as in "
-                    + own_command(p, *[shlex.quote(a) for a in again], "--download-minutes",
-                                  str(max(DOWNLOAD_MINUTES, limit // 60) * 2)))
+                    + (setup_again(p, "--download-minutes", str(max(DOWNLOAD_MINUTES, limit // 60) * 2)) if not again
+                       else own_command(p, *[shlex.quote(a) for a in again], "--download-minutes",
+                                        str(max(DOWNLOAD_MINUTES, limit // 60) * 2))))
             raise SystemExit(f"Gitea {GITEA_VERSION} could not be downloaded from {url}: {e}. Nothing was run.")
         got = sha256_of(part)
         if got != want:
@@ -1521,7 +1523,7 @@ def new_forge_password(p, st, name):
     except KeptUnread:                         # before any token is made: nothing is left on the account
         return (f"Your Gitea account '{name}' was not given a new password: the '{MIRROR_USER}' account's key file "
                 f"{p['mirror_key']} could not be read just now, and nothing of your account was changed. Run the same "
-                f"command again: {own_command(p, 'setup', '--new-password')}", False)
+                f"command again: {setup_again(p, '--new-password')}", False)
 
     def ask(method, path, body=None, auth=None):
         try:
@@ -1537,11 +1539,11 @@ def new_forge_password(p, st, name):
         return (f"Your Gitea account '{name}' was not given a new password: a key named {tag} already stands on that "
                 "account, one this run of setup did not make, so setup left it as it is and changed nothing of the "
                 f"account. Run the same command again (it makes a key of another name): "
-                f"{own_command(p, 'setup', '--new-password')}", False)
+                f"{setup_again(p, '--new-password')}", False)
     if not token or any(c.isspace() for c in token):
         return (f"Your Gitea account '{name}' was not given a new password: the forge did not give the key it needs "
                 "for that, and nothing of the account was changed. Run the same command again: "
-                f"{own_command(p, 'setup', '--new-password')}", False)
+                f"{setup_again(p, '--new-password')}", False)
     word = secrets.token_urlsafe(24)
     held = p["password"] + ".new"
     write_private(held, word + "\n")
@@ -1555,7 +1557,7 @@ def new_forge_password(p, st, name):
                 "and its password is as it was."
                 + (f" A key named {tag} is still on that account, which setup could not take away without the "
                    "password: take it away in Gitea's settings of that account (Applications)." if left else "")
-                + f" Run the same command again: {own_command(p, 'setup', '--new-password')}", False)
+                + f" Run the same command again: {setup_again(p, '--new-password')}", False)
     os.replace(held, p["password"])
     claim(p["password"])                       # in the record under its own name (seen: setup after it stopped on it)
     unclaim(p, [os.path.abspath(held)])
@@ -1597,7 +1599,7 @@ def create_user(p, name, admin):
         args.append("--admin")
     out = gitea(p, *args)
     if out.returncode != 0:
-        raise SystemExit(f"Gitea refused to create the account {name}: {last_line(out.stderr)}. Run setup again; if "
+        raise SystemExit(f"Gitea refused to create the account {name}: {last_line(out.stderr)}. Run setup again{setup_with()}; if "
                          "it stops here again, Gitea's words above are the reason.")
     m = re.search(r"generated random password is '([^']+)'", out.stdout + out.stderr)
     if not m:
@@ -1852,13 +1854,13 @@ def bus_floor(p):
         return ("Stopped: this shell cannot reach your account's own systemd: it has neither XDG_RUNTIME_DIR nor "
                 f"DBUS_SESSION_BUS_ADDRESS, the two that lead to its bus, {BUS_ROAD}. Setup made nothing. The one "
                 "next step: run setup from a login of your own to this computer, such as ssh or a terminal at the "
-                f"screen, which sets them: {own_command(p, 'setup')}")
+                f"screen, which sets them: {setup_again(p)}")
     try:
         out = run(["busctl", "--user", "--json=short", "get-property", SD_DEST, "/org/freedesktop/systemd1",
                    SD_DEST + ".Manager", "Version"], timeout=BUS_WAIT)
     except subprocess.TimeoutExpired:
         return (f"Stopped: your account's own systemd did not answer over its bus within {BUS_WAIT} s, {BUS_ROAD}. "
-                "Setup made nothing. The one next step: run setup again in a minute.")
+                f"Setup made nothing. The one next step: run setup again{setup_with()} in a minute.")
     if out.returncode == 0:
         try:
             if isinstance(json.loads(out.stdout)["data"], str):
@@ -1873,7 +1875,7 @@ def bus_floor(p):
         return ("Stopped: this shell cannot reach your account's own systemd: busctl found no bus where XDG_RUNTIME_DIR "
                 f"or DBUS_SESSION_BUS_ADDRESS leads, {BUS_ROAD}. Setup made nothing. The one next step: run setup "
                 f"from a login of your own to this computer, such as ssh or a terminal at the screen: "
-                f"{own_command(p, 'setup')}")
+                f"{setup_again(p)}")
     if out.returncode == 127:
         return (f"Stopped: this computer has no busctl, systemd's own tool for its bus, {BUS_ROAD}. Setup made "
                 "nothing. The one next step: open an issue with this line.")
@@ -1887,7 +1889,7 @@ def bus_floor(p):
     return (f"Stopped: busctl answered exit {out.returncode} when setup read your account's own systemd over its bus, "
             f"{BUS_ROAD}. Setup made nothing. The one next step: run setup from a login of your own to this computer, "
             "such as ssh or a terminal at the screen, and if this line comes back there, open an issue with this "
-            f"line: {own_command(p, 'setup')}")
+            f"line: {setup_again(p)}")
 
 
 def dropin_count(which):
@@ -2076,14 +2078,14 @@ def read_back_step(which, answer, where="setup"):
     the one next step after read_back_words. First what may be the person's own or the moment's; uninstall and an
     issue only if the line comes back after that."""
     if answer == "unrecorded":
-        return "Run setup again, which writes that record again and reads the service back; " + COMES_BACK
+        return f"Run setup again{setup_with()}, which writes that record again and reads the service back; " + COMES_BACK
     if answer == "unread":
         if system()[0] == "darwin":
             # Seen on the macOS versions in MACOS_PRINT_SEEN only (the owner's rulings, 11-25: the README names
             # them): another macOS may print the job in a form not read here, so this answer may come back; never a
             # road to uninstall.
             first = ("Run status from a terminal window of your own" if where == "status" else
-                     "Run setup again in a minute")
+                     f"Run setup again{setup_with()} in a minute")
             return (f"{first}; if this line comes back, launchd's answer on this Mac may be in a form this tool does "
                     f"not read yet (it was seen on macOS {MACOS_PRINT_SEEN}): open an issue with this line and this "
                     "Mac's version, "
@@ -2091,10 +2093,10 @@ def read_back_step(which, answer, where="setup"):
         if where == "status":
             return ("Run status from a terminal window of your own; if this line comes back there, open an issue "
                     "with this line")
-        return ("Run setup again (setup twice is one setup: what was done is read back, never done twice); "
+        return (f"Run setup again{setup_with()} (setup twice is one setup: what was done is read back, never done twice); "
                 + COMES_BACK)
     if system()[0] == "darwin":
-        return "Run setup again, which writes it again and reads it back; " + COMES_BACK
+        return f"Run setup again{setup_with()}, which writes it again and reads it back; " + COMES_BACK
     unit = (SERVICE if which == "forge" else SYNC_UNIT) + ".service"
     n = dropin_count(which)
     if n:
@@ -2105,7 +2107,7 @@ def read_back_step(which, answer, where="setup"):
                 "file: a setting there is not this tool's, so it is left as it is. The one next step: read the "
                 "manager's own listing of it and its drop-ins, and take off by your own hand the setting that changes "
                 f"it: systemctl --user cat {unit}")
-    return ("A setting of your own that changes it comes off first, then run setup again; " + COMES_BACK
+    return (f"A setting of your own that changes it comes off first, then run setup again{setup_with()}; " + COMES_BACK
             + f". Every file systemd read for it, yours too: systemctl --user cat {unit}")
 
 
@@ -2145,7 +2147,7 @@ def launchd_checked(p, which, label, out):
         return False, read_back_words(which, back, "it was taken off again, and launchd reads it gone", parts=parts)
     seen = (f"launchd still had it {waited:.0f} s later" if answer == "there" else
             f"whether launchd let go of it could not be read (launchctl print answered code {code})")
-    again = "Run setup again in a minute, which takes it off first and reads it gone; " + COMES_BACK
+    again = f"Run setup again{setup_with()} in a minute, which takes it off first and reads it gone; " + COMES_BACK
     return False, read_back_words(which, back, f"it was told to come off again, and {seen}", again, parts)
 
 
@@ -2158,7 +2160,7 @@ def install_timer(p, minutes):
         if out is None:
             return False, words
         if out.returncode != 0:
-            return False, (f"this Mac did not load the sync's launch agent (code {out.returncode}); run setup again, "
+            return False, (f"this Mac did not load the sync's launch agent (code {out.returncode}); run setup again{setup_with()}, "
                            "and if it stops here again, run status")
         return launchd_checked(p, "sync", SYNC_LABEL, out)
     base = os.path.dirname(p["unit"])
@@ -2171,7 +2173,7 @@ def install_timer(p, minutes):
         return False, read_back_words("sync", back, "its timer was not switched on", parts=parts)
     if run(["systemctl", "--user", "enable", "--now", SYNC_UNIT + ".timer"]).returncode == 0:
         return True, ""
-    return False, "systemd did not switch the sync's timer on; run setup again, and if it stops here again, run status"
+    return False, f"systemd did not switch the sync's timer on; run setup again{setup_with()}, and if it stops here again, run status"
 
 
 def next_sync():
@@ -2365,6 +2367,70 @@ LINGER_CHOICE = ("Needs you: lingering is the person's choice. Ask them, then ru
                  "--no-linger (no). Nothing was changed.")
 
 
+_SETUP_HELD = []      # M246: this run of setup's own arguments, as given, held from its start (main clears it)
+
+
+def setup_held_from(args):
+    """M246 (G1.32): the arguments a person gave to this run of setup, in one order, each as setup reads it: --from
+    with the backup's path, --use-this-folder, their linger answer, --new-password, --download-minutes N."""
+    held = []
+    if getattr(args, "from_file", None):
+        held += ["--from", os.path.abspath(os.path.expanduser(args.from_file))]
+    if getattr(args, "use_this_folder", False):
+        held.append("--use-this-folder")
+    held += linger_given(args)
+    if getattr(args, "new_password", False):
+        held.append("--new-password")
+    if getattr(args, "download_minutes", None):
+        held += ["--download-minutes", str(args.download_minutes)]
+    return held
+
+
+def setup_again(p, *extra, drop=()):
+    """M246 (G1.32): setup again, as a step to run: this run's own arguments kept (none outside a run of setup), the
+    options in `drop` left off, and `extra` added: a linger answer in it replaces the one held, --download-minutes in
+    it replaces the held one, an option already held is not named twice. A held argument that cannot be shown as it
+    is (a backup's path) is never printed: the line then says the options are the ones given, and gives no command."""
+    held, i = [], 0
+    while i < len(_SETUP_HELD):
+        x = _SETUP_HELD[i]
+        n = 2 if x in ("--from", "--download-minutes") else 1
+        part = _SETUP_HELD[i:i + n]
+        i += n
+        if x in drop or (x in ("--linger", "--no-linger") and {"--linger", "--no-linger"} & set(extra)) or (
+                x == "--download-minutes" and "--download-minutes" in extra) or x in extra:
+            continue
+        held += part
+    args = held + list(extra)
+    if not all(shows_as_is(a) for a in args):
+        return f"setup again with the options you gave it ({SHOWN_CHANGED} in them, so no line is given)"
+    return own_command(p, "setup", *[shlex.quote(a) for a in args])
+
+
+def setup_with(drop=(), lead=" with"):
+    """M246 (G1.32): for a step in words ("run setup again"), this run's own arguments as given, after `lead`
+    (" with --no-linger --download-minutes 60"); nothing outside a run of setup, or when none were given."""
+    held, i = [], 0
+    while i < len(_SETUP_HELD):
+        n = 2 if _SETUP_HELD[i] in ("--from", "--download-minutes") else 1
+        if _SETUP_HELD[i] not in drop:
+            held += _SETUP_HELD[i:i + n]
+        i += n
+    if not held:
+        return ""
+    if not all(shows_as_is(a) for a in held):
+        return f"{lead} the options you gave it ({SHOWN_CHANGED} in them)"
+    return f"{lead} " + " ".join(shlex.quote(a) for a in held)
+
+
+def linger_choice(p):
+    """M246: lingering not yet chosen: the question, then setup again with each answer, this run's own arguments
+    kept, so a person who takes either line word for word goes on."""
+    return LINGER_CHOICE.replace("run setup again with --linger (yes) or --no-linger (no).",
+                                 f"run setup again, for yes: {setup_again(p, '--linger')}; for no: "
+                                 f"{setup_again(p, '--no-linger')}.")
+
+
 def linger_given(args):
     """M242: the person's own linger answer as they gave it to this run (--linger, --no-linger, or none), for a step
     that runs setup again."""
@@ -2452,7 +2518,7 @@ def git_out_of_service_reach():
 
 def git_missing_sentence():
     return (f"git is not installed on this computer. The skill and the forge both need it. Install it ({install_words('git')}), "
-            "then run setup again.")
+            f"then run setup again{setup_with()}.")
 
 
 LFS_NOT_IN_COPY = ("its large files are NOT in the copy, because git lfs was not installed when it was copied; "
@@ -2543,8 +2609,8 @@ def forge_no_screen(p):
     if os.path.exists(p["plist"]) and os.path.exists(sync):
         return ("this account is not logged in at this Mac's screen, and on a Mac the forge runs only in a login "
                 "session at the screen. Log in to this account at this Mac's screen, then run status again; if the "
-                f"forge still does not answer there, run setup again: {own_command(p, 'setup')}")
-    return f"{MAC_NO_SESSION}: {own_command(p, 'setup')}"
+                f"forge still does not answer there, run setup again: {setup_again(p)}")
+    return f"{MAC_NO_SESSION}: {setup_again(p)}"
 
 
 def launchd_off(p, label):
@@ -2768,7 +2834,7 @@ def systemd_not_now(p, units, again):
                f"To go on leaving: run uninstall again in a minute: {again}")
     return ("Not now: " + "; ".join(why) + ". As systemd reads them now: " + "; ".join(now) + ". No file of the "
             "mirror was removed." + "".join(" " + x for x in own) + "\n" + on_word + "\nTo have the mirror running "
-            f"as before instead, run setup again, which keeps every copy: {own_command(p, 'setup')}")
+            f"as before instead, run setup again, which keeps every copy: {setup_again(p)}")
 
 
 _setup_held = [False]           # M159: setup holds the sync's lock (main lets it go when setup ends)
@@ -2783,7 +2849,7 @@ def install_service(p, restart=False):
                 return False, (f"its settings file {p['app_ini']} is written new, and the forge was not started "
                                f"again with it: what launchd holds for the forge's job ({LAUNCHD_LABEL}) "
                                + ("could not be read" if got is None else "is not this home's own copy")
-                               + ", so setup takes nothing off. Run setup again; if it stops here again, run status")
+                               + f", so setup takes nothing off. Run setup again{setup_with()}; if it stops here again, run status")
         write_file(p["plist"], plist_text(p))
         uid = str(os.getuid())
         # G1.16 (M58): a launch agent loads only into a login session at the screen. Over ssh into an account that
@@ -3409,7 +3475,7 @@ def door_line(kind, port, why, never=False, again="status"):
                 "nothing was sent to it: no key, no copy. The mirror needs that read to run; the README's section "
                 "\"What it runs\" says where it can.")
     return (f"problem: who holds the forge's port 127.0.0.1:{port} could not be read this time ({why}), so nothing "
-            f"was sent to it: no key, no copy. Run {again} again.")
+            f"was sent to it: no key, no copy. Run {again} again{setup_with() if again == 'setup' else ''}.")
 
 
 def door(p, port, fresh=False, again="status"):
@@ -4206,14 +4272,14 @@ def kept_step(p, e):
                  "own, and is given a new one otherwise, which setup then says" if port else
                  "setup gives the forge its address and says it")
         return (f"{move}: it is the forge's own settings as they were, yours to keep. Then run setup again: "
-                f"{own_command(p, 'setup')}. Setup writes the forge a new settings file and starts the forge with it; "
+                f"{setup_again(p)}. Setup writes the forge a new settings file and starts the forge with it; "
                 f"{where}; every copy and both Gitea accounts are kept")
     if e.path == p["mirror_key"]:
-        return (f"run setup again: {own_command(p, 'setup')}. It gives the '{MIRROR_USER}' account a new key, kept in "
+        return (f"run setup again: {setup_again(p)}. It gives the '{MIRROR_USER}' account a new key, kept in "
                 "that file, and keeps every copy")
     if e.path == p["state"]:
         # M157 (G6.24), 0.1.0's road as seen in a stand-in trial (2026-11-26): what follows is said, never a rebuild
-        return (f"{move}, then run setup again: {own_command(p, 'setup')}. What follows: setup finds the forge and "
+        return (f"{move}, then run setup again: {setup_again(p)}. What follows: setup finds the forge and "
                 "your Gitea accounts from before; the go for the first copy is asked again; each copy is then made "
                 "again from GitHub beside its old one, and the old one, with its kept history, stays on the forge "
                 "under a new name; so the disk the copies take doubles. Nothing is deleted")
@@ -4925,6 +4991,11 @@ def job_is_ours(p, label, args):
     return isinstance(args, list) and args[1:] == want[1:]
 
 
+def cmd_line(p, cmd):
+    """The command `cmd` as a line to run with the copy at p; setup keeps this run's own arguments (M246)."""
+    return setup_again(p) if cmd == "setup" else own_command(p, cmd)
+
+
 def other_install_stop(p, cmd, found="read it"):
     """Setup and uninstall do nothing against another home's install: said with the home it uses and one step.
     M150: a launch agent file at the skill's path that could not be read stops setup with the one step that can be
@@ -4940,18 +5011,18 @@ def other_install_stop(p, cmd, found="read it"):
         return (f"Stopped: this computer already has {kind} at the skill's path ({f}), and it could not "
                 f"be read: {unread}. So {cmd} cannot tell whose it is: this home's, another home's, or something "
                 f"else's. Nothing was changed. The one next step: move that file out of {os.path.dirname(f)} (into a "
-                f"folder of your own, to keep it), then run {own_command(p, cmd)}")
+                f"folder of your own, to keep it), then run {cmd_line(p, cmd)}")
     if not script:
         return (f"Stopped: this computer already has the skill's service ({f}), and which copy of the skill it runs "
                 f"could not be read, so {cmd} cannot tell whether it is this one ({p['script']}). Nothing was "
                 f"changed. The one next step: read that file, and run {cmd} with the copy it names.")
     if script == paths(None)["script"]:
-        step = f"unset WSM_HOME, then run {own_command(paths(None), cmd)}"
+        step = f"unset WSM_HOME, then run {cmd_line(paths(None), cmd)}"
     elif os.path.basename(os.path.dirname(script)) == "data":
         root = os.path.dirname(os.path.dirname(script))
-        step = f"run it with that home: WSM_HOME={shlex.quote(root)} {own_command(paths(root), cmd)}"
+        step = f"run it with that home: WSM_HOME={shlex.quote(root)} {cmd_line(paths(root), cmd)}"
     else:
-        step = f"run it with the copy that service runs: python3 -I {shlex.quote(script)} {cmd}"
+        step = f"run it with the copy that service runs: python3 -I {shlex.quote(script)} {cmd}{setup_with() if cmd == 'setup' else ''}"
     return (f"Stopped: the skill set up on this computer uses another home. Its service ({f}) runs {script}, and "
             f"this {cmd} would use {p['data']}. Nothing was changed. The one next step, to run as printed: {step}")
 
@@ -5096,7 +5167,7 @@ def no_password_line(p, name):
     """M175 (G6.34): the person's Gitea account is there from before and the skill holds no password for it."""
     return (f"Your Gitea account '{name}' is there from before: setup did not change it or its password, and the "
             "skill holds no password for it. If you do not know its password, the one step: "
-            f"{own_command(p, 'setup', '--new-password')} (a password you set for it yourself then stops working).")
+            f"{setup_again(p, '--new-password')} (a password you set for it yourself then stops working).")
 
 
 def setup_plan(p, st, new_password=False):
@@ -5121,7 +5192,7 @@ def setup_plan(p, st, new_password=False):
     elif not os.path.exists(p["password"]):
         plan.append(f"leave your Gitea account '{st['person']}' as it is, from before: setup does not change it or "
                     "its password, and the skill holds no password for it; if you do not know its password, the one "
-                    f"step: {own_command(p, 'setup', '--new-password')}")
+                    f"step: {setup_again(p, '--new-password')}")
     if not st.get("mirror_user"):
         plan.append(f"make the '{MIRROR_USER}' account that owns the copies, with a key of its own in "
                     f"{p['mirror_key']}, readable only by your account and this computer's administrators")
@@ -5188,7 +5259,7 @@ def move_forge_port(p, st):
     if own_forge_running(p) is not False:
         say(f"problem: another program holds the forge's port 127.0.0.1:{old}, and this mirror's own forge may "
             "still run on its folder, so setup did not move it: two forges on one folder would harm the copies. "
-            "Nothing else was changed. Run setup again in a minute.")
+            f"Nothing else was changed. Run setup again{setup_with()} in a minute.")
         return 1
     port = free_port()
     with open(p["app_ini"], encoding="utf-8") as fh:
@@ -5217,7 +5288,7 @@ def cmd_setup(args):
         say(f"Stopped: {p['mirror_key']} is a folder, where the '{MIRROR_USER}' account's key file belongs, so setup "
             f"cannot keep its key there. Nothing was changed. The one next step: move that folder out of "
             f"{os.path.dirname(p['mirror_key'])} (into a folder of your own, to keep it), then run setup again: "
-            f"{own_command(p, 'setup')}")
+            f"{setup_again(p)}")
         return 2
     pw_answer, pw_why = key_file_read(p["password"])
     if pw_answer == "could not be read":
@@ -5267,7 +5338,7 @@ def cmd_setup(args):
         return 0
     if linger_unchosen(args, st):
         tell([f"After a restart: {linger_step(None, dry=True)[1]}"])
-        say(LINGER_CHOICE)
+        say(linger_choice(p))
         return 2
     if not os.path.exists(p["app_ini"]) and st.get("port"):
         # M159 (the owner's limit (3), 11-26): the forge's settings file is written new and the forge started again
@@ -5276,7 +5347,7 @@ def cmd_setup(args):
         if not ok:
             say(f"Not now: a sync is running (process {lock_holder(p)}), and setup writes the forge's settings file "
                 "new and starts the forge again with it only while no sync is using the forge. Nothing was changed. "
-                f"The one next step: run setup again when the sync has ended: {own_command(p, 'setup')}")
+                f"The one next step: run setup again when the sync has ended: {setup_again(p)}")
             return 3
         _setup_held[0] = True
     take_on_now()
@@ -5285,8 +5356,7 @@ def cmd_setup(args):
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     record_made_folders(p, st, made)
-    if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
-                   again=("setup", *linger_given(args))):
+    if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
     else:
         say(f"Gitea {GITEA_VERSION} already here; checksum matches the pin.")
@@ -5317,7 +5387,7 @@ def cmd_setup(args):
         os.makedirs(os.path.join(p["forge"], d), exist_ok=True)
     out = gitea(p, "migrate")
     if out.returncode != 0:
-        raise SystemExit(f"Gitea could not prepare its database: {last_line(out.stderr)}. Run setup again; if it "
+        raise SystemExit(f"Gitea could not prepare its database: {last_line(out.stderr)}. Run setup again{setup_with()}; if it "
                          "stops here again, Gitea's words above are the reason.")
     users = forge_users(p)
     give_password = pw_said = None
@@ -5354,7 +5424,7 @@ def cmd_setup(args):
                                                           + "-" + os.urandom(3).hex() if had else ""),
                     "--scopes", MIRROR_SCOPES, "--raw")
         if out.returncode != 0 or not out.stdout.strip():
-            raise SystemExit("Gitea did not give the mirror account its key; nothing was printed. Run setup again.")
+            raise SystemExit(f"Gitea did not give the mirror account its key; nothing was printed. Run setup again{setup_with()}.")
         write_private(p["mirror_key"], out.stdout.strip() + "\n")
         st["mirror_user"] = MIRROR_USER
         say(f"The '{MIRROR_USER}' account that owns the copies is {'there from before; it has a new key' if had else 'made; its key is'}"
@@ -5381,7 +5451,7 @@ def cmd_setup(args):
     missing = set_up_misses(p, st)
     if missing:
         say(f"Setup did not finish: {missing} is not in place, so the other commands would say \"Run setup first.\" "
-            "Nothing was started. Run setup again; if it stops here again, open an issue with this line.")
+            f"Nothing was started. Run setup again{setup_with()}; if it stops here again, open an issue with this line.")
         return 1
     ok, why = install_service(p, restart=fresh_ini)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
@@ -5404,7 +5474,7 @@ def cmd_setup(args):
     if give_password:
         said, given = new_forge_password(p, st, give_password) if ok and up else (
             f"Your Gitea account '{give_password}' was not given a new password: the forge did not answer. Run the "
-            f"same command again once it does: {own_command(p, 'setup', '--new-password')}", False)
+            f"same command again once it does: {setup_again(p, '--new-password')}", False)
         say(said)
         ok = ok and given
     if timer_why:                                   # G1.17: the forge's own line stands; the sync's is its own
@@ -5647,7 +5717,7 @@ def cmd_status(args):
     if lost:                    # M158 (G6.25): said as that, never as another's files
         problems.append(f"{lost}, so the tool cannot tell which files in its folders it made: setup and uninstall "
                         "take nothing from them while it is so. The one next step: run "
-                        f"{own_command(p, 'setup')}, which says what this means and what is yours to choose")
+                        f"{setup_again(p)}, which says what this means and what is yours to choose")
     for owner in sorted((s.get("owners") or {})):
         kp = key_path(p, owner)
         answer, why = key_file_read(kp)
@@ -5679,7 +5749,7 @@ def cmd_status(args):
         # M105 (the family's rule 7): the problem line ends with its one step. Setup starts the forge again and keeps
         # every copy, or stops with its own reason (seen 2026-11-24 with the service's python3 taken away).
         problems.append(f"the forge does not answer on 127.0.0.1:{st['port']}; run setup again, which starts it and "
-                        f"keeps every copy: {own_command(p, 'setup')}")
+                        f"keeps every copy: {setup_again(p)}")
     elif (ver or {}).get("version") != GITEA_VERSION:
         problems.append(f"the forge runs Gitea {(ver or {}).get('version')}, and this release pins {GITEA_VERSION}"
                         + ("; upgrade-forge moves it, with a backup first" if vt((ver or {}).get("version")) < vt(GITEA_VERSION) else ""))
@@ -5746,7 +5816,7 @@ def cmd_status(args):
             problems.append(f"the service file {f} could not be read: {service_file_state(p, rec_s, f)[1]}, so this "
                             "tool cannot tell whether it is as setup wrote it, and never writes over it or removes it. "
                             f"The one next step: move that file out of {os.path.dirname(f)} (into a folder of your "
-                            f"own, to keep it), then run {own_command(p, 'setup')}")
+                            f"own, to keep it), then run {setup_again(p)}")
     if not no_screen:                               # G1.24: what the manager parsed, read now
         reads = {which: service_read(p, which) for which in ("forge", "sync")}     # each read once
         for which, (held, _, parts) in reads.items():
@@ -5761,7 +5831,7 @@ def cmd_status(args):
                     problems.append(f"the {which}'s launch agent file {f} could not be read: {why}, so this tool "
                                     "cannot tell whose it is, and launchd holds no job for it now. The one next step: "
                                     f"move that file out of {os.path.dirname(f)} (into a folder of your own, to keep "
-                                    f"it), then run {own_command(p, 'setup')}")
+                                    f"it), then run {setup_again(p)}")
         warn = theirs_line(p, reads)
         if warn:
             notes.append("note: " + warn)
@@ -6212,7 +6282,7 @@ def stopped_left_line(p):
             items.append(f"{words} {shown}{note}")
     there = ", ".join(items) if items else "nothing of the skill's that this run could find"
     return (f"Setup stopped before the forge ran. It left on this computer: {there}. The one next step, once the line "
-            f"above is mended: {own_command(p, 'setup')}; uninstall takes all of it off instead.")
+            f"above is mended: {setup_again(p)}; uninstall takes all of it off instead.")
 
 
 # M92 (G6.40): what restore says of the keys is what status shows at that moment.
@@ -6258,7 +6328,7 @@ def setup_from(p, args):
         say(f"This computer already has a forge of this skill, restored from {shown}{note} at "
             f"{had.get('restored_at') or 'a time not recorded'}; setup --from is for a new one. Nothing was changed. If "
             "that restore stopped before its forge ran, run setup next; it starts the forge from what was restored: "
-            f"{own_command(p, 'setup')}")
+            f"{setup_again(p, drop=('--from',))}")
         return 2
     if had.get("port"):
         say("This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed. "
@@ -6266,7 +6336,7 @@ def setup_from(p, args):
         return 2
     if linger_unchosen(args, {}):
         tell([f"After a restart: {linger_step(None, dry=True)[1]}"])
-        say(LINGER_CHOICE)
+        say(linger_choice(p))
         return 2
     src = os.path.abspath(os.path.expanduser(args.from_file))
     # M95: the file is read before the first write, so "Nothing was changed" is true when it is said.
@@ -6278,7 +6348,7 @@ def setup_from(p, args):
         return 2
     if wrong == "could not be read":
         say(f"{shown}{note} could not be read ({why}). Nothing was changed. Make it readable by this account (or copy "
-            "it to a folder of yours), then run setup --from again with it.")
+            f"it to a folder of yours), then run setup --from again with it{setup_with(drop=('--from',), lead=', and with')}.")
         return 2
     if wrong:
         say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
@@ -6289,8 +6359,7 @@ def setup_from(p, args):
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     record_made_folders(p, {}, made)
-    fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
-                again=("setup", "--from", src, *linger_given(args)))
+    fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
     try:
         safe_extract(src, work)
@@ -6917,7 +6986,7 @@ def cmd_uninstall(args):
                      unread_service=limit, kept_jobs=kept, told_off=told, not_deleted=bool(rc and stopped),
                      stays=stays, owners=owners)
     if unreadable and holds_mirror(p):     # M158: the way to go on, named once, last
-        say(USE_FOLDER_STEP + own_command(p, "setup", "--use-this-folder"))
+        say(USE_FOLDER_STEP + setup_again(p, "--use-this-folder"))
     if stopped:                            # M179: where the delete stopped and the one next step, last
         say(stopped)
     return rc
@@ -7499,13 +7568,27 @@ def cmd_run_forge(args):
     port = int(ini_value(p["app_ini"], "server", "HTTP_PORT") or 0)
     if not port or not port_is_free(port):
         say(f"The forge cannot start: port {port} on 127.0.0.1 is taken by another program. "
-            "Run setup again to pick a free one.")
+            f"Run setup again{setup_with()} to pick a free one.")
         return 3
     env = forge_env(p)
     binary = running_bin(p)
     os.execve(binary, [binary, "--config", p["app_ini"], "--work-path", p["forge"], "web"], env)
 
 
+def one_run(fn):
+    """M246 (G1.32): setup's own arguments are held for one run of the tool only: cleared before it and after
+    it, whichever way it ends, so no step printed outside that run names them."""
+    @functools.wraps(fn)
+    def run(argv=None):
+        _SETUP_HELD.clear()
+        try:
+            return fn(argv)
+        finally:
+            _SETUP_HELD.clear()
+    return run
+
+
+@one_run
 def main(argv=None):
     # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
     # read or made before it: no lock, no process asked after, no folder.
@@ -7588,6 +7671,8 @@ def main(argv=None):
     r = sub.add_parser("run-forge", help="(used by the service) start the forge")
     r.set_defaults(fn=cmd_run_forge)
     a = ap.parse_args(argv)
+    if a.cmd == "setup":
+        _SETUP_HELD[:] = setup_held_from(a)     # M246: setup's own arguments, held at its start, before any stop
     floor = root_door(paths(), a.cmd + (f" {a.key_cmd}" if a.cmd == "key" else ""),    # M177: before any read
                       sys.argv[1:] if argv is None else argv)
     if floor:
