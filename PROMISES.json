@@ -1561,13 +1561,13 @@
    "exception": "",
    "issue": "#121",
    "id": "M95",
-   "codon": "G7.4",
+   "codon": "G7.10",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write",
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-11-24: read in the code while 0.1.0 was under its checks; due 0.1.1. By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault tells a person something false on an ordinary road (a file that is not a backup, an ordinary mistake; read in the code), so it holds 0.1.2.",
-   "seen": "2026-11-24, read in the code, not seen: setup --from FILE, given a file that is not a backup of this skill, says \"That file is not a backup of this skill. Nothing was changed.\" only after it has made its folders and downloaded Gitea, so \"Nothing was changed\" is not true.",
+   "seen": "2026-11-24, read in the code, not seen: setup --from FILE, given a file that is not a backup of this skill, says \"That file is not a backup of this skill. Nothing was changed.\" only after it has made its folders and downloaded Gitea, so \"Nothing was changed\" is not true. Also seen 2026-12-11 UTC, in this row's own test on the code before its cure: given a file that is not a tar file at all, setup --from fetched Gitea and then ended in Python's traceback (tarfile.ReadError), with no line of its own.",
    "promise": "setup --from reads that the file is a backup of this skill (its listing) before its first write, so that \"Nothing was changed\" is true when it is said."
   },
   {
