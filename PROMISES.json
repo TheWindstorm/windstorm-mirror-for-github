@@ -3966,7 +3966,7 @@
    "issue": "#315",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G9_25_the_set_aside_stop_names_the_whole_command_as_typed",
    "stand_in": "Claude Code's set-aside folder (a folder marked as Claude Code marks it)",
    "moved_why": "",
    "id": "M247",

@@ -6651,7 +6651,7 @@ class G6(unittest.TestCase):
             cmd = out.split("in a terminal window of their own, they run ", 1)[1].split(" and type the number")[0]
             self.assertEqual(shlex.split(cmd), ["python3", "-I", p["script"], "uninstall", "--delete-copies"])
             self.assertIn("command=own_command(p, \"uninstall\")", inspect.getsource(mirror.cmd_status))
-            self.assertIn("own_command(paths(), a.cmd)", inspect.getsource(mirror.main))
+            self.assertIn("own_command(paths(), *map(shlex.quote, typed))", inspect.getsource(mirror.main))   # M247: the whole command
             self.assertNotIn("{script}", mirror.PLUGIN_GONE)
 
     def test_G6_12_every_printed_command_names_a_copy_of_the_tool_that_is_there(self):
@@ -12166,6 +12166,47 @@ class G9(unittest.TestCase):
                           "folder 14 days later. Nothing runs from them now."
                           + (f" Its command for this plugin:\n      claude plugin uninstall {mirror.PLUGIN}@thewindstorm"
                              if mirror.system()[0] != "darwin" else ""), lines)
+
+    def test_G9_25_the_set_aside_stop_names_the_whole_command_as_typed(self):
+        """M247 (read 2026-12-11 in main's code, in 0.1.0 and 0.1.1 as released): from a folder Claude Code set aside,
+        the stop named the command to run with the copy set up on this computer by the command's name alone, so key
+        set OWNER was printed as key and backup FOLDER as backup, and each, typed as printed, stopped on what it
+        lacked. The line is the whole command as typed, each argument quoted to run as printed, and that line runs
+        past the tool's own reading of its arguments. An argument that cannot be shown as it is is never printed."""
+        cc = tempfile.mkdtemp(prefix="wsm-cc-")
+        TEMPS.append(cc)
+        ver = os.path.join(cc, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.0")
+        here = os.path.join(ver, "scripts", "mirror.py")
+        os.makedirs(os.path.dirname(here))
+        shutil.copyfile(mirror.__file__, here)
+        with open(os.path.join(ver, ".orphaned_at"), "w") as f:
+            f.write("1763930000000")
+        home = os.path.join(cc, "home")
+        env = dict(os.environ, HOME=home, WSM_HOME=os.path.join(cc, "wsm"), XDG_CONFIG_HOME=os.path.join(home, ".config"))
+        own = os.path.join(env["WSM_HOME"], "data", "mirror.py")
+        os.makedirs(os.path.dirname(own))
+        shutil.copyfile(mirror.__file__, own)
+        kept = os.path.join(cc, "my backups")                 # a space: the line quotes it
+        run = lambda argv: subprocess.run(argv, env=env, capture_output=True, encoding="utf-8", text=True,
+                                          timeout=60, stdin=subprocess.DEVNULL, cwd=cc)
+        for cmd in (["key", "set", "someone"], ["backup", kept], ["restore", "--to", "http://127.0.0.1:9/a.git",
+                                                                  "someone/a"],
+                    ["config", "include", "someone/*"], ["uninstall", "--delete-copies"]):
+            r = run([sys.executable, "-I", here, *cmd])
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            want = "python3 -I " + " ".join(shlex.quote(x) for x in (own, *cmd))
+            self.assertIn(f"The skill set up on this computer is {own}; run it there: {want}", r.stdout)
+            line = r.stdout.split("run it there: ", 1)[1].strip()
+            self.assertEqual(line, want)
+            r2 = run([sys.executable, *shlex.split(line)[1:]])        # the line as printed, with this Python
+            self.assertNotIn("usage:", r2.stderr, f"{line}: {r2.stderr}")
+            self.assertNotIn("arguments are required", r2.stderr, f"{line}: {r2.stderr}")
+        # A name that cannot be shown as it is: no line, and the words say why
+        r = run([sys.executable, "-I", here, "backup", os.path.join(cc, "a`b")])
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertIn(f"run it there, with the options you gave it ({mirror.SHOWN_CHANGED} in them, so no line is "
+                      "given)", r.stdout)
+        self.assertNotIn("a`b", r.stdout)
 
     def test_G9_6_after_claude_codes_own_uninstall_the_mirror_says_so_and_nothing_runs_from_a_set_aside_folder(self):
         """M55 (the family's rule 8, 2026-11-23): a person may leave by Claude Code's own `plugin uninstall` and never run

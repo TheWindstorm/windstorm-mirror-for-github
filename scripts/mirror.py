@@ -7581,10 +7581,15 @@ def main(argv=None):
         return 2
     aside = set_aside_folder(__file__)
     if aside:
-        own, line = paths()["script"], own_command(paths(), a.cmd)
+        # M247 (G9.25): the line is the whole command as it was typed, every argument kept (key set OWNER, backup
+        # FOLDER, restore --to URL ...), each quoted to run as printed; one that cannot be shown as it is, never
+        typed = list(sys.argv[1:] if argv is None else argv)
+        own = paths()["script"]
+        line = (": " + own_command(paths(), *map(shlex.quote, typed)) if all(shows_as_is(x) for x in typed) else
+                f", with the options you gave it ({SHOWN_CHANGED} in them, so no line is given)")
         say(f"Stopped: this copy of the skill is in a folder Claude Code set aside when its plugin was removed or "
             f"updated ({aside}), and nothing runs from there. Nothing was done. "
-            + (f"The skill set up on this computer is {own}; run it there: {line}" if os.path.exists(own) else
+            + (f"The skill set up on this computer is {own}; run it there{line}" if os.path.exists(own) else
                "Nothing of the skill's is set up on this computer; to use it, install the plugin again and run "
                "setup."))
         return 3
