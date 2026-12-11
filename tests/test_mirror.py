@@ -1173,7 +1173,7 @@ class G1(unittest.TestCase):
             self.assertIn(f"Downloading Gitea {v} from {site.url}/; the whole download has a limit of 2 s.", said)
             self.assertNotIn("MB", said)
             mirror.PIN_SIZES.update(saved_sizes)
-            # Through setup itself, as a person runs it (the owner's ruling 12-11; seen on a stock Ubuntu 24.04 guest
+            # Through setup itself, as a person runs it (by the maintainer's ruling of 2026-12-11; seen on a stock Ubuntu 24.04 guest
             # at main 03b1144): the one next step, typed as printed, reaches the download again. Before the cure it
             # stopped on the empty folder the download made ("things the skill did not make"), and once that was
             # moved away, on the linger question, the person's --no-linger dropped. An empty bin folder that 0.1.1
@@ -1248,7 +1248,7 @@ class G1(unittest.TestCase):
                 mirror.PIN_SIZES.update(saved_sizes)
 
     def test_G1_32_each_setup_step_taken_word_for_word_gets_out(self):
-        """M246 (the owner's ruling 12-11): a person who takes each one next step setup prints, word for word, never
+        """M246 (by the maintainer's ruling of 2026-12-11): a person who takes each one next step setup prints, word for word, never
         goes round. The world: a mirror whose record of what setup made is lost (M158), set up with --linger, with
         lingering off now. Plain setup first, then each step as printed (the linger question answered yes, as they
         answered it before), at most six times: setup ends with 0 and no command is met twice. Linux only: a Mac
@@ -1297,7 +1297,7 @@ class G1(unittest.TestCase):
             self.assertEqual(rc, 0, "\n".join(walked))
 
     def test_G1_32_setups_own_arguments_last_one_run_only(self):
-        """M246 (the owner's ruling 12-11, on the leak found in the first build of this row): setup's own arguments
+        """M246 (by the maintainer's ruling of 2026-12-11, on the leak found in the first build of this row): setup's own arguments
         are held for one run of the tool only. In one process, setup --linger stops on a mirror whose record is lost
         and its step keeps --linger; after that run has ended, the same step built outside any run (the first build
         cleared them only when a run began, so this read kept --linger there), and the step a plain uninstall run
