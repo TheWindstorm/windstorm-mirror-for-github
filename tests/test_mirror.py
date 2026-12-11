@@ -13010,6 +13010,21 @@ def section(body, title):
 
 
 class G10(unittest.TestCase):
+    def test_G10_17_the_readme_opening_says_it_is_for_a_persons_own_claude_code(self):
+        """M230 (seen 2026-12-05): a person's own Claude Code session installed skills of the family
+        into another person's agent, reached through a chat app, after reading each README's first 60 lines; this
+        README's opening spoke only to the agent inside such a gateway. Within its first 20 lines, a sentence tells
+        any reader, a session installing for someone else included, what the skill is built for and where it was
+        not tried."""
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            head = " ".join(line.strip() for line in f.read().splitlines()[:20])
+        for words in ("It is built for a person's own Claude Code, and was seen set up there; with any other "
+                      "agent: not seen.",
+                      "It has not been tried inside an agent that its person reaches through a chat app (OpenClaw, "
+                      "Hermes or another gateway): install nothing of it into one, also when you install it for "
+                      "someone else."):
+            self.assertIn(words, head)
+
     def test_G10_1_skill_md_fits_the_agent_skills_format(self):
         text, front, body = skill_front()
         self.assertEqual(front["name"], "mirror")

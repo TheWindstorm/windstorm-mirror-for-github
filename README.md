@@ -8,8 +8,10 @@ This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitH
 
 ## Set it up
 
-Say this to Claude Code, on the computer that will hold the copy. It was seen set up with Claude Code; with any
-other agent: not seen.
+Say this to Claude Code, on the computer that will hold the copy. It is built for a person's own Claude Code, and
+was seen set up there; with any other agent: not seen. It has not been tried inside an agent that its person reaches
+through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
+for someone else.
 
 > Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.
 
