@@ -9101,6 +9101,68 @@ class G7(unittest.TestCase):
                 self.assertIn(mirror.NO_LOGIN_NOTE, out)
                 self.assertNotIn("After a restart it starts by itself.", out)
 
+    def test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write(self):
+        """M95 (read in the code, 2026-11-24): setup --from FILE made its folders and downloaded Gitea before it opened
+        the file, then said "Nothing was changed." of a file that is not a backup. The file is read first, with three
+        answers: not there, could not be read, not a backup of this skill; each makes nothing, downloads nothing,
+        and says so truly with the one step. A backup of this skill (its listing) is let through to the download."""
+        def tree(root):
+            out = set()
+            for top, dirs, names in os.walk(root):
+                out.update(os.path.relpath(os.path.join(top, x), root) for x in dirs + names)
+            return out
+        with Home(linger="yes") as h:
+            folder = tempfile.mkdtemp(prefix="wsm-not-")
+            TEMPS.append(folder)
+            text = os.path.join(folder, "notes.txt")
+            with open(text, "w", encoding="utf-8") as f:
+                f.write("not a backup\n")
+            other = os.path.join(folder, "other.tar.gz")
+            with tarfile.open(other, "w:gz") as tf:
+                tf.add(text, arcname="notes.txt")           # a tar file, but not this skill's backup
+            shut = os.path.join(folder, "shut.tar.gz")
+            shutil.copy(other, shut)
+            os.chmod(shut, 0)
+            fetched = []
+            saved = mirror.fetch_forge
+            mirror.fetch_forge = lambda *a, **k: fetched.append(a) or saved(*a, **k)
+            try:
+                before = tree(h.tmp)
+                other_file = "Name the file this skill's own backup command made."
+                read_it = ("Make it readable by this account (or copy it to a folder of yours), then run setup --from "
+                           "again with it.")
+                for name, path, words, step in (
+                        ("a text file", text, "That file is not a backup of this skill. Nothing was changed.",
+                         other_file),
+                        ("another tar file", other, "That file is not a backup of this skill. Nothing was changed.",
+                         other_file),
+                        ("no file there", os.path.join(folder, "gone.tar.gz"),
+                         f"There is no file at {os.path.join(folder, 'gone.tar.gz')}. Nothing was changed.", other_file),
+                        ("a file that could not be read", shut, f"{shut} could not be read (", read_it)):
+                    if name == "a file that could not be read" and os.geteuid() == 0:
+                        continue                            # root reads a file of mode 000: the world does not hold
+                    rc, out = h.setup("--from", path)
+                    self.assertEqual(rc, 2, f"{name}: {out}")
+                    self.assertIn(words, out, name)
+                    self.assertIn(step, out, name)          # a file that could not be read may be the right one
+                    for wrong in {other_file, read_it} - {step}:
+                        self.assertNotIn(wrong, out, name)
+                    self.assertEqual(fetched, [], f"{name}: Gitea was fetched before the file was read")
+                    self.assertEqual(tree(h.tmp), before, f"{name}: setup --from made something before it read the file")
+            finally:
+                mirror.fetch_forge = saved
+                os.chmod(shut, 0o600)
+            for path in (text, other):
+                self.assertEqual(mirror.backup_wrong(path)[0], "not a backup", path)
+            listing = os.path.join(folder, "listing.tar.gz")      # what this skill's backup holds, by its listing
+            os.makedirs(os.path.join(folder, "skill"))
+            with open(os.path.join(folder, "skill", "state.json"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            with tarfile.open(listing, "w:gz") as tf:
+                tf.add(other, arcname="gitea-dump.tar.gz")
+                tf.add(os.path.join(folder, "skill"), arcname="skill")
+            self.assertEqual(mirror.backup_wrong(listing), (None, ""))
+
     def test_G7_4_restore_says_back_and_runs_only_from_what_the_forge_answered(self):
         """M88 (rule 24): restore's lines are read from the forge at that moment. Each thing is taken away in turn
         while the restored record stays: the forge that does not answer, a record naming more copies than the forge
