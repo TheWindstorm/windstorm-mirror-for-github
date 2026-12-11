@@ -1251,10 +1251,8 @@ class G1(unittest.TestCase):
         """M246 (by the maintainer's ruling of 2026-12-11): a person who takes each one next step setup prints, word for word, never
         goes round. The world: a mirror whose record of what setup made is lost (M158), set up with --linger, with
         lingering off now. Plain setup first, then each step as printed (the linger question answered yes, as they
-        answered it before), at most six times: setup ends with 0 and no command is met twice. Linux only: a Mac
-        never asks lingering."""
-        if mirror.system()[0] == "darwin":
-            self.skipTest("lingering is systemd's question; a Mac never asks it")
+        answered it before), at most six times: setup ends with 0 and no command is met twice. A Mac never asks
+        lingering, so there the walk meets no such question; it runs on every system."""
         shown = re.compile(r"python3 -I (?:'[^']*'|\S+) (setup(?: --[a-z-]+(?: [0-9]+)?)*)")
 
         def step_of(out):
