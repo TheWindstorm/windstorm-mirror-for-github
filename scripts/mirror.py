@@ -71,6 +71,11 @@ PINS = {
     ("darwin", "x86_64"): ("darwin-amd64", "c9538783c9df22d3527ba53ce2a14646fe9cd9dfa579829c51a9cf147c1f03fd"),
     ("darwin", "arm64"): ("darwin-arm64", "6c098261255badcfd2ae4c532ae5e388b475d80af728788474bf8270335a6d32"),
 }
+# G1.29 (M242): each pinned file's length in bytes, read from Gitea's download site's Content-Length on 2026-12-10,
+# so setup can say how big the download is before it starts.
+PIN_SIZES = {("linux", "x86_64"): 119980192, ("darwin", "x86_64"): 123879744, ("darwin", "arm64"): 116128002}
+DOWNLOAD_MINUTES = 30                     # the limit on the whole download; setup --download-minutes N raises it
+DOWNLOAD_LIMIT_S = DOWNLOAD_MINUTES * 60
 
 SERVICE = "windstorm-mirror-forge"
 LAUNCHD_LABEL = "com.thewindstorm.mirror.forge"
@@ -1233,21 +1238,57 @@ def pin_for_this_system():
     return pin
 
 
-def fetch_forge(p, base=None):
-    """Download the pinned Gitea and check its SHA-256 before it is ever run. A mismatch deletes the file."""
+class DownloadLate(Exception):
+    pass
+
+
+def fetch_forge(p, base=None, minutes=None, again=("setup",)):
+    """Download the pinned Gitea and check its SHA-256 before it is ever run. A mismatch deletes the file.
+    G1.29 (M242): once the site answers, and before the file itself comes, one line names the version, its size and
+    the site: the size from the answer's Content-Length, else from PIN_SIZES, else no size at all (never a guessed
+    one). The whole download has a limit (DOWNLOAD_LIMIT_S, or `minutes` from the person's --download-minutes); at
+    the limit it stops, says how long it waited and the one next step, and runs nothing. That the part downloaded
+    was removed is said only when the removal is read back; else the line names the file left. Each read waits at
+    most 120 s, or the limit if that is shorter, so the stop can come up to that long after the limit, and the
+    words say the true wait."""
     suffix, want = pin_for_this_system()
     if os.path.exists(p["bin"]) and sha256_of(p["bin"]) == want:
         return False
-    url = f"{base or GITEA_BASE}/{GITEA_VERSION}/gitea-{GITEA_VERSION}-{suffix}"
+    site = base or GITEA_BASE
+    url = f"{site}/{GITEA_VERSION}/gitea-{GITEA_VERSION}-{suffix}"
+    limit = minutes * 60 if minutes else DOWNLOAD_LIMIT_S
     os.makedirs(os.path.dirname(p["bin"]), exist_ok=True)
     part = p["bin"] + ".download"
+    t0 = time.monotonic()
     try:
         # A named User-Agent: Gitea's download site answered 403 to Python's default one (2026-11-22).
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
-                shutil.copyfileobj(r, f)
-        except (urllib.error.URLError, OSError) as e:
+            with urllib.request.urlopen(req, timeout=min(120, limit)) as r:
+                size = download_size(r.headers.get("Content-Length"))
+                say(f"Downloading Gitea {GITEA_VERSION}" + (f" (about {round(size / 1e6)} MB)" if size else "")
+                    + f" from {site}/; the whole download has {minutes_words(limit)}.")
+                with open(part, "wb") as f:
+                    while True:
+                        if time.monotonic() - t0 >= limit:
+                            raise DownloadLate()
+                        block = r.read1(1 << 16)
+                        if not block:
+                            break
+                        f.write(block)
+        except (DownloadLate, urllib.error.URLError, OSError) as e:
+            waited = time.monotonic() - t0
+            if isinstance(e, DownloadLate) or waited >= limit:
+                left = remove_part(part)
+                raise SystemExit(
+                    f"Gitea {GITEA_VERSION} was not downloaded within its limit of {minutes_words(limit, bare=True)}: "
+                    f"{again[0]} waited {int(waited)} s for {url} and stopped. "
+                    + ("Nothing was run, and the part downloaded was removed. " if not left else
+                       f"Nothing was run. The part downloaded is left at {left[0]}: it could not be removed "
+                       f"({left[1]}). ")
+                    + "The one next step, on a slow line: give it longer, as in "
+                    + own_command(p, *[shlex.quote(a) for a in again], "--download-minutes",
+                                  str(max(DOWNLOAD_MINUTES, limit // 60) * 2)))
             raise SystemExit(f"Gitea {GITEA_VERSION} could not be downloaded from {url}: {e}. Nothing was run.")
         got = sha256_of(part)
         if got != want:
@@ -1257,9 +1298,39 @@ def fetch_forge(p, base=None):
         os.replace(part, p["bin"])
         claim(p["bin"])
     finally:
-        if os.path.exists(part):
-            os.remove(part)
+        remove_part(part)
     return True
+
+
+def download_size(header):
+    """G1.29: the download's length from the site's own Content-Length when it is a number; else the pinned length
+    for this system; else None, and the line names no size."""
+    if header and header.strip().isdigit() and int(header) > 0:
+        return int(header)
+    return PIN_SIZES.get(system())
+
+
+def remove_part(part):
+    """Remove a part download and read the removal back: None when it is not there after, else (path, reason)."""
+    reason = "it is still there after the removal"
+    try:
+        if os.path.lexists(part):
+            os.remove(part)
+    except OSError as e:
+        reason = e.strerror or str(e)
+    return None if not os.path.lexists(part) else (part, reason)
+
+
+def download_minutes(v):
+    if not v.isdigit() or not 1 <= int(v) <= 1440:
+        raise argparse.ArgumentTypeError("a whole number of minutes from 1 to 1440")
+    return int(v)
+
+
+def minutes_words(seconds, bare=False):
+    n = seconds / 60
+    span = f"{int(n)} minute{'s' if int(n) != 1 else ''}" if n == int(n) else f"{int(seconds)} s"
+    return span if bare else f"a limit of {span}"
 
 
 # ---------------------------------------------------------------- G1.3 the forge's settings
@@ -5191,7 +5262,7 @@ def cmd_setup(args):
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     record_made_folders(p, st, made)
-    if fetch_forge(p, test_setting("WSM_GITEA_BASE")):
+    if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
     else:
         say(f"Gitea {GITEA_VERSION} already here; checksum matches the pin.")
@@ -6118,7 +6189,8 @@ def setup_from(p, args):
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     record_made_folders(p, {}, made)
-    fetch_forge(p, test_setting("WSM_GITEA_BASE"))
+    fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
+                again=("setup", "--from", src))
     work = scratch(p, "setup-from")
     try:
         safe_extract(src, work)
@@ -6338,7 +6410,8 @@ def cmd_upgrade_forge(args):
             return 1
         save_state(p, st)
         try:
-            fetch_forge(p, test_setting("WSM_GITEA_BASE"))
+            fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
+                        again=("upgrade-forge",))
         except SystemExit as e:
             say(f"{e} The forge was not touched. Run upgrade-forge again.")
             return 1
@@ -7357,6 +7430,8 @@ def main(argv=None):
     s = sub.add_parser("setup", help="install the forge as your own service")
     s.add_argument("--dry-run", action="store_true", help="say what setup would do and change nothing")
     s.add_argument("--from", dest="from_file", metavar="BACKUP", help="on a new computer: bring every copy back from a backup")
+    s.add_argument("--download-minutes", type=download_minutes, metavar="N",
+                   help=f"the limit on Gitea's whole download, in minutes (without it, {DOWNLOAD_MINUTES})")
     s.add_argument("--linger", action="store_true",
                    help="on Linux: the person said yes to lingering, so the mirror runs after a restart with no one "
                         "logged in")
@@ -7402,6 +7477,8 @@ def main(argv=None):
     b.add_argument("folder")
     b.set_defaults(fn=cmd_backup)
     u = sub.add_parser("upgrade-forge", help="move the forge to the Gitea this release pins (a backup first)")
+    u.add_argument("--download-minutes", type=download_minutes, metavar="N",
+                   help=f"the limit on Gitea's whole download, in minutes (without it, {DOWNLOAD_MINUTES})")
     u.set_defaults(fn=cmd_upgrade_forge, check_release=False)
     su = sub.add_parser("self-update", help="replace this skill's own file with the latest release, whole")
     su.set_defaults(fn=cmd_self_update)

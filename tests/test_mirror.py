@@ -1051,6 +1051,40 @@ class ServeFile:
         self.srv.server_close()
 
 
+class SlowSite:
+    """A local download site that sends its answer slowly (row M242): the headers at once, with the whole length
+    (or none, when `length` is None), then one byte every `every` seconds, `count` bytes in all, so a download with
+    no limit on the whole still ends. `after_first`, if given, is called once the first byte is sent."""
+
+    def __init__(self, length, every=0.5, count=40, after_first=None):
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                if length is not None:
+                    self.send_header("Content-Length", str(length))
+                self.end_headers()
+                try:
+                    for i in range(count):
+                        self.wfile.write(b"x")
+                        self.wfile.flush()
+                        time.sleep(every)
+                        if i == 0 and after_first:
+                            after_first()
+                except OSError:                    # the tool hung up: what a limit does
+                    pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
 # ------------------------------------------------------------------ G1 install the forge
 
 class G1(unittest.TestCase):
@@ -1084,6 +1118,91 @@ class G1(unittest.TestCase):
         # The real download names the skill in its User-Agent: Gitea's site refused Python's default (M16).
         self.assertIn("windstorm-mirror-for-github/", mirror.USER_AGENT)
         self.assertIn('headers={"User-Agent": USER_AGENT}', fread(SCRIPT))
+
+    def test_G1_29_the_download_says_what_it_fetches_and_stops_at_its_limit(self):
+        """M242: once the site answers, one line names Gitea's version, its size and the site; the whole download has
+        a limit; at the limit it stops, says how long it waited and its one next step, and runs nothing. That the
+        part was removed is said only when the removal is read back. Red first against a site that sends one byte
+        every half second."""
+        key, v = mirror.system(), mirror.GITEA_VERSION
+        saved_limit, saved_sizes = getattr(mirror, "DOWNLOAD_LIMIT_S", None), dict(getattr(mirror, "PIN_SIZES", {}))
+
+        def fetch(site):
+            with Home():
+                p = mirror.paths()
+                out = io.StringIO()
+                t0 = time.monotonic()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as e:
+                    mirror.fetch_forge(p, site.url)
+                took = time.monotonic() - t0
+                words = str(e.exception)
+                self.assertLess(took, 2 + 2, f"the download went on past its limit: {took:.1f} s; {words}")
+                self.assertIn(f"Gitea {v} was not downloaded within its limit of 2 s", words)
+                self.assertRegex(words, r"waited [0-9]+ s")
+                self.assertIn("--download-minutes", words)
+                self.assertFalse(os.path.exists(p["bin"]), words)
+                return p, out.getvalue(), words
+
+        mirror.DOWNLOAD_LIMIT_S = 2
+        try:
+            # The size from the site's own answer, when it gives one.
+            site = SlowSite(10 ** 8)
+            try:
+                p, said, words = fetch(site)
+            finally:
+                site.close()
+            self.assertIn(f"Downloading Gitea {v} (about 100 MB) from {site.url}/; the whole download has a limit "
+                          "of 2 s.", said)
+            self.assertIn("Nothing was run, and the part downloaded was removed.", words)
+            self.assertFalse(os.path.exists(p["bin"] + ".download"), "the part file was kept: " + words)
+            self.assertEqual(set(mirror.PIN_SIZES), set(mirror.PINS), "a pin with no size, or a size with no pin")
+            # No length in the answer: the pinned length for this system.
+            site = SlowSite(None)
+            try:
+                _, said, _ = fetch(site)
+            finally:
+                site.close()
+            self.assertIn(f"Downloading Gitea {v} (about {round(saved_sizes[key] / 1e6)} MB) from {site.url}/", said)
+            # Neither: no size at all, never a guessed one.
+            del mirror.PIN_SIZES[key]
+            site = SlowSite(None)
+            try:
+                _, said, _ = fetch(site)
+            finally:
+                site.close()
+            self.assertIn(f"Downloading Gitea {v} from {site.url}/; the whole download has a limit of 2 s.", said)
+            self.assertNotIn("MB", said)
+            mirror.PIN_SIZES.update(saved_sizes)
+            # A part file the tool cannot remove: its folder closed once the download has begun. The line names
+            # the file left and never says it was removed; nothing was run either way.
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                print("\nG1.29 (M242): run as root, a closed folder does not stop a removal; the part-left case "
+                      "is not run here", flush=True)
+                return
+            with Home():
+                p = mirror.paths()
+                folder = os.path.dirname(p["bin"])
+                site = SlowSite(10 ** 8, after_first=lambda: os.chmod(folder, 0o500))
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+                        mirror.fetch_forge(p, site.url)
+                finally:
+                    site.close()
+                    os.chmod(folder, 0o700)
+                words = str(e.exception)
+                part = p["bin"] + ".download"
+                self.assertTrue(os.path.exists(part), "the stand-in did not keep the part file: " + words)
+                self.assertIn(f"Nothing was run. The part downloaded is left at {part}: it could not be removed (",
+                              words)
+                self.assertNotIn("was removed", words)
+        finally:
+            if saved_limit is None:
+                del mirror.DOWNLOAD_LIMIT_S
+            else:
+                mirror.DOWNLOAD_LIMIT_S = saved_limit
+            if hasattr(mirror, "PIN_SIZES"):
+                mirror.PIN_SIZES.clear()
+                mirror.PIN_SIZES.update(saved_sizes)
 
     def test_G1_2_the_forge_runs_as_the_person_and_comes_back_after_a_reboot(self):
         with Home(linger="yes") as h:
@@ -2004,7 +2123,7 @@ class G1(unittest.TestCase):
             # Setup's own download, stood in: the pinned program copied where the download puts it, when setup asks
             # for it, so nothing of the home is there before setup makes it (place_gitea would make the data folder
             # first, at the umask's mode).
-            def fetched(p_, base=None):
+            def fetched(p_, *a, **k):
                 os.makedirs(os.path.dirname(p_["bin"]), exist_ok=True)
                 shutil.copyfile(g, p_["bin"])
                 os.chmod(p_["bin"], 0o755)
