@@ -13955,6 +13955,24 @@ class Promises(unittest.TestCase):
                     self.assertTrue(r.get("moved_by_person"), f"{r['id']}: only the person who saw it can move its date")
 
 
+# T15 (the maintainer's ruling, 2026-12-11): a row whose fault opens only with a newer Gitea pin, and the pin it holds
+# while it is not built. Row M103: upgrade-forge's way back is reached only once a release pins a newer Gitea.
+PIN_HELD_BY = {"M103": "28.4.0"}
+
+
+def pin_held_wrong(rows, pin):
+    """Each row of PIN_HELD_BY that is not built while the pinned Gitea is not the one it holds. Returns [why]."""
+    out, by_id = [], {r["id"]: r for r in rows}
+    for k, held in PIN_HELD_BY.items():
+        r = by_id.get(k)
+        if r is None:
+            out.append(f"{k}: the row that holds the Gitea pin is not in PROMISES.json")
+        elif not r.get("test") and pin != held:
+            out.append(f"{k} is not built and the pinned Gitea is {pin}, not {held}: its fault opens with a newer "
+                       f"pin. Build {k} first, or pin {held} again.")
+    return out
+
+
 class Strand(unittest.TestCase):
     def test_T4_mac_jobs_are_shared_so_a_pull_request_runs_one(self):
         """M54 (the family's rule 17, 2026-11-23): GitHub gives the account a few Mac runners at a time for all five
@@ -14044,6 +14062,20 @@ class Strand(unittest.TestCase):
                          "a proof marked 'to build' after the first release needs its codon's row due later")
         self.assertEqual(named - real - to_build, set(), "the plan names tests that do not exist")
         self.assertEqual(codon_tests - named, set(), "tests with no codon in the plan")
+
+    @plants(1)
+    def test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt(self):
+        """The maintainer's ruling, 2026-12-11 (row M103): no road reaches upgrade-forge's way back while setup
+        installs exactly the pinned Gitea 28.4.0, so the row moved on that condition, and the condition is held
+        here: while M103 is not built, the pin stays 28.4.0. Seen red first on a planted newer pin, every run."""
+        rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
+        unbuilt = [dict(r, test="") if r["id"] == "M103" else r for r in rows]
+        built = [dict(r, test="test_x") if r["id"] == "M103" else r for r in rows]
+        planted_refused("a newer Gitea pin while row M103 is not built", pin_held_wrong(unbuilt, "28.5.0"))
+        self.assertEqual(pin_held_wrong(unbuilt, "28.4.0"), [])
+        self.assertEqual(pin_held_wrong(built, "28.5.0"), [], "a built M103 holds no pin")
+        self.assertEqual(len(pin_held_wrong([r for r in rows if r["id"] != "M103"], "28.4.0")), 1)
+        self.assertEqual(pin_held_wrong(rows, mirror.GITEA_VERSION), [])
 
     @plants(1)
     def test_T8_every_row_number_a_text_names_is_a_row(self):
@@ -14602,6 +14634,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_T8_every_row_number_a_text_names_is_a_row",
+                 "test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
                  "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
                  "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
