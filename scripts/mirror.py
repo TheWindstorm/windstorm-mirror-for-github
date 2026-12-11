@@ -6173,6 +6173,24 @@ def make_backup(p, st, folder):
     return 0
 
 
+def backup_wrong(path):
+    """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
+    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of three
+    answers with why: "not there", "could not be read" (with the system's words) or "not a backup"."""
+    try:
+        with tarfile.open(path) as tf:
+            files = {m.name for m in tf.getmembers() if m.isfile()}
+    except FileNotFoundError:
+        return "not there", ""
+    except tarfile.TarError:
+        return "not a backup", ""
+    except (OSError, EOFError) as e:
+        return "could not be read", getattr(e, "strerror", None) or str(e) or type(e).__name__
+    if {"gitea-dump.tar.gz", "skill/state.json"} <= files:
+        return None, ""
+    return "not a backup", ""
+
+
 def setup_from(p, args):
     """G7.4: a new computer with only the backup file and the skill gets back every copy."""
     if load_state(p).get("port"):
@@ -6184,6 +6202,21 @@ def setup_from(p, args):
         say(LINGER_CHOICE)
         return 2
     src = os.path.abspath(os.path.expanduser(args.from_file))
+    # M95: the file is read before the first write, so "Nothing was changed" is true when it is said.
+    wrong, why = backup_wrong(src)
+    shown, note = shown_one(src)
+    if wrong == "not there":
+        say(f"There is no file at {shown}{note}. Nothing was changed. Name the file this skill's own backup command "
+            "made.")
+        return 2
+    if wrong == "could not be read":
+        say(f"{shown}{note} could not be read ({why}). Nothing was changed. Make it readable by this account (or copy "
+            "it to a folder of yours), then run setup --from again with it.")
+        return 2
+    if wrong:
+        say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
+            "command made.")
+        return 2
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
