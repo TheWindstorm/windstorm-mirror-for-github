@@ -3722,7 +3722,7 @@
    "issue": "#304",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G10_18_no_hook_speaks_in_a_session_with_no_person",
    "stand_in": "none",
    "moved_why": "",
    "id": "M231",
