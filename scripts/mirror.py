@@ -758,6 +758,8 @@ def not_ours(p, rec=None):
                 if e in roots and e != folder:
                     continue          # an own folder inside another (a Mac's config inside data) is looked at on its own
                 continue
+            if kind is None and e == bin_dir and empty_dir(e):
+                continue          # M242: the download's own folder, made before it (by 0.1.1 too, never recorded)
             if kind is None:
                 found.append(e)
             elif kind == "dir" and os.path.isdir(e) and not os.path.islink(e):
@@ -769,10 +771,19 @@ def not_ours(p, rec=None):
             if len(found) >= 50:
                 return
     roots = own_roots(p)
+    bin_dir = os.path.dirname(os.path.abspath(p["bin"]))
     wsm = os.path.abspath(os.environ.get("WSM_HOME") or "") if os.environ.get("WSM_HOME") else None
     for r in roots:
         look(r)
     return sorted(set(found))[:50]
+
+
+def empty_dir(x):
+    """A real folder (never a link) that holds nothing; False when it cannot be read."""
+    try:
+        return os.path.isdir(x) and not os.path.islink(x) and not os.listdir(x)
+    except OSError:
+        return False
 
 
 STRANGER = ("", -1, frozenset())     # an account in no group of any folder: only the "others" bits let it in
@@ -1258,6 +1269,7 @@ def fetch_forge(p, base=None, minutes=None, again=("setup",)):
     url = f"{site}/{GITEA_VERSION}/gitea-{GITEA_VERSION}-{suffix}"
     limit = minutes * 60 if minutes else DOWNLOAD_LIMIT_S
     os.makedirs(os.path.dirname(p["bin"]), exist_ok=True)
+    claim(os.path.dirname(p["bin"]), "dir")      # M242: a stop below leaves it on the record, never someone else's
     part = p["bin"] + ".download"
     t0 = time.monotonic()
     try:
@@ -2351,6 +2363,13 @@ def linger_step(st, dry=False, allow=True):
 
 LINGER_CHOICE = ("Needs you: lingering is the person's choice. Ask them, then run setup again with --linger (yes) or "
                  "--no-linger (no). Nothing was changed.")
+
+
+def linger_given(args):
+    """M242: the person's own linger answer as they gave it to this run (--linger, --no-linger, or none), for a step
+    that runs setup again."""
+    return (["--linger"] if getattr(args, "linger", False) else
+            ["--no-linger"] if getattr(args, "no_linger", False) else [])
 
 
 def linger_unchosen(args, st):
@@ -5266,7 +5285,8 @@ def cmd_setup(args):
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     record_made_folders(p, st, made)
-    if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
+    if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
+                   again=("setup", *linger_given(args))):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
     else:
         say(f"Gitea {GITEA_VERSION} already here; checksum matches the pin.")
@@ -6270,7 +6290,7 @@ def setup_from(p, args):
     claim(p["conf"], "dir")
     record_made_folders(p, {}, made)
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None),
-                again=("setup", "--from", src))
+                again=("setup", "--from", src, *linger_given(args)))
     work = scratch(p, "setup-from")
     try:
         safe_extract(src, work)

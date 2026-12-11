@@ -1173,6 +1173,49 @@ class G1(unittest.TestCase):
             self.assertIn(f"Downloading Gitea {v} from {site.url}/; the whole download has a limit of 2 s.", said)
             self.assertNotIn("MB", said)
             mirror.PIN_SIZES.update(saved_sizes)
+            # Through setup itself, as a person runs it (the owner's ruling 12-11; seen on a stock Ubuntu 24.04 guest
+            # at main 03b1144): the one next step, typed as printed, reaches the download again. Before the cure it
+            # stopped on the empty folder the download made ("things the skill did not make"), and once that was
+            # moved away, on the linger question, the person's --no-linger dropped. An empty bin folder that 0.1.1
+            # left, on no record, is the skill's own too.
+            def setup_run(args):
+                out, end = io.StringIO(), None
+                with contextlib.redirect_stdout(out):
+                    try:
+                        end = mirror.main(args)
+                    except SystemExit as e:
+                        end = str(e)
+                return out.getvalue(), end
+
+            with Home():
+                p = mirror.paths()
+                site = SlowSite(None, count=12)        # 6 s in all: past the 2 s limit, then whole but wrong
+                os.environ["WSM_GITEA_BASE"] = site.url
+                try:
+                    said, end = setup_run(["setup", "--no-linger"])
+                    self.assertIn("was not downloaded within its limit of 2 s", str(end), said)
+                    step = re.search(r"as in (python3 -I .+ --download-minutes [0-9]+)$", str(end))
+                    self.assertIsNotNone(step, str(end))
+                    args = shlex.split(step.group(1))[3:]
+                    said, end = setup_run(args)
+                    mb = round(saved_sizes[key] / 1e6)
+                    self.assertIn(f"Downloading Gitea {v} (about {mb} MB) from {site.url}/; the whole download has a "
+                                  "limit of 60 minutes.", said, f"the step as printed, {args}, did not reach the download: {end}")
+                    self.assertEqual(args, ["setup", "--no-linger", "--download-minutes", "60"], str(end))
+                    self.assertIn("does not match its pinned checksum", str(end), said)
+                    # 0.1.1's leftover: the same folder, empty and on no record
+                    folder = os.path.dirname(os.path.abspath(p["bin"]))
+                    rec = mirror.read_made(p)[0]
+                    rec.pop(folder, None)
+                    mirror.write_made(p, rec)
+                    self.assertEqual(os.listdir(folder), [])
+                    said, end = setup_run(["setup", "--no-linger"])
+                    self.assertNotIn("did not make", said + str(end))
+                    self.assertIn(f"Downloading Gitea {v} (about {mb} MB) from {site.url}/", said, str(end))
+                    self.assertEqual(mirror.read_made(p)[0].get(folder), "dir", "the folder is not on the record")
+                finally:
+                    os.environ.pop("WSM_GITEA_BASE", None)
+                    site.close()
             # A part file the tool cannot remove: its folder closed once the download has begun. The line names
             # the file left and never says it was removed; nothing was run either way.
             if hasattr(os, "geteuid") and os.geteuid() == 0:
