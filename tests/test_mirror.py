@@ -12859,6 +12859,20 @@ def section(body, title):
 
 
 class G10(unittest.TestCase):
+    @plants(1)
+    def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
+        """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
+        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook, so
+        nothing of it speaks there unasked; this reads that it ships none, and refuses a planted one every run."""
+        planted = tempfile.mkdtemp(prefix="wsm-hook-")
+        TEMPS.append(planted)
+        os.makedirs(os.path.join(planted, ".claude-plugin"))
+        with open(os.path.join(planted, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        os.makedirs(os.path.join(planted, "hooks"))
+        planted_refused("a plugin with a hooks folder", hooks_found(planted))
+        self.assertEqual(hooks_found(ROOT), [])
+
     def test_G10_1_skill_md_fits_the_agent_skills_format(self):
         text, front, body = skill_front()
         self.assertEqual(front["name"], "mirror")
@@ -13973,6 +13987,26 @@ def pin_held_wrong(rows, pin):
     return out
 
 
+def hooks_found(root):
+    """M231 (G10.18): every place in a plugin's tree that would give Claude Code a hook: a 'hooks' entry in the
+    manifest, a file or folder named hooks or hooks.json, a 'hooks:' line in a skill's front matter. Returns [where]."""
+    out = []
+    manifest = os.path.join(root, ".claude-plugin", "plugin.json")
+    if os.path.exists(manifest) and "hooks" in jload(manifest):
+        out.append("the manifest names hooks")
+    for top, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for n in dirs + files:
+            if n in ("hooks", "hooks.json"):
+                out.append(os.path.relpath(os.path.join(top, n), root))
+            if n == "SKILL.md":
+                with open(os.path.join(top, n), encoding="utf-8") as f:
+                    front = f.read().split("\n---", 1)[0]
+                if re.search(r"^hooks\s*:", front, re.M):
+                    out.append(os.path.relpath(os.path.join(top, n), root) + ": a hooks entry in its front matter")
+    return out
+
+
 class Strand(unittest.TestCase):
     def test_T4_mac_jobs_are_shared_so_a_pull_request_runs_one(self):
         """M54 (the family's rule 17, 2026-11-23): GitHub gives the account a few Mac runners at a time for all five
@@ -14633,6 +14667,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to",
                  "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
+                 "test_G10_18_no_hook_speaks_in_a_session_with_no_person",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
