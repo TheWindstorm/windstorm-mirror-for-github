@@ -6340,6 +6340,75 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_41_a_setup_that_stops_says_what_it_left_and_an_unanswered_manager_is_unread(self):
+        """M94 (seen 2026-11-24 on a stock virtual machine): a setup whose forge service did not start gave the service
+        manager's last line and no list of what it left on disk; status then said "the sync timer is not running"
+        where the service manager did not answer at all; and setup --from run again after such a stop said only that
+        it is for a new computer. Now each says what was seen, with the one next step."""
+        with Home(linger="yes", service_ok=False) as h:
+            h.place_gitea()
+            for run_no in (1, 2):                                  # the run after it says the same
+                rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("The forge's service did not start", out)
+                p = mirror.paths()
+                unit = p["plist"] if mirror.system()[0] == "darwin" else p["unit"]
+                left = next((x for x in out.splitlines() if x.startswith("Setup stopped before the forge ran.")), "")
+                self.assertTrue(left, f"run {run_no}: {out}")
+                for words, path in (("the folder of copies", p["data"]), ("the settings folder", p["conf"]),
+                                    ("the forge's service file", unit)):
+                    self.assertEqual(f"{words} {path}" in left, os.path.lexists(path), (words, left))
+                self.assertIn(f"the folder of copies {p['data']}", left)
+                self.assertIn("The one next step, once the line above is mended: " + mirror.own_command(p, "setup"), left)
+                self.assertIn("uninstall takes all of it off", left)
+            st = mirror.load_state(p)
+            st.update(restored_from="mirror-backup-x.tar.gz", restored_at="2026-11-24T10:00:00Z")
+            mirror.save_state(p, st)
+            rc, out = h.setup("--from", os.path.join(h.tmp, "mirror-backup-x.tar.gz"))
+            self.assertEqual(rc, 2, out)
+            self.assertIn("restored from mirror-backup-x.tar.gz at 2026-11-24T10:00:00Z", out)
+            self.assertIn("Nothing was changed.", out)
+            self.assertIn("If that restore stopped before its forge ran, run setup next; it starts the forge from what "
+                          "was restored: " + mirror.own_command(p, "setup"), out)
+        real = mirror.run
+        try:
+            mirror.run = lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, "", "Failed to connect to bus: No medium found")
+            when, why = mirror.next_sync()
+        finally:
+            mirror.run = real
+        if mirror.system()[0] != "darwin":
+            self.assertEqual(when, "")
+            self.assertNotIn("not running", why)
+            self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
+                          "(Failed to connect to bus: No medium found)", why)
+
+    def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
+        """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
+        nothing of the missing key; restore had said status would show the copies behind; the sync line began
+        "sync: 0 on GitHub" for an owner it never asked. Now status names each owner with no key kept, with its one
+        step; restore's sentence says that; and the sync line's number stands only for the owners whose list was read."""
+        self.assertEqual(mirror.github_count_words(3, 2, 2), "3 on GitHub")
+        self.assertEqual(mirror.github_count_words(0, 1, 1), "0 on GitHub")          # read, and GitHub holds none
+        self.assertEqual(mirror.github_count_words(0, 0, 1), "nothing read from GitHub")
+        self.assertEqual(mirror.github_count_words(0, 0, 3), "nothing read from GitHub")
+        self.assertEqual(mirror.github_count_words(4, 1, 2), "4 on GitHub for 1 of 2 owners")
+        self.assertIn("status names each owner with no key as a problem, with its step", mirror.RESTORED_NO_KEYS)
+        self.assertNotIn("behind", mirror.RESTORED_NO_KEYS)
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            os.remove(mirror.key_path(w.p, "someone"))          # as after a restore: the owner stays, its key does not
+            rc, out = status()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("problem: someone: no key is kept for it; run key set someone", out)
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            line = next(x for x in out.splitlines() if x.startswith("sync: "))
+            self.assertTrue(line.startswith("sync: nothing read from GitHub, 0 copied now"), line)
+            self.assertNotIn("0 on GitHub", line)
+
     def test_G6_1_status_says_how_many_are_current_and_names_the_rest(self):
         with World(self) as w:
             for n in ("a", "b", "c"):
@@ -6404,7 +6473,7 @@ class G6(unittest.TestCase):
                     self.assertEqual(rc, 1, (why, out))
                     self.assertRegex(out, r"problem: someone: (GitHub refused the key for someone \((401)\)|the listing of "
                                           r"someone failed at page 1 \(GitHub answered 403\))", why)
-                    self.assertIn("sync: 0 on GitHub, 0 copied now, 0 unchanged, 1 problem(s)", out)
+                    self.assertIn("sync: nothing read from GitHub, 0 copied now, 0 unchanged, 1 problem(s)", out)
                     rc, out = status()
                 finally:
                     mirror.gh_get = real
@@ -6923,6 +6992,26 @@ class G6(unittest.TestCase):
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
             self.assertIn("0 problem(s)", out)
+
+    def test_G6_42_the_line_before_the_go_promises_no_warning_a_short_key_cannot_get(self):
+        """M101 (read in 0.1.0's code before its tag): the line before the go promised a warning two weeks before the
+        key ends for any end date that reads cleanly, with no clock; GitHub offers keys of 7 days. The sentence is
+        handed a 30-day, a 7-day and an ended end date, with no key: only the first keeps the promise; the 7-day one
+        says its date, that it ends sooner than two weeks and the one step; the ended one is said as ended."""
+        def at(days):
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + days * 86400))
+        long_, short, ended = at(30), at(7), at(-1)
+        self.assertEqual(mirror.key_end_line("someone", long_),
+                         f"The key for someone ends {long_}; the mirror warns you two weeks before.")
+        said = mirror.key_end_line("someone", short)
+        self.assertNotIn("warns you two weeks before", said)
+        self.assertEqual(said, f"The key for someone ends {short}, sooner than two weeks from now, so no warning two "
+                               "weeks before can come; status names it as a problem from today. The one step: make a "
+                               "key for longer on GitHub's key page, then run key set someone.")
+        said = mirror.key_end_line("someone", ended)
+        self.assertNotIn("warns you", said)
+        self.assertEqual(said, f"The key for someone ended {ended}. The one step: make a new key on GitHub's key page, "
+                               "then run key set someone.")
 
     def test_G6_9_a_keys_end_date_is_a_date_or_said_unread_and_no_warning_is_promised_without_it(self):
         """A cold start (2026-11-23): the smallest model told the person the mirror warns two weeks before the key
