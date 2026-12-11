@@ -168,7 +168,7 @@
    "test": "test_G6_3_the_key_scan_counts_what_it_read_and_zero_is_a_failure",
    "stand_in": "none",
    "proven": "",
-   "issue": "",
+   "issue": "#288",
    "moved_why": "",
    "moved_by_person": "",
    "exception": "",
@@ -972,7 +972,7 @@
    "test": "test_G3_12_the_announcement_asks_the_forge_first",
    "stand_in": "none",
    "exception": "",
-   "issue": "",
+   "issue": "#289",
    "seen": "2026-11-23, the same Mac test account: with the forge's service not started, `sync --announce` announced a first copy into a forge that was not answering; the sync after it then said the forge does not answer.",
    "promise": "Nothing is announced that cannot then be done: the announcement asks the forge first, as the sync does; when the forge does not answer it says so with its next step, asks GitHub nothing and records no announcement.",
    "filed": "By the maintainer's word, 2026-12-04: waits for a real report. The forge is stopped for real in its test; an announce against a stopped forge was not walked."
@@ -1168,7 +1168,7 @@
    "test": "test_G9_12_a_test_only_setting_needs_the_suites_marker_and_never_sends_a_key_off_this_computer",
    "stand_in": "none",
    "proven": "",
-   "issue": "",
+   "issue": "#290",
    "moved_why": "",
    "moved_by_person": "",
    "exception": "",
@@ -2069,7 +2069,7 @@
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world on 0.1.0's head be04251, with the stand-in GitHub only: a tag deleted on GitHub stayed in the copy in the forge through every later sync; the sync exited 0, status said 0 behind, nothing was kept, and restore --check found 1 difference. On the head with M123's guard, every later sync of that project exited 1. The cause, seen with plain git and no tool of ours: the fetch from the forge followed tags, so git wrote the forge's tag back into the cache after the fetch from GitHub had pruned it, and the push sent it again with no delete.",
    "promise": "After a tag is deleted on GitHub, the next sync is good, the copy's tags are GitHub's, and the commit the tag pointed to is kept as kept/<date>/tags/<name>. A later sync with nothing changed on GitHub, fetched again or skipped as unchanged, keeps nothing more and keeps the copy's tags equal to GitHub's. The sync's fetch from the forge follows no tags, so it writes only the names its own refspec asks for. Proven by one test: a tag deleted beside one that stays, then a sync with nothing changed but GitHub's time, then one skipped as unchanged, with status and restore --check; red on 0.1.0's mirror.py before this row, and red with the fetch's --no-tags taken out.",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A tag deleted on GitHub, made in the stand-in's own repository."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen only with the stand-in GitHub, a tag deleted in its own repository; no person's copy has been seen to keep a deleted tag."
   },
   {
    "owner": "maintainer",
@@ -2086,7 +2086,7 @@
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world on 0.1.0's head be04251, with the stand-in GitHub only: an annotated tag moved on GitHub ended that project's refresh for good. The tool kept the tag's old value, a tag object, and pushed it to a branch under kept/; git refused it ('trying to write non-commit object ... to branch'), the push is all or nothing, so every later sync of that project exited 1 with 'the push into the forge failed' and the copy stood still. With a deleted tag leaving the copy (M125), an annotated tag deleted on GitHub met the same refusal.",
    "promise": "After an annotated tag is moved or deleted on GitHub, the next sync is good and the copy's tags are GitHub's. The commit the old tag pointed at, through any tag objects, is kept as kept/<date>/tags/<name>; the tag's own message is not kept, only its commit. A tag that pointed at no commit (a file or a tree) cannot be kept as a branch: its sync's line says it was not kept, and why. Nothing leaves the copy without a kept ref or such a line. A read that failed while finding a tag's commit is never taken for a no: the copy is not moved on that pass. Proven by one test: an annotated tag deleted, one moved, a tag of a tag deleted and a tag at a file deleted, beside a plain tag that stays, then a sync with nothing changed but GitHub's time and one skipped as unchanged, with status and restore --check; then the tag moved again with the read of its kind failing (exit 1, the copy as it was) and again read (its commit kept under a name of its own); red on 0.1.0's mirror.py before this row (git's refusal of the moved tag), and red on M125's head without this row (git's refusal of the deleted one).",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. An annotated tag moved or deleted on GitHub, made in the stand-in's own repository; one read of the tag replaced by a failure."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen only with the stand-in GitHub, annotated tags moved or deleted in its own repository and one read of a tag replaced by a failure; no person's copy has been seen to stop on such a tag."
   },
   {
    "owner": "maintainer",
@@ -2120,7 +2120,7 @@
    "moved_why": "",
    "seen": "2026-11-25, with the stand-in GitHub only, on 0.1.0's head with row M123's guard and rows M125 and M126: restore --to of a project whose GitHub branches include kept/foo and kept/2020-01-01/old exited 0, said 'restored ...: 1 branch(es) and 1 tag(s)', and brought back main and the tag only; the two kept/ branches, which the copy in the forge holds, were left out of the new home without a word. A reviewer's world on the first form of the lines (2026-11-25): the clone line, run as printed with no prompt possible, exited 128 ('could not read Username ... terminal prompts disabled'), three of three tries; and with names under kept/ holding a dollar-parenthesis, a backtick pair and a semicolon, the step typed the way the names were shown ran each name's own command and brought none of the three over. A reviewer's read of the second form (2026-11-25, on d950151): those names got a line inside single quotes, safe when typed and run when an agent relays the line inside double quotes, the road family rule 31(B) is for, with a stranger choosing the text.",
    "promise": "A restore --to that does not bring back a name GitHub held and the copy holds says so by name, after its line of what was restored: a count, and the first five names when there are more, and why. Then one whole line for each such name, every one of them, that a person runs as it is printed: git pushing that one name from the copy's own folder in the forge (on this computer, so no key and no password) to the new home, the folder, the new home and the name each through shlex.quote (family rule 31). A name holding a character this tool does not print as it is (one that cannot be shown, a backtick, or a dollar-parenthesis, whose two characters are each put as a ?: family rule 31(B), so that no line relayed through a shell runs anything) gets no such line: the text says how many, puts each such character as a ?, and gives one line that lists every kept/ name the copy holds. No line restore --to prints carries a backtick or a dollar-parenthesis from a name; the names themselves are stored, copied and pushed as they are. Its exit code is then 1, never 0. Nothing else in restore changes: what it pushes, and to where, is as before. Such a name can only be a GitHub branch named kept/..., which shares its name with the copy's own kept refs (every tag and every other branch is sent, or restore stops before this), and the words say branches; restoring it is row M127, due 0.1.1, and naming what the copy itself never held is row M122, due 0.1.1. Proven by one test: a project with eleven such branches (seven plain, three that run a command when typed raw: a dollar-parenthesis, a backtick pair and a semicolon, and one with a character no one can see) beside a control without them; restore --to run on each, its words, its exit and the new home read; then every printed line run through a real shell exactly as printed, in a folder of its own, with nothing added: no command inside a name ran, no printed line carries a backtick or a dollar-parenthesis, and the new home equals GitHub but for the three names not printed as they are (the dollar-parenthesis, the backtick pair, the one no one can see), which the listing line lists. Red on the head before this row, on the head with the first form of these lines (a clone over the forge's address, which asks for a login the text never named), and on the head with the second (names with a backtick or a dollar-parenthesis given a line in single quotes).",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A GitHub branch named kept/..., made in the stand-in's own repository."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen only with the stand-in GitHub, branches named kept/... in its own repository; no person's project has been seen to hold such a branch."
   },
   {
    "owner": "maintainer",
@@ -2137,7 +2137,7 @@
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world 16, with the stand-in GitHub only, on 0.1.0's mirror.py 903750f3 and on the head with row M123's guard and rows M125, M126 and M128 (04f61830): GitHub held kept/foo in one project and kept/2020-01-01/old in another, a control beside them. After a new commit on GitHub's main, every sync exited 1 for both projects (7 runs of 7), and the copy's main was not GitHub's main; the control followed. The sync right after the first copy, with nothing changed on GitHub, exited 1 in some runs and 0 in others, by timing. The line a person read was git's own 'dst ref ... receives from more than one src', with no next step.",
    "promise": "When GitHub holds a branch named kept/... and the copy in the forge already holds that name, the sync's line for that project says so in plain words, before anything is pushed: GitHub holds such a branch (by name: a count and the first five), the name this version gives the copy's own kept refs, so this version copies such a project once and cannot refresh it; nothing in its copy was changed; and the one next step, to give that branch another name on GitHub. Status's line for it carries the same words. Copying such a branch like any other is row M127, due 0.1.1. Proven by one test: two such projects (a plain kept/ name and one shaped like a kept ref) and a control; a first copy, a change on GitHub, two syncs, each exit 1 with these words for both and no git refusal, neither copy moved, the control following; status read; then the next step taken (the branch renamed on GitHub) and the next sync good. Red on the head before this row.",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. GitHub branches named kept/..., made in the stand-in's own repositories beside a control."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen only with the stand-in GitHub, branches named kept/... in its own repositories beside a control; no person's project has been seen to hold such a branch."
   },
   {
    "owner": "maintainer",
@@ -2237,7 +2237,7 @@
    "moved_why": "",
    "seen": "2026-11-25, in a reviewer's world 18 on 0.1.0's head ec9c9dc: GitHub held 4 branches and 1 tag; the copy lacked the branch whose name is not UTF-8 text (said by sync, by status, and by restore --check with exit 1). restore --to said \"restored someone/aa: 3 branch(es) and 1 tag(s)\" and exited 0, with no word that GitHub's last list held one more. Not new with that head. The maintainer's word, the same day: in 0.1.0.",
    "promise": "restore --to reads GitHub's list of branches and tags as the sync last read it, the same read restore --check makes (one function, last_seen_list). When the new home lacks a name of that list, it says so after its restored line: a count, the first five names through the shown form, and why where the record knows it (a name that is not UTF-8 text, which the forge cannot hold); the exit is 1. A GitHub branch named kept/... that the copy holds is left to row M128's lines. A record without that list is said as not read, never taken as none missing, and the exit is then 1 too. What restore pushes does not change, and two names that show alike stay two. Proven by one test: a project whose GitHub list holds a name that is not text (where the disk can hold one) and four branches taken out of the copy behind the tool's back (a plain one, one with a backtick pair, and two that show alike); restore --to exits 1 with the count, the names shown and the why for the one that is not text; the new home holds what was pushed as before; no call to GitHub; a whole project is the control (exit 0, no such line); a record without the list is said as not read, exit 1. Red on the head before this row.",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A list holding a name that is not text, made in the stand-in's own repository."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen only with the stand-in GitHub, a list holding a name that is not text in its own repository; no person's project has been seen to hold such a name."
   },
   {
    "owner": "maintainer",
@@ -2468,7 +2468,7 @@
    "moved_why": "",
    "seen": "2026-11-26, in a stand-in trial in a made home, not on a Mac: with no login at the Mac's screen, uninstall stopped, exit 2, with \"read that file, and run uninstall with the copy it names\": every time over this home's own launch agent file with one line a person added (the file names this very copy, so the step led back to the stop); and over a launch agent file that is not well-formed, naming as the step a file the tool itself could not read. Logged in at the screen, the same files did not stop it. 2026-11-27 UTC, a Mac with Apple silicon on macOS 27.2.1 (build 26B131), the system's Python 3.9.6 (Xcode's), a test account logged in at the Mac's screen (its session left as it was, nothing typed at the screen); the tool at 8da07a29d50e810ebf6adccbf03daa467d0d1eaf (mirror.py sha256 07f4919dd01f8a4b), no GitHub key and no copies; the script that walked (sha256 4409b4d91f50c99e), the helper that starts the forge by hand (a75745d70ed85051), the helper that runs a line as the administrator (a3deed1aad7c6ec6; no administrator's world ran), the helper that types a count (1556c0e601a9c290) and the helper that masks the log (e903a5fb35f0822a); masked log sha256 adad3a32549b8d97: an account never logged in at the Mac's screen, over its key login only (launchctl answered 125 for its domain): setup ended 1, having written the forge's launch agent file, saying the service cannot start until the account is logged in at the screen; the file then changed by the walk (KeepAlive), as a person would; uninstall ended 0 and went to its end, naming that file as not as the skill wrote it, left, and switched off. Not seen: another home's file; an unreadable file with that answer.",
    "promise": "With no login at the Mac's screen (launchctl answers 125 for the account's domain), launchd's answer for a job is read as uninstall's own switch-off reads it: nothing of this account is loaded. So the job counts as not held, and the launch agent file's own words decide: this home's copy goes on (uninstall goes to its end, and a file not as this home wrote it is named and left); another home's is named; a file that cannot be read takes row M150's road. Only that answer: every other answer of launchd's that cannot be read stays row M71's stop. Wherever that stop is said while the tool's own reader could not read the file either, its step is to move the file out of that folder, never to read it.",
-   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. A launch agent file a person edited, or one not well-formed, in an account not logged in at the Mac's screen."
+   "filed": "By the maintainer's word, 2026-12-04: waits for a real report. Seen by us in a made home and in one walk on a real Mac over this home's own file, edited; another home's file and an unreadable file with no login at the screen were not seen."
   },
   {
    "owner": "maintainer",
@@ -3268,7 +3268,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#291",
    "id": "M202",
    "codon": "G10.15",
    "first_ship_in": "0.1.0",
@@ -3285,7 +3285,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#292",
    "id": "M203",
    "codon": "G10.16",
    "first_ship_in": "0.1.0",
@@ -3302,7 +3302,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#293",
    "id": "M204",
    "codon": "G9.23",
    "first_ship_in": "0.1.1",
@@ -3319,7 +3319,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#294",
    "id": "M205",
    "codon": "G6.21",
    "first_ship_in": "0.1.1",
@@ -3336,7 +3336,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#295",
    "id": "M206",
    "codon": "G6.26",
    "first_ship_in": "0.1.1",
@@ -3353,7 +3353,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#296",
    "id": "M207",
    "codon": "G6.6",
    "first_ship_in": "0.1.1",
@@ -3434,7 +3434,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#297",
    "id": "M212",
    "codon": "G2.2",
    "first_ship_in": "0.1.1",
@@ -3451,7 +3451,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#298",
    "id": "M213",
    "codon": "G1.9",
    "first_ship_in": "0.1.1",
@@ -3484,7 +3484,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#299",
    "id": "M215",
    "codon": "G1.26",
    "first_ship_in": "0.1.1",
@@ -3746,7 +3746,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#300",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
    "test": "",
@@ -3827,7 +3827,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#301",
    "id": "M239",
    "codon": "G9.3",
    "first_ship_in": "0.1.3",
@@ -3900,8 +3900,9 @@
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
    "stand_in": "none",
-   "seen": "2026-12-10, in the test suite's timing lines on GitHub's macOS runner (macOS 26, Python 3.9; run 48490163736, job 148958821880): each of 168 status calls took 35.1 to 35.5 s, about 5,900 s of the job's 8,704 s; in the Ubuntu job of the same run no status call took 5 s. Seen again in main's run 48521413072: both macOS jobs had 168 status calls of 35 s or more (Python 3.13, job 149064810447; Python 3.9, job 149064811222); the three Linux jobs had 0. And in the run of the change that added this row (run 48536807464): the macOS job (Python 3.9, job 149118194799) had 168 status calls, all of 35 s or more. The call that waits is not yet named. CI Mac only: not seen on a person's Mac, or in a fresh test account on a Mac.",
-   "promise": "status on a Mac spends no fixed wait that the same status on Linux does not. The call that took 35 s on the CI macOS runner is named by a timing line inside status, written only under the suite's marker; its cure, or the README's words on how long status takes there and why, follows from what that line shows."
+   "seen": "2026-12-10, in the test suite's timing lines on GitHub's macOS runner (macOS 26, Python 3.9; run 48490163736, job 148958821880): each of 168 status calls took 35.1 to 35.5 s, about 5,900 s of the job's 8,704 s; in the Ubuntu job of the same run no status call took 5 s. Seen again in main's run 48521413072: both macOS jobs had 168 status calls of 35 s or more (Python 3.13, job 149064810447; Python 3.9, job 149064811222); the three Linux jobs had 0. And in the run of the change that added this row (run 48536807464): the macOS job (Python 3.9, job 149118194799) had 168 status calls, all of 35 s or more. The call that waits is not yet named. CI Mac only: not seen on a person's Mac, or in a fresh test account on a Mac. Seen again the same day in five more macOS jobs, 168 status calls each, 35.0 to 35.7 s: main's run 48597875808 (Python 3.9, job 149335488052; Python 3.13, job 149447366870), pull request run 48605806026 (Python 3.9, job 149364277405) and main's run 48636967073 (jobs 149475849315 and 149475850222). The call is named by the suite's phase lines inside status: in main's runs 48645100306 (jobs 149504903906 and 149504904476) and 48681725255 (jobs 149634052027 and 149634052431), and in pull request run 48652856276 (job 149532641047), 169 status calls each, every phase line reads 'own name looked up' at 35.0 or 35.1 s, the read of this computer's own name from the system's resolver; no other phase reached 1 s. Seen on one CI Mac image (a trial, run 48664720120, job 149574634725): that read answered after 35.0 s, 169 of 169, each with one address that ip or ifconfig also listed. With row M244's limit of 5 s on that read (run 48692234312, job 149670302940), the 169 status calls took 5.1 to 5.5 s.",
+   "promise": "status on a Mac spends no fixed wait that the same status on Linux does not. The call that took 35 s on the CI macOS runner is named by a timing line inside status, written only under the suite's marker; its cure, or the README's words on how long status takes there and why, follows from what that line shows.",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only on one CI Mac image, where the computer's own name took 35 s to look up and now costs 5 s a status; a person's Mac where status takes that long moves it."
   },
   {
    "owner": "maintainer",
@@ -3909,7 +3910,7 @@
    "moved_by_person": "",
    "exception": "",
    "issue": "#281",
-   "test": "",
+   "test": "test_G5_4_status_ends_when_launchctl_or_the_resolver_never_answers",
    "moved_why": "",
    "id": "M244",
    "codon": "G5.4",
