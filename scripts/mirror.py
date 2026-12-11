@@ -2177,6 +2177,10 @@ def next_sync():
     out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p", "NextElapseUSecRealtime",
                "-p", "NextElapseUSecMonotonic"])
     vals = dict(line.split("=", 1) for line in lines_of(out.stdout) if "=" in line)
+    if out.returncode != 0 or "ActiveState" not in vals:     # M94 (G6.41): no answer is not "not running"
+        said = last_line(out.stderr)
+        return "", (f"the sync timer could not be read: systemctl --user show answered code {out.returncode}"
+                    + (f" ({said})" if said else ""))
     if vals.get("ActiveState") != "active":
         return "", "the sync timer is not running"
     nxt = vals.get("NextElapseUSecRealtime", "").strip()
@@ -5369,6 +5373,7 @@ def cmd_setup(args):
             up, shut = False, str(e)
     if not ok:
         say(f"The forge's service did not start: {why}")
+        say(stopped_left_line(p))
     elif shut:
         ok = False
         say(shut)
@@ -6175,6 +6180,21 @@ def make_backup(p, st, folder):
     return 0
 
 
+def stopped_left_line(p):
+    """M94 (G6.41): what a setup that stopped before its forge ran left on this computer, as read now, and the one
+    next step. Only paths that are there are named."""
+    unit = p["plist"] if system()[0] == "darwin" else p["unit"]
+    items = []
+    for words, path in (("the folder of copies", p["data"]), ("the settings folder", p["conf"]),
+                        ("the forge's service file", unit)):
+        if os.path.lexists(path):
+            shown, note = shown_one(path)
+            items.append(f"{words} {shown}{note}")
+    there = ", ".join(items) if items else "nothing of the skill's that this run could find"
+    return (f"Setup stopped before the forge ran. It left on this computer: {there}. The one next step, once the line "
+            f"above is mended: {own_command(p, 'setup')}; uninstall takes all of it off instead.")
+
+
 # M92 (G6.40): what restore says of the keys is what status shows at that moment.
 RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies current, make new keys and run key set "
                     "for each owner: {owners}. Until then, nothing of theirs is refreshed, and status names each owner "
@@ -6211,7 +6231,16 @@ def backup_wrong(path):
 
 def setup_from(p, args):
     """G7.4: a new computer with only the backup file and the skill gets back every copy."""
-    if load_state(p).get("port"):
+    had = load_state(p)
+    if had.get("port") and had.get("restored_from"):
+        # M94 (G6.41): a restore here that stopped before its forge ran is gone on with by setup, never by --from again
+        shown, note = shown_one(had["restored_from"])
+        say(f"This computer already has a forge of this skill, restored from {shown}{note} at "
+            f"{had.get('restored_at') or 'a time not recorded'}; setup --from is for a new one. Nothing was changed. If "
+            "that restore stopped before its forge ran, run setup next; it starts the forge from what was restored: "
+            f"{own_command(p, 'setup')}")
+        return 2
+    if had.get("port"):
         say("This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed. "
             "Run setup --from on the new computer; this one keeps its own forge.")
         return 2
@@ -6338,6 +6367,7 @@ def setup_from(p, args):
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
         say(f"The forge's service did not start: {why}")
+        say(stopped_left_line(p))
     elif up:
         say("The forge runs as your own service.")
     else:

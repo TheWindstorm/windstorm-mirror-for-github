@@ -6340,6 +6340,48 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_41_a_setup_that_stops_says_what_it_left_and_an_unanswered_manager_is_unread(self):
+        """M94 (seen 2026-11-24 on a stock virtual machine): a setup whose forge service did not start gave the service
+        manager's last line and no list of what it left on disk; status then said "the sync timer is not running"
+        where the service manager did not answer at all; and setup --from run again after such a stop said only that
+        it is for a new computer. Now each says what was seen, with the one next step."""
+        with Home(linger="yes", service_ok=False) as h:
+            h.place_gitea()
+            for run_no in (1, 2):                                  # the run after it says the same
+                rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("The forge's service did not start", out)
+                p = mirror.paths()
+                unit = p["plist"] if mirror.system()[0] == "darwin" else p["unit"]
+                left = next((x for x in out.splitlines() if x.startswith("Setup stopped before the forge ran.")), "")
+                self.assertTrue(left, f"run {run_no}: {out}")
+                for words, path in (("the folder of copies", p["data"]), ("the settings folder", p["conf"]),
+                                    ("the forge's service file", unit)):
+                    self.assertEqual(f"{words} {path}" in left, os.path.lexists(path), (words, left))
+                self.assertIn(f"the folder of copies {p['data']}", left)
+                self.assertIn("The one next step, once the line above is mended: " + mirror.own_command(p, "setup"), left)
+                self.assertIn("uninstall takes all of it off", left)
+            st = mirror.load_state(p)
+            st.update(restored_from="mirror-backup-x.tar.gz", restored_at="2026-11-24T10:00:00Z")
+            mirror.save_state(p, st)
+            rc, out = h.setup("--from", os.path.join(h.tmp, "mirror-backup-x.tar.gz"))
+            self.assertEqual(rc, 2, out)
+            self.assertIn("restored from mirror-backup-x.tar.gz at 2026-11-24T10:00:00Z", out)
+            self.assertIn("Nothing was changed.", out)
+            self.assertIn("If that restore stopped before its forge ran, run setup next; it starts the forge from what "
+                          "was restored: " + mirror.own_command(p, "setup"), out)
+        real = mirror.run
+        try:
+            mirror.run = lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, "", "Failed to connect to bus: No medium found")
+            when, why = mirror.next_sync()
+        finally:
+            mirror.run = real
+        if mirror.system()[0] != "darwin":
+            self.assertEqual(when, "")
+            self.assertNotIn("not running", why)
+            self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
+                          "(Failed to connect to bus: No medium found)", why)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
