@@ -6924,6 +6924,26 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn("0 problem(s)", out)
 
+    def test_G6_42_the_line_before_the_go_promises_no_warning_a_short_key_cannot_get(self):
+        """M101 (read in 0.1.0's code before its tag): the line before the go promised a warning two weeks before the
+        key ends for any end date that reads cleanly, with no clock; GitHub offers keys of 7 days. The sentence is
+        handed a 30-day, a 7-day and an ended end date, with no key: only the first keeps the promise; the 7-day one
+        says its date, that it ends sooner than two weeks and the one step; the ended one is said as ended."""
+        def at(days):
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + days * 86400))
+        long_, short, ended = at(30), at(7), at(-1)
+        self.assertEqual(mirror.key_end_line("someone", long_),
+                         f"The key for someone ends {long_}; the mirror warns you two weeks before.")
+        said = mirror.key_end_line("someone", short)
+        self.assertNotIn("warns you two weeks before", said)
+        self.assertEqual(said, f"The key for someone ends {short}, sooner than two weeks from now, so no warning two "
+                               "weeks before can come; status names it as a problem from today. The one step: make a "
+                               "key for longer on GitHub's key page, then run key set someone.")
+        said = mirror.key_end_line("someone", ended)
+        self.assertNotIn("warns you", said)
+        self.assertEqual(said, f"The key for someone ended {ended}. The one step: make a new key on GitHub's key page, "
+                               "then run key set someone.")
+
     def test_G6_9_a_keys_end_date_is_a_date_or_said_unread_and_no_warning_is_promised_without_it(self):
         """A cold start (2026-11-23): the smallest model told the person the mirror warns two weeks before the key
         ends while its end date could not be read, and SKILL.md itself promised the warning. Each key's end has
