@@ -4451,7 +4451,17 @@ def key_end_epoch(exp):
 def key_end_line(owner, exp):
     """G6.9: what the person hears about a key's end before the go: a date and the warning, or that no warning
     can be promised and where the date can be read."""
-    if key_end_epoch(exp) is not None:
+    when = key_end_epoch(exp)
+    if when is not None:
+        # M101 (G6.42): the warning is promised only where it can come; status's own limit is 14 days
+        left = (when - time.time()) / 86400
+        if left < 0:
+            return (f"The key for {owner} ended {exp}. The one step: make a new key on GitHub's key page, then run "
+                    f"key set {owner}.")
+        if left < 14:
+            return (f"The key for {owner} ends {exp}, sooner than two weeks from now, so no warning two weeks before "
+                    f"can come; status names it as a problem from today. The one step: make a key for longer on "
+                    f"GitHub's key page, then run key set {owner}.")
         return f"The key for {owner} ends {exp}; the mirror warns you two weeks before."
     return (f"The end date of the key for {owner} could not be read, so no warning before it ends can be promised; "
             f"its end date is on GitHub's key page, {KEY_PAGE}.")
@@ -5081,15 +5091,28 @@ def record_made_folders(p, st, made):
     save_state(p, st)
 
 
-def take_made_folders(st, removed):
-    """Uninstall: each folder setup made goes again only when it is empty and a real folder (never a link)."""
+def take_made_folders(p, st, removed):
+    """Uninstall: each folder setup made goes again only when it is empty and a real folder (never a link). M194
+    (G9.24): one that went leaves the record in the same run, where the record stays, so "setup made" is never said
+    later of a folder another program made again; a setup that makes it again records it again. When the skill's
+    record of what it made could not be read (read now), nothing of the skill's is written (M158), so the entries
+    stay."""
+    gone = []
     for d in sorted(st.get("made_folders") or [], key=len, reverse=True):
         try:
             if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d):
                 os.rmdir(d)
                 removed.append(f"{d}: an empty folder setup made")
+                gone.append(d)
         except OSError:
             pass
+    if not gone or read_made(p)[0] is None:
+        return
+    st["made_folders"] = [d for d in st.get("made_folders") or [] if d not in gone]
+    if os.path.exists(p["state"]):
+        kept = load_state(p)
+        kept["made_folders"] = [d for d in kept.get("made_folders") or [] if d not in gone]
+        save_state(p, kept)
 
 
 def no_password_line(p, name):
@@ -5841,6 +5864,19 @@ def scratch(p, what):
     return d
 
 
+def drop_scratch(p, d):
+    """M194 (G9.24): a work folder goes, and once it is gone its entry leaves the record, so no entry stays for a
+    path that is not there, nor for anything that was in it. One that could not be removed stays on the record, as
+    it stays on the disk."""
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.lexists(d):
+        return
+    with made_lock(p, make=False):
+        rec, why = read_made(p)
+        if rec:
+            unclaim(p, [k for k in rec if k == d or k.startswith(d + os.sep)])
+
+
 def clone_copy(forge, name, into):
     """A bare clone of one copy from the forge, with every host but this computer shut off (G7.2)."""
     out = forge_call(forge, None, "clone", "--quiet", "--bare", f"{forge.base}/{forge.user}/{name}.git", into,
@@ -5924,7 +5960,7 @@ def cmd_restore(args):
             if not mine:
                 whole += 1
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        drop_scratch(p, work)
     for d in diffs + unread:
         say(d)
     say(f"restore check: {total} copies, {whole} whole, {len(diffs)} difference(s), {len(unread)} could not be read; "
@@ -6098,7 +6134,7 @@ def restore_to(p, st, forge, url, repository):
             return 1
         return 0 if lacking == [] else 1
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        drop_scratch(p, work)
 
 
 def service(p, verb):
@@ -6184,7 +6220,7 @@ def make_backup(p, st, folder):
             tf.add(skill, arcname="skill")
         os.chmod(name, 0o600)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        drop_scratch(p, work)
     n = sum(1 for r in (st.get("repos") or {}).values() if r.get("forge_id"))
     say(f"backup: {name} ({os.path.getsize(name) // 1024} KB, {n} copies), readable only by your account and this computer's administrators.")
     say("It holds the forge's own secrets, so keep it as private as the forge. Your GitHub keys are not in it.")
@@ -6326,7 +6362,7 @@ def setup_from(p, args):
         if os.path.exists(settings):
             write_file(p["settings"], json.dumps(load_json(settings, {}), indent=1) + "\n", 0o600)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        drop_scratch(p, work)
     for step in (["migrate"], ["admin", "regenerate", "hooks"]):
         out = gitea(p, *step)
         if out.returncode != 0:
@@ -6912,7 +6948,7 @@ def cmd_uninstall(args):
         elif os.path.exists(p["data"]):
             stays = folder_stays_line(p, before)
     if record == "read":
-        take_made_folders(st, removed)
+        take_made_folders(p, st, removed)
     uninstall_census(p, removed, linger_said, n, st, record, foreign, unreadable, left_service,
                      unread_service=limit, kept_jobs=kept, told_off=told, not_deleted=bool(rc and stopped),
                      stays=stays, owners=owners)

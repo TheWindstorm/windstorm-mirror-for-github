@@ -7036,6 +7036,26 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn("0 problem(s)", out)
 
+    def test_G6_42_the_line_before_the_go_promises_no_warning_a_short_key_cannot_get(self):
+        """M101 (read in 0.1.0's code before its tag): the line before the go promised a warning two weeks before the
+        key ends for any end date that reads cleanly, with no clock; GitHub offers keys of 7 days. The sentence is
+        handed a 30-day, a 7-day and an ended end date, with no key: only the first keeps the promise; the 7-day one
+        says its date, that it ends sooner than two weeks and the one step; the ended one is said as ended."""
+        def at(days):
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + days * 86400))
+        long_, short, ended = at(30), at(7), at(-1)
+        self.assertEqual(mirror.key_end_line("someone", long_),
+                         f"The key for someone ends {long_}; the mirror warns you two weeks before.")
+        said = mirror.key_end_line("someone", short)
+        self.assertNotIn("warns you two weeks before", said)
+        self.assertEqual(said, f"The key for someone ends {short}, sooner than two weeks from now, so no warning two "
+                               "weeks before can come; status names it as a problem from today. The one step: make a "
+                               "key for longer on GitHub's key page, then run key set someone.")
+        said = mirror.key_end_line("someone", ended)
+        self.assertNotIn("warns you", said)
+        self.assertEqual(said, f"The key for someone ended {ended}. The one step: make a new key on GitHub's key page, "
+                               "then run key set someone.")
+
     def test_G6_9_a_keys_end_date_is_a_date_or_said_unread_and_no_warning_is_promised_without_it(self):
         """A cold start (2026-11-23): the smallest model told the person the mirror warns two weeks before the key
         ends while its end date could not be read, and SKILL.md itself promised the warning. Each key's end has
@@ -12774,6 +12794,51 @@ class G9(unittest.TestCase):
                     self.assertIn(f"  {u}: whose it is could not be read (PermissionError)\n", out)
                     self.assertTrue(out.rstrip("\n").split("\n")[-2].startswith("The copies are deleted"), out)
 
+    def test_G9_24_the_record_drops_a_folder_once_it_is_gone(self):
+        """M194 (seen 2026-11-27 on a stock Ubuntu 24.04.5 virtual machine): uninstall removed ~/.config/systemd/user,
+        which setup had made, and kept it on the record; other programs made it again, and every later uninstall
+        called it "a folder setup made". And restore --check, backup and the others claimed a work folder on the
+        record and removed it with the entry left (seen for restore --check: 17 entries before, 18 after). Now a
+        folder uninstall removes leaves the record in that run, and a command that removes its work folder takes its
+        entry off: after a command that ended well, no entry on the record is a path that is gone. When the skill's
+        record of what it made could not be read, uninstall writes nothing of the skill's (M158), so a folder it
+        removed stays on that record: G6.25's six forms of an unread record hold that half, byte for byte."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            for cmd in (["restore", "--check"], ["backup", folder]):
+                rc, out = quiet(mirror.main, cmd)
+                self.assertEqual(rc, 0, out)
+                rec, why = mirror.read_made(p)
+                self.assertIsNotNone(rec, why)
+                lock = os.path.join(p["data"], "sync.lock")         # a standing name, by design: not this row's
+                gone = [k for k in rec if not os.path.lexists(k) and k != lock]
+                self.assertEqual(gone, [], f"{cmd[0]}: an entry whose path is gone")
+            made = os.path.join(os.path.expanduser("~"), "made-by-setup")    # as ~/.config/systemd/user on the guest
+            os.makedirs(made)
+            st = mirror.load_json(p["state"], {})
+            st["made_folders"] = sorted(set(st.get("made_folders") or []) | {made})
+            mirror.save_state(p, st)
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"{made}: an empty folder setup made", out)
+            self.assertFalse(os.path.exists(made))
+            self.assertTrue(os.path.exists(p["state"]), "the plain uninstall keeps the record")
+            self.assertNotIn(made, mirror.load_json(p["state"], {}).get("made_folders") or [])
+            os.makedirs(made)                                   # another program makes it again, and writes in it
+            with open(os.path.join(made, "theirs.conf"), "w", encoding="utf-8") as f:
+                f.write("x\n")
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn(f"{made}: a folder setup made", out)
+            self.assertTrue(os.path.exists(os.path.join(made, "theirs.conf")))
+
     def test_G9_23_the_folders_setup_made_are_said_to_go_later_only_while_their_record_stays(self):
         """M181 (seen 2026-11-26 on a stock Ubuntu 24.04 guest: a delete that left the folder of copies, because
         another account's folder was in it, said the folders setup made to hold it "go with it once they are empty",
@@ -13033,6 +13098,35 @@ def section(body, title):
 
 
 class G10(unittest.TestCase):
+    def test_G10_17_the_readme_opening_says_it_is_for_a_persons_own_claude_code(self):
+        """M230 (seen 2026-12-05): a person's own Claude Code session installed skills of the family
+        into another person's agent, reached through a chat app, after reading each README's first 60 lines; this
+        README's opening spoke only to the agent inside such a gateway. Within its first 20 lines, a sentence tells
+        any reader, a session installing for someone else included, what the skill is built for and where it was
+        not tried."""
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            head = " ".join(line.strip() for line in f.read().splitlines()[:20])
+        for words in ("It is built for a person's own Claude Code, and was seen set up there; with any other "
+                      "agent: not seen.",
+                      "It has not been tried inside an agent that its person reaches through a chat app (OpenClaw, "
+                      "Hermes or another gateway): install nothing of it into one, also when you install it for "
+                      "someone else."):
+            self.assertIn(words, head)
+
+    @plants(1)
+    def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
+        """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
+        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook, so
+        nothing of it speaks there unasked; this reads that it ships none, and refuses a planted one every run."""
+        planted = tempfile.mkdtemp(prefix="wsm-hook-")
+        TEMPS.append(planted)
+        os.makedirs(os.path.join(planted, ".claude-plugin"))
+        with open(os.path.join(planted, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        os.makedirs(os.path.join(planted, "hooks"))
+        planted_refused("a plugin with a hooks folder", hooks_found(planted))
+        self.assertEqual(hooks_found(ROOT), [])
+
     def test_G10_1_skill_md_fits_the_agent_skills_format(self):
         text, front, body = skill_front()
         self.assertEqual(front["name"], "mirror")
@@ -14147,6 +14241,26 @@ def pin_held_wrong(rows, pin):
     return out
 
 
+def hooks_found(root):
+    """M231 (G10.18): every place in a plugin's tree that would give Claude Code a hook: a 'hooks' entry in the
+    manifest, a file or folder named hooks or hooks.json, a 'hooks:' line in a skill's front matter. Returns [where]."""
+    out = []
+    manifest = os.path.join(root, ".claude-plugin", "plugin.json")
+    if os.path.exists(manifest) and "hooks" in jload(manifest):
+        out.append("the manifest names hooks")
+    for top, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for n in dirs + files:
+            if n in ("hooks", "hooks.json"):
+                out.append(os.path.relpath(os.path.join(top, n), root))
+            if n == "SKILL.md":
+                with open(os.path.join(top, n), encoding="utf-8") as f:
+                    front = f.read().split("\n---", 1)[0]
+                if re.search(r"^hooks\s*:", front, re.M):
+                    out.append(os.path.relpath(os.path.join(top, n), root) + ": a hooks entry in its front matter")
+    return out
+
+
 class Strand(unittest.TestCase):
     def test_T4_mac_jobs_are_shared_so_a_pull_request_runs_one(self):
         """M54 (the family's rule 17, 2026-11-23): GitHub gives the account a few Mac runners at a time for all five
@@ -14807,6 +14921,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_13_the_pinned_sha_is_the_commit_its_ref_points_to",
                  "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
+                 "test_G10_18_no_hook_speaks_in_a_session_with_no_person",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
