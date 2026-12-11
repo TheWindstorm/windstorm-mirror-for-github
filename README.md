@@ -338,9 +338,6 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
     its files and then stops, saying the forge's service did not start; `uninstall` then takes off what setup made,
     except the folder of copies, which it keeps and names, as it always does. Not changed yet: it waits for a report
     from a person who meets it;
-  - for a key that ends in less than two weeks, the line before the go still says the mirror warns two weeks
-    before it ends, and `status` names the key as a problem from its first day; make the key for longer than
-    two weeks. Due 0.1.2;
   - on Linux, uninstall can sit without a word while systemd stops the forge's service. With the service as setup
     writes it, systemd's own default ends that stop after 90 seconds (read in systemd's settings, not seen by us); a
     stop setting of your own for that service can make it longer (seen once: 17 minutes without a word, with a
