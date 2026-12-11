@@ -332,9 +332,6 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
   - when `git lfs` does not answer, a sync makes the copy without its large files and marks it, as if git lfs were not
     installed; the next sync that hears git lfs mends it. Not changed yet: it waits for a report from a person who
     meets it;
-  - after a restore, until `key set` is run again for each owner, `status` counts the copies as current for up to
-    half an hour and says nothing about the missing key; `sync` says "no key is kept for it" and answers 1. Due
-    0.1.2;
   - a backup made before the first copy exists fails with Gitea's own words; nothing is lost, as there is
     nothing to keep yet. Not changed yet: it waits for a report from a person who meets it;
   - in an account with no user service manager (one that was never logged in, entered with `sudo -u`), setup writes

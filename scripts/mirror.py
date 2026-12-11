@@ -2177,6 +2177,10 @@ def next_sync():
     out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p", "NextElapseUSecRealtime",
                "-p", "NextElapseUSecMonotonic"])
     vals = dict(line.split("=", 1) for line in lines_of(out.stdout) if "=" in line)
+    if out.returncode != 0 or "ActiveState" not in vals:     # M94 (G6.41): no answer is not "not running"
+        said = last_line(out.stderr)
+        return "", (f"the sync timer could not be read: systemctl --user show answered code {out.returncode}"
+                    + (f" ({said})" if said else ""))
     if vals.get("ActiveState") != "active":
         return "", "the sync timer is not running"
     nxt = vals.get("NextElapseUSecRealtime", "").strip()
@@ -4781,7 +4785,7 @@ def sync(p, args):
                        if rec.get("left_out") and not rec.get("gone_since")), key=lambda x: x[0].lower())
     for name, refs in left_out:
         say(f"problem: {name}: {not_text_line(refs)}")
-    say(f"sync: {len(found)} on GitHub, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
+    say(f"sync: {github_count_words(len(found), len(complete), len(owners))}, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
         f"{calls} GitHub API call(s)" + (", a full pass" if full_due else "")
         + (f", {len(lfs_missing)} cop{'y' if len(lfs_missing) == 1 else 'ies'} without its large files"
            if lfs_missing else "")
@@ -5379,6 +5383,7 @@ def cmd_setup(args):
             up, shut = False, str(e)
     if not ok:
         say(f"The forge's service did not start: {why}")
+        say(stopped_left_line(p))
     elif shut:
         ok = False
         say(shut)
@@ -5638,6 +5643,8 @@ def cmd_status(args):
         answer, why = key_file_read(kp)
         if answer == "could not be read":
             problems.append(key_unread_line(p, owner, kp, why))
+        elif answer == "not there":                 # M92: as after a restore; said at once, never by age alone
+            problems.append(f"{owner}: no key is kept for it; run key set {owner}")
     if not shutil.which("git"):
         problems.append("git is not installed on this computer, so no copy can refresh until it is")
     problems += open_folders(p)                     # rule 28: said again each time, until it is closed
@@ -6183,9 +6190,67 @@ def make_backup(p, st, folder):
     return 0
 
 
+def stopped_left_line(p):
+    """M94 (G6.41): what a setup that stopped before its forge ran left on this computer, as read now, and the one
+    next step. Only paths that are there are named."""
+    unit = p["plist"] if system()[0] == "darwin" else p["unit"]
+    items = []
+    for words, path in (("the folder of copies", p["data"]), ("the settings folder", p["conf"]),
+                        ("the forge's service file", unit)):
+        if os.path.lexists(path):
+            shown, note = shown_one(path)
+            items.append(f"{words} {shown}{note}")
+    there = ", ".join(items) if items else "nothing of the skill's that this run could find"
+    return (f"Setup stopped before the forge ran. It left on this computer: {there}. The one next step, once the line "
+            f"above is mended: {own_command(p, 'setup')}; uninstall takes all of it off instead.")
+
+
+# M92 (G6.40): what restore says of the keys is what status shows at that moment.
+RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies current, make new keys and run key set "
+                    "for each owner: {owners}. Until then, nothing of theirs is refreshed, and status names each owner "
+                    "with no key as a problem, with its step.")
+
+
+def github_count_words(n, read, owners):
+    """M92 (G6.40): the sync line's count of what GitHub holds. A number stands only for owners whose list was read:
+    none read is said as that, never as 0; some read names how many of how many."""
+    if not read:
+        return "nothing read from GitHub"
+    if read == owners:
+        return f"{n} on GitHub"
+    return f"{n} on GitHub for {read} of {owners} owners"
+
+
+def backup_wrong(path):
+    """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
+    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of three
+    answers with why: "not there", "could not be read" (with the system's words) or "not a backup"."""
+    try:
+        with tarfile.open(path) as tf:
+            files = {m.name for m in tf.getmembers() if m.isfile()}
+    except FileNotFoundError:
+        return "not there", ""
+    except tarfile.TarError:
+        return "not a backup", ""
+    except (OSError, EOFError) as e:
+        return "could not be read", getattr(e, "strerror", None) or str(e) or type(e).__name__
+    if {"gitea-dump.tar.gz", "skill/state.json"} <= files:
+        return None, ""
+    return "not a backup", ""
+
+
 def setup_from(p, args):
     """G7.4: a new computer with only the backup file and the skill gets back every copy."""
-    if load_state(p).get("port"):
+    had = load_state(p)
+    if had.get("port") and had.get("restored_from"):
+        # M94 (G6.41): a restore here that stopped before its forge ran is gone on with by setup, never by --from again
+        shown, note = shown_one(had["restored_from"])
+        say(f"This computer already has a forge of this skill, restored from {shown}{note} at "
+            f"{had.get('restored_at') or 'a time not recorded'}; setup --from is for a new one. Nothing was changed. If "
+            "that restore stopped before its forge ran, run setup next; it starts the forge from what was restored: "
+            f"{own_command(p, 'setup')}")
+        return 2
+    if had.get("port"):
         say("This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed. "
             "Run setup --from on the new computer; this one keeps its own forge.")
         return 2
@@ -6194,6 +6259,21 @@ def setup_from(p, args):
         say(LINGER_CHOICE)
         return 2
     src = os.path.abspath(os.path.expanduser(args.from_file))
+    # M95: the file is read before the first write, so "Nothing was changed" is true when it is said.
+    wrong, why = backup_wrong(src)
+    shown, note = shown_one(src)
+    if wrong == "not there":
+        say(f"There is no file at {shown}{note}. Nothing was changed. Name the file this skill's own backup command "
+            "made.")
+        return 2
+    if wrong == "could not be read":
+        say(f"{shown}{note} could not be read ({why}). Nothing was changed. Make it readable by this account (or copy "
+            "it to a folder of yours), then run setup --from again with it.")
+        return 2
+    if wrong:
+        say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
+            "command made.")
+        return 2
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
@@ -6293,11 +6373,11 @@ def setup_from(p, args):
     else:
         say(f"Restored from {name}: {n} copies are in the restored data; the forge has not answered, so they are not "
             "counted there yet.")
-    say(f"Your GitHub keys are not in a backup. To keep the copies current, make new keys and run key set for "
-        f"each owner: {owners}. Until then, status shows them behind.")
+    say(RESTORED_NO_KEYS.format(owners=owners))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
         say(f"The forge's service did not start: {why}")
+        say(stopped_left_line(p))
     elif up:
         say("The forge runs as your own service.")
     else:
