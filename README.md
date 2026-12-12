@@ -8,8 +8,14 @@ This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitH
 
 ## Set it up
 
-Say this to Claude Code, on the computer that will hold the copy. It was seen set up with Claude Code; with any
-other agent: not seen.
+Say this to Claude Code, on the computer that will hold the copy. It is built for a person's own Claude Code, and
+was seen set up there; with any other agent: not seen. It has not been tried inside an agent that its person reaches
+through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
+for someone else.
+
+First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
+If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
+from https://git-scm.com. On other systems: as "What only you do" says, below.
 
 > Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.
 
@@ -150,6 +156,7 @@ away; not seen on a Mac.
   `sudo dnf install git-lfs`. On a Mac: git comes with Apple's developer tools, and `xcode-select --install` is Apple's command for
   them; git lfs comes from its own site, https://git-lfs.com, and setup and sync find it by
   themselves once it is installed.
+  On Windows: Git for Windows, from https://git-scm.com.
   As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
   Macs that already had them.
 - **Make one read-only key for each owner whose projects are to be copied**: your own account, and each
@@ -338,9 +345,6 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
     its files and then stops, saying the forge's service did not start; `uninstall` then takes off what setup made,
     except the folder of copies, which it keeps and names, as it always does. Not changed yet: it waits for a report
     from a person who meets it;
-  - for a key that ends in less than two weeks, the line before the go still says the mirror warns two weeks
-    before it ends, and `status` names the key as a problem from its first day; make the key for longer than
-    two weeks. Due 0.1.2;
   - on Linux, uninstall can sit without a word while systemd stops the forge's service. With the service as setup
     writes it, systemd's own default ends that stop after 90 seconds (read in systemd's settings, not seen by us); a
     stop setting of your own for that service can make it longer (seen once: 17 minutes without a word, with a
@@ -418,20 +422,21 @@ Open an issue at https://github.com/TheWindstorm/windstorm-mirror-for-github/iss
   `python3 --version`, `claude --version`, and the skill's version, from the line below that fits.
 
 On Windows, in PowerShell, give instead: the exit code (`$LASTEXITCODE` right after the command); your system and
-its version, from the line below; `py -3 --version`; `claude --version`; and the skill's version, from the line
-after it.
+its version, from the line below; `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`; `claude --version`;
+and the skill's version, from the line after it.
 
 ```powershell
 (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).Version
 ```
 
 ```powershell
-py -3 -I scripts\mirror.py --version
+$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I scripts\mirror.py --version
 ```
 
 Run that one in the folder you cloned the skill into. This version does not run on Windows: it prints one line that
-names the skill's version and says so, and ends with 3. If `py` is not found, use `python` in its place. If `python`
-opens the Microsoft Store or says Python was not found, Python is not installed; it comes from
+names the skill's version and says so, and ends with 3. The setting in front of `py` tells Python's install manager,
+where that is what is installed, not to install a Python by itself. If `py` is not found, use `python` in its place.
+If `python` opens the Microsoft Store or says Python was not found, Python is not installed; it comes from
 https://www.python.org/downloads/windows/.
 
 The skill's version, once setup has run:
