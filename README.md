@@ -13,6 +13,10 @@ was seen set up there; with any other agent: not seen. It has not been tried ins
 through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
 for someone else.
 
+First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
+If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
+from https://git-scm.com. On other systems: as "What only you do" says, below.
+
 > Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.
 
 **Step 0, if you are the agent:** if your person reaches you through OpenClaw, Hermes or any other gateway or chat app,
@@ -152,6 +156,7 @@ away; not seen on a Mac.
   `sudo dnf install git-lfs`. On a Mac: git comes with Apple's developer tools, and `xcode-select --install` is Apple's command for
   them; git lfs comes from its own site, https://git-lfs.com, and setup and sync find it by
   themselves once it is installed.
+  On Windows: Git for Windows, from https://git-scm.com.
   As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
   Macs that already had them.
 - **Make one read-only key for each owner whose projects are to be copied**: your own account, and each

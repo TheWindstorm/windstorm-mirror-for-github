@@ -13113,6 +13113,26 @@ class G10(unittest.TestCase):
                       "someone else."):
             self.assertIn(words, head)
 
+    def test_G10_20_git_comes_first_before_the_first_line_that_needs_it(self):
+        """M249 (seen 2026-12-12 on a stock Windows 11 seat with no git: Claude Code's own catalog add ended with
+        "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location"): before the
+        README's first line that needs git (the words a person says to Claude Code, the clone line, the catalog
+        lines), one paragraph says that git comes first, that its install is the person's own, and names the Windows
+        step, Git for Windows from https://git-scm.com."""
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        paras = [p for p in re.split(r"\n\s*\n", text) if " ".join(p.split()).startswith("First, git:")]
+        self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
+        para = " ".join(paras[0].split())
+        for words in ("install it before anything else", "that install is your own",
+                      "On Windows: Git for Windows, from https://git-scm.com."):
+            self.assertIn(words, para)
+        at = text.index(paras[0])
+        for needs_git in ("> Set up https://github.com/TheWindstorm/windstorm-mirror-for-github", "git clone ",
+                          "claude plugin marketplace add "):
+            self.assertIn(needs_git, text)
+            self.assertLess(at, text.index(needs_git), f"the git paragraph comes after {needs_git!r}")
+
     @plants(1)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
         """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
