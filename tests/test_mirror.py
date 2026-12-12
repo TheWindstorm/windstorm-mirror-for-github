@@ -12397,7 +12397,9 @@ class G9(unittest.TestCase):
         limit and left the empty folder it had made, on no record, plain uninstall named that folder under "Gone now:"
         and also under "Not the skill's, so left where they are"; it was gone. Each path is in one list only, the one
         that says what became of it, read after the act: every path under "Gone now:" is not there, and every path
-        said to be left is there."""
+        said to be left is there. By the maintainer's ruling of 2026-12-11, what the stop left is read: state.json, the
+        record and the empty bin folder are there after the stop; after the plain uninstall that follows, bin is gone
+        and state.json and the record are there, named under "Kept:" (a plain uninstall keeps the record, M41)."""
         saved_limit = getattr(mirror, "DOWNLOAD_LIMIT_S", None)
         mirror.DOWNLOAD_LIMIT_S = 2
         try:
@@ -12412,6 +12414,9 @@ class G9(unittest.TestCase):
                 finally:
                     os.environ.pop("WSM_GITEA_BASE", None)
                     site.close()
+                state, record, bin_dir = p["state"], os.path.join(p["data"], mirror.MADE_RECORD), os.path.dirname(p["bin"])
+                for x in (state, record, bin_dir):
+                    self.assertTrue(os.path.lexists(x), f"the stop did not leave {x}: the world is not made\n{out.getvalue()}")
                 # A second such folder, at a place uninstall takes by name, made outside the skill and empty (the
                 # world does not hang on how setup's download leaves its own folder)
                 os.makedirs(p["cache"])
@@ -12434,6 +12439,11 @@ class G9(unittest.TestCase):
                     self.assertFalse(os.path.lexists(x), f"said gone, still there: {x}\n{out}")
                 for x in lists["left"]:
                     self.assertTrue(os.path.lexists(x), f"said left where it is, not there: {x}\n{out}")
+                self.assertFalse(os.path.lexists(bin_dir), f"the stop's bin folder is still there after uninstall\n{out}")
+                self.assertIn(bin_dir, lists["gone"], out)
+                self.assertIn(f"Kept: {p['data']}, the record of what the skill did here.", out)
+                for x in (state, record):
+                    self.assertTrue(os.path.lexists(x), f"the record uninstall says it keeps is not there: {x}\n{out}")
         finally:
             if saved_limit is None:
                 del mirror.DOWNLOAD_LIMIT_S
