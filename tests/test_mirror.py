@@ -2421,7 +2421,7 @@ class G1(unittest.TestCase):
             "mirror.say('lone: \\udcff')",
             "print('lone print: \\udcff', flush=True)",
             "sys.stderr.write('lone err: \\udcff\\n'); sys.stderr.flush()",
-            "real_say('seen: ' + json.dumps([before, rc, said[0] if said else None]))",
+            "real_say('seen: ' + json.dumps([before, rc, said[0] if said else None, sys.stdin.errors]))",
         ])
         with tempfile.TemporaryDirectory() as home:
             env.update(HOME=home, USERPROFILE=home, WSM_HOME=os.path.join(home, "wsm"))
@@ -2433,7 +2433,8 @@ class G1(unittest.TestCase):
         # The child's streams were not UTF-8 before the first act (the world is the one the row names) ...
         seen = lines[-1].decode("ascii")
         self.assertTrue(seen.startswith("seen: ["), seen)
-        before, rc, first = json.loads(seen[len("seen: "):])
+        before, rc, first, errors = json.loads(seen[len("seen: "):])
+        self.assertEqual(errors, "replace")         # M222: what comes in is read with its errors replaced
         self.assertEqual(before[3], 0, "Python's UTF-8 mode was on")
         self.assertNotIn(before[0].lower().replace("-", ""), ("utf8",), before)
         # ... and were UTF-8, all three, when the first-act stop was said, which ended with its own code.
@@ -3969,6 +3970,70 @@ class AtTerminal(io.StringIO):
     """Standing in for the person's own terminal: what is typed there."""
     def isatty(self):
         return True
+
+
+def strict_stream(fd):
+    """One end of a pipe or a terminal as Python opens standard input in a UTF-8 language: strict."""
+    return open(fd, "r", encoding="utf-8", errors="strict")
+
+
+def piped(args, data):
+    """A command of the tool's, in this process, with `data` on a real pipe as its standard input."""
+    r, w_ = os.pipe()
+    os.write(w_, data)
+    os.close(w_)
+    saved, sys.stdin = sys.stdin, strict_stream(r)
+    try:
+        return quiet(mirror.main, args)
+    finally:
+        sys.stdin.close()
+        sys.stdin = saved
+
+
+def typed(args, data):
+    """The same, at a real terminal (a pseudo-terminal of the system's own), with `data` typed there."""
+    import pty
+    master, slave = pty.openpty()
+    saved, sys.stdin = sys.stdin, strict_stream(slave)
+    try:
+        os.write(master, data)
+        return quiet(mirror.main, args)
+    finally:
+        sys.stdin.close()
+        os.close(master)
+        sys.stdin = saved
+
+
+def key_typed(script, data):
+    """key set someone as a process of its own, at a terminal of its own, which getpass reads (/dev/tty); `data` is
+    typed once it asks. (its exit code, all that stood on the terminal)."""
+    import fcntl
+    import pty
+    import termios
+    master, slave = pty.openpty()
+    pr = subprocess.Popen([sys.executable, "-I", script, "key", "set", "someone"], stdin=slave,
+                          stdout=slave, stderr=slave, start_new_session=True,
+                          preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+    os.close(slave)
+    out, sent, end = b"", False, time.monotonic() + 60
+    try:
+        while time.monotonic() < end:
+            try:
+                got = os.read(master, 4096)
+            except OSError:                         # Linux: the last process at the terminal has ended
+                break
+            if not got:                             # a Mac says it so
+                break
+            out += got
+            if not sent and b"it is not shown): " in out:
+                os.write(master, data)
+                sent = True
+        return pr.wait(60), out.decode("utf-8", "replace").replace("\r\n", "\n")
+    finally:
+        if pr.poll() is None:
+            pr.kill()
+            pr.wait(10)
+        os.close(master)
 
 
 def disk_holds(where, name):
@@ -6496,6 +6561,79 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_38_a_byte_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
+        """M222 (read in 0.1.0's code, seen 2026-12-12 on Linux: key set with one byte that is not UTF-8 in what was
+        piped in ended with UnicodeDecodeError's traceback, and with UnicodeEncodeError's where the language lets the
+        byte through). Each of the three reads (the key, the Enter of the go, the number uninstall --delete-copies asks
+        for) meets such a byte through a real pipe and at a real terminal
+        (a pseudo-terminal of the system's own): the words say what could not be taken, never what came in, nothing
+        is kept, copied or deleted, and the same read takes a good answer after it. At a terminal the key is read by
+        getpass from /dev/tty, so there the tool runs as a process of its own with that terminal as its own."""
+        byte = "What came in holds a byte that is not text (UTF-8), so it could not be taken. "
+        again = ("Nothing was kept. Run key set someone again in a terminal window of your own, and paste the key when "
+                 "it asks.")
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            kp, good = mirror.key_path(w.p, "someone"), w.gh.key.encode()
+            asked = len(w.gh.log)
+
+            # (1) the key through a pipe, as a process of its own: in a language that reads strictly, and in one that
+            # lets the byte through as a stand-in character
+            for errors in ("strict", "surrogateescape"):
+                for data in (good[:9] + b"\xff" + good[9:] + b"\n", b"\xff\n"):
+                    out = subprocess.run([sys.executable, w.p["script"], "key", "set", "someone"], input=data,
+                                         capture_output=True, timeout=60,
+                                         env=dict(os.environ, PYTHONIOENCODING="utf-8:" + errors))
+                    said = out.stdout.decode("utf-8")
+                    self.assertEqual((out.returncode, out.stderr), (2, b""), (errors, data, said))
+                    self.assertTrue(said.endswith(f"\nNo key was read. {byte}{again}\n"), said)
+                    self.assertNotIn(w.gh.key[:9], said)
+            # (2) the key at a terminal, read by getpass
+            rc, said = key_typed(w.p["script"], good[:9] + b"\xff" + good[9:] + b"\n")
+            self.assertEqual(rc, 2, said)
+            self.assertTrue(said.endswith(f"\nNo key was read. {byte}{again}\n"), said)
+            self.assertNotIn(w.gh.key[:9], said)
+            self.assertFalse(os.path.lexists(kp), "a key was kept")
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked with a key that was not read")
+            rc, said = key_typed(w.p["script"], good + b"\n")                  # the same road takes the key
+            self.assertEqual(rc, 0, said)
+            self.assertEqual(fread(kp), w.gh.key + "\n")
+
+            # (3) the go: a pipe is refused before anything is read; at a terminal the byte is no Enter
+            rc, out = w.sync("--announce")
+            self.assertEqual(rc, 0, out)
+            rc, out = piped(["go"], b"\xff\n")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("No go was given, and nothing was changed.", out)
+            rc, out = typed(["go"], b"\xff\n")
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(out.splitlines()[-1], f"No go was given. {byte}Nothing was copied or changed. To give it "
+                             f"later, run this again: {mirror.own_command(w.p, 'go')}")
+            self.assertNotIn("person_go", jload(w.p["state"]))
+            rc, out = typed(["go"], b"x\n")                      # another answer: no word of a byte
+            self.assertIn("No go was given. Nothing was copied or changed. ", out)
+            rc, out = typed(["go"], b"\n")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(w.sync()[0], 0)
+
+            # (4) the number: a pipe is refused; at a terminal a number with the byte in it is not that number
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            repos = os.path.join(w.p["forge"], "data", "gitea-repositories", "mirror")
+            rc, out = piped(["uninstall", "--delete-copies"], b"1\xff\n")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("Nothing was changed.", out)
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\xff\n")
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"That is not 1. {byte}The copies were not deleted. If you mean to delete them, run "
+                          "uninstall --delete-copies again and type 1.\n", out)
+            self.assertEqual(os.listdir(repos), ["someone--a.git"])
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\n")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(w.p["data"]), out)
+
     def test_G6_41_a_setup_that_stops_says_what_it_left_and_an_unanswered_manager_is_unread(self):
         """M94 (seen 2026-11-24 on a stock virtual machine): a setup whose forge service did not start gave the service
         manager's last line and no list of what it left on disk; status then said "the sync timer is not running"
@@ -14037,6 +14175,7 @@ class G6Words(unittest.TestCase):
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
+                "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",

@@ -3058,11 +3058,32 @@ def key_path(p, owner):
     return os.path.join(p["keys"], owner.lower() + ".key")
 
 
+UNTAKEN = "\ufffd"              # what stands where a byte of what came in is not UTF-8 text (M222)
+
+
+def take_what_comes_in():
+    """G6.38 (M222): standard input is read with its errors replaced on every system, so a byte that is not UTF-8
+    never ends a command with a traceback; the read that meets one says so (untaken)."""
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(errors="replace")
+
+
+def untaken(typed):
+    """One sentence where what came in holds a byte that is not UTF-8 text, else nothing. What came in is never
+    shown: it may be a key."""
+    return "What came in holds a byte that is not text (UTF-8), so it could not be taken. " if UNTAKEN in typed else ""
+
+
 def read_key_from_stdin():
-    """A key comes in on standard input, never on a command line. At a terminal it is typed without echo."""
-    if sys.stdin.isatty():
+    """A key comes in on standard input, never on a command line. At a terminal it is typed without echo: getpass
+    reads the terminal itself, not standard input, and strictly, so a byte that is not UTF-8 is caught here (M222)."""
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().strip()
+    try:
         return getpass.getpass("Paste the key (it is not shown): ").strip()
-    return sys.stdin.readline().strip()
+    except UnicodeDecodeError:
+        put(sys.stdout, "\n")       # the cursor still stands behind the question
+        return UNTAKEN
 
 
 def gh_unread(code):
@@ -3114,6 +3135,10 @@ def cmd_key_set(args):
             f"yourself), then run key set {owner} again. No key was read, and nothing was kept.")
         return 2
     key = secret(read_key_from_stdin())
+    if untaken(key):
+        say(f"No key was read. {untaken(key)}Nothing was kept. Run key set {owner} again in a terminal window of your own, and "
+            "paste the key when it asks.")
+        return 2
     if not key or any(c.isspace() for c in key) or len(key) > 255:
         say(f"No key was read (or it was not one line). Nothing was kept. Run key set {owner} again in a terminal "
             "window of your own, and paste the key when it asks.")
@@ -4582,7 +4607,8 @@ def ask_go(p, st, names):
         "else first, and no go is given.")
     answer = sys.stdin.readline()
     if answer != "\n" and answer != "\r\n":
-        say(f"No go was given. Nothing was copied or changed. To give it later, run this again: {own_command(p, 'go')}")
+        say(f"No go was given. {untaken(answer)}Nothing was copied or changed. To give it later, run this again: "
+            f"{own_command(p, 'go')}")
         return 1
     st["person_go"] = {"at": now_utc(), "list": names}
     save_state(p, st)
@@ -7004,8 +7030,8 @@ def cmd_uninstall(args):
             elif os.path.exists(p["data"]):
                 stays = folder_stays_line(p, before)
         else:
-            say(f"That is not {n}. The copies were not deleted. If you mean to delete them, run uninstall "
-                f"--delete-copies again and type {n}.")
+            say(f"That is not {n}. {untaken(answer)}The copies were not deleted. If you mean to delete them, run "
+                f"uninstall --delete-copies again and type {n}.")
             rc = 1
     elif args.delete_copies and os.path.exists(p["data"]):         # no copies left in it: nothing to ask
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before anything goes
@@ -7636,13 +7662,14 @@ def main(argv=None):
         # which cannot write most of the world's characters; UTF-8 can, and a character no stream can write
         # (half of a pair) is written in a backslash form, never an error.
         for stream, errors in ((sys.stdout, "backslashreplace"), (sys.stderr, "backslashreplace"),
-                               (sys.stdin, "strict")):
+                               (sys.stdin, "replace")):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors=errors)
         say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
             "there. Nothing was made. Windows is planned for version 0.2.0; its date is not set yet. Until then, run "
             "it on Linux or a Mac.")
         return 3
+    take_what_comes_in()            # G6.38 (M222), before any command reads what the person types or pipes in
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
     # forge it starts makes can be written by other accounts; the person's own read bits are left as they are.
     os.umask(os.umask(0o022) | 0o022)
