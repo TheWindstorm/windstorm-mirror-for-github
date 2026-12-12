@@ -14088,11 +14088,17 @@ def sample_of(pattern):
 def not_proven_why(r):
     """T7 (M117): the one function that decides whether a row counts as proven, for both gates and their test. None
     when it does: its proven line is not empty and its own field proof_owed holds nothing (absent, empty or only
-    spaces). Else the words why, naming what is still owed. Never decided by words found in the proven line."""
+    spaces). Else the words why, naming what is still owed. Never decided by words found in the proven line. A
+    field that is there and is not text (a list, a number, true) could not be read, and a field that could not be
+    read is never taken for "nothing owed": the row is then not proven, and the words say so."""
     if not r.get("proven"):
         return "no real machine has proven it yet"
     owed = r.get("proof_owed")
-    if isinstance(owed, str) and owed.strip():
+    if owed is None:
+        return None
+    if not isinstance(owed, str):
+        return f"its field proof_owed could not be read (a {type(owed).__name__}, not text), so it is not counted as proven"
+    if owed.strip():
         return f"its proven line still owes part: {owed.strip()}"
     return None
 
@@ -14632,18 +14638,22 @@ class Strand(unittest.TestCase):
         self.assertEqual(len(pin_held_wrong([r for r in rows if r["id"] != "M103"], "28.4.0")), 1)
         self.assertEqual(pin_held_wrong(rows, mirror.GITEA_VERSION), [])
 
-    @plants(4)
+    @plants(6)
     def test_T7_a_proven_line_that_still_owes_part_is_not_proof(self):
         """M117: a row's own field proof_owed says what is still to be seen on a real machine; while it holds anything,
         neither gate counts the row as proven, whatever its proven line says, and each gate's words name what is owed.
         One function decides (not_proven_why), and both gates and this test call it. This file's own rows first:
         every row that owes is refused, read at a version after all of them. Then rows made here. Seen red first
-        with the old rule, on row M242 as its field stood at 1438c12, and on the first made row."""
+        with the old rule, on row M242 as its field stood at 1438c12, and on the first made row. A field that is not
+        text could not be read and is never "nothing owed": seen red first at 77466b0, where it counted as proven."""
         rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
         after_all = max(v(r["ship_in"]) for r in rows)
         after_all = after_all[:-1] + (after_all[-1] + 1,)
-        owing = [r for r in rows if (r.get("proof_owed") or "").strip() and not is_filed(r)]
+        owing = [r for r in rows if isinstance(r.get("proof_owed"), str) and r["proof_owed"].strip() and not is_filed(r)]
         refused = dict(shipped_unproven(rows, after_all))
+        for r in rows:
+            if r.get("proof_owed") is not None and not isinstance(r["proof_owed"], str) and not is_filed(r):
+                self.assertIn(r["id"], refused, f"{r['id']}: its proof_owed could not be read and the gate counts it proven")
         for r in owing:
             self.assertIn(r["id"], refused, f"{r['id']} still owes part and the gate after a release counts it proven")
             self.assertIn(r["proof_owed"].strip(), refused[r["id"]], f"{r['id']}: the gate's words do not name what is owed")
@@ -14660,6 +14670,10 @@ class Strand(unittest.TestCase):
         planted_refused("a proven line that still owes part, before its tag", stand_ins_unproven([made], before))
         planted_refused("owed, with no proven line, after its release", shipped_unproven([dict(made, proven="")], at))
         planted_refused("owed, with no proven line, before its tag", stand_ins_unproven([dict(made, proven="")], before))
+        unread = dict(made, proof_owed=["x"])
+        words = planted_refused("a proof_owed that is not text, after its release", dict(shipped_unproven([unread], at)))
+        self.assertIn("could not be read", words["X7"], "the gate's words do not say the field could not be read")
+        planted_refused("a proof_owed that is not text, before its tag", stand_ins_unproven([unread], before))
         unseen = dict(made, proven="2026-12-12, a stock Linux guest; not proven yet on a Mac")
         del unseen["proof_owed"]
         self.assertEqual(shipped_unproven([unseen], at), [], "decided by words in the proven line, not the field")
@@ -14669,6 +14683,7 @@ class Strand(unittest.TestCase):
             self.assertEqual(stand_ins_unproven([dict(made, proof_owed=field)], before), [])
         self.assertEqual(shipped_unproven([made], before), [], "a row that ships in the version itself is not looked at")
         self.assertIsNone(not_proven_why(dict(made, proof_owed=" ")))
+        self.assertIsNone(not_proven_why(dict(made, proof_owed=None)), "None is a field with nothing in it")
         self.assertIn(PROOF_OWED_SENTENCE, jload(os.path.join(ROOT, "PROMISES.json"))["how_to_use"])
 
     @plants(1)
