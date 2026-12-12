@@ -3769,7 +3769,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#327",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
    "test": "test_G1_30_each_line_printed_for_a_person_runs_as_printed_from_each_home_and_runs_nothing_else",
@@ -3778,7 +3778,8 @@
    "id": "M234",
    "codon": "G1.30",
    "seen": "2026-12-06 UTC, in a read of the suite: the homes the tests make use plain names; the whole-value test of the service files tries a space, &, ' and a non-ASCII letter but not ^, and runs no canary; app.ini and the lines printed for a person are tried under no such name. No fault seen: the product hands no path to a shell (grep of mirror.py: 0 shell=True, 0 cmd /c); a gap in the tests' worlds.",
-   "promise": "A home whose path holds a space, &, ^, ' or a non-ASCII letter never makes the tool run anything: each such world carries a CANARY command in the name that must never run, and every path the tool writes (service files, app.ini) or prints for a person to type is read back whole and, where it is a line, run as printed (on Windows in PowerShell 5.1 and 7, never through cmd /c)."
+   "promise": "A home whose path holds a space, &, ^, ' or a non-ASCII letter never makes the tool run anything: each such world carries a CANARY command in the name that must never run, and every path the tool writes (service files, app.ini) or prints for a person to type is read back whole and, where it is a line, run as printed (on Windows in PowerShell 5.1 and 7, never through cmd /c).",
+   "filed": "By the maintainer's word, 2026-12-12: waits for a real report. Built; its test passes at 740d005 on the Linux and Mac legs, over homes whose path holds a space, &, ^, ' or a non-ASCII letter, and no canary ran; on Windows it is not run until the Windows job is in the gate (row M210); not seen by us on a real machine."
   },
   {
    "owner": "maintainer",
