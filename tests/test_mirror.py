@@ -1173,7 +1173,7 @@ class G1(unittest.TestCase):
             self.assertIn(f"Downloading Gitea {v} from {site.url}/; the whole download has a limit of 2 s.", said)
             self.assertNotIn("MB", said)
             mirror.PIN_SIZES.update(saved_sizes)
-            # Through setup itself, as a person runs it (the owner's ruling 12-11; seen on a stock Ubuntu 24.04 guest
+            # Through setup itself, as a person runs it (by the maintainer's ruling of 2026-12-11; seen on a stock Ubuntu 24.04 guest
             # at main 03b1144): the one next step, typed as printed, reaches the download again. Before the cure it
             # stopped on the empty folder the download made ("things the skill did not make"), and once that was
             # moved away, on the linger question, the person's --no-linger dropped. An empty bin folder that 0.1.1
@@ -1246,6 +1246,80 @@ class G1(unittest.TestCase):
             if hasattr(mirror, "PIN_SIZES"):
                 mirror.PIN_SIZES.clear()
                 mirror.PIN_SIZES.update(saved_sizes)
+
+    def test_G1_32_each_setup_step_taken_word_for_word_gets_out(self):
+        """M246 (by the maintainer's ruling of 2026-12-11): a person who takes each one next step setup prints, word for word, never
+        goes round. The world: a mirror whose record of what setup made is lost (M158), set up with --linger, with
+        lingering off now. Plain setup first, then each step as printed (the linger question answered yes, as they
+        answered it before), at most six times: setup ends with 0 and no command is met twice. A Mac never asks
+        lingering, so there the walk meets no such question; it runs on every system."""
+        shown = re.compile(r"python3 -I (?:'[^']*'|\S+) (setup(?: --[a-z-]+(?: [0-9]+)?)*)")
+
+        def step_of(out):
+            if "lingering is the person's choice" in out:          # yes, as they answered before
+                yes = re.search(r"for yes: python3 -I (?:'[^']*'|\S+) (setup(?: --[a-z-]+(?: [0-9]+)?)*);", out)
+                if yes:
+                    return shlex.split(yes.group(1))
+                if "run setup again with --linger (yes)" in out:
+                    return ["setup", "--linger"]     # the words alone, as a person reads them
+            m = shown.findall(out)
+            return shlex.split(m[-1]) if m else None
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            with open(os.path.join(p["data"], mirror.MADE_RECORD), "wb"):
+                pass                                                    # the record lost: 0 bytes
+            saved = mirror.linger_state
+            mirror.linger_state = lambda: "no"
+            walked, args, rc = [], ["setup"], None
+            try:
+                for _ in range(6):
+                    rc, out = quiet(mirror.main, args)
+                    last = [x for x in out.splitlines() if x.strip()]
+                    walked.append(f"{' '.join(args)} -> {rc}: {last[-1][:110] if last else ''}")
+                    if rc == 0:
+                        break
+                    nxt = step_of(out)
+                    self.assertIsNotNone(nxt, "a stop with no step to take:\n" + "\n".join(walked) + "\n" + out)
+                    seen = [w_.split(" -> ")[0] for w_ in walked]
+                    self.assertNotIn(" ".join(nxt), seen, "the steps go round, word for word:\n" + "\n".join(walked)
+                                     + f"\nnext: {' '.join(nxt)}")
+                    args = nxt
+            finally:
+                mirror.linger_state = saved
+            print("\nG1.32 (M246) steps walked:\n  " + "\n  ".join(walked), flush=True)
+            self.assertEqual(rc, 0, "\n".join(walked))
+
+    def test_G1_32_setups_own_arguments_last_one_run_only(self):
+        """M246 (by the maintainer's ruling of 2026-12-11, on the leak found in the first build of this row): setup's own arguments
+        are held for one run of the tool only. In one process, setup --linger stops on a mirror whose record is lost
+        and its step keeps --linger; after that run has ended, the same step built outside any run (the first build
+        cleared them only when a run began, so this read kept --linger there), and the step a plain uninstall run
+        prints next in the same process, name no --linger, which no one gave there."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            with open(os.path.join(p["data"], mirror.MADE_RECORD), "wb"):
+                pass                                                    # the record lost: 0 bytes
+            plain = mirror.own_command(p, "setup", "--use-this-folder")
+            kept = mirror.own_command(p, "setup", "--linger", "--use-this-folder")
+            rc, out = quiet(mirror.main, ["setup", "--linger"])
+            self.assertEqual(rc, 2, out)
+            # the run has ended: a step built now, outside any run, keeps nothing of it
+            self.assertEqual(mirror.setup_again(p, "--use-this-folder"), plain)
+            self.assertNotIn("--linger", mirror.lost_record_stop(p, "it is empty (0 bytes)"))
+            self.assertIn(mirror.USE_FOLDER_STEP + kept, out)                # within the run, the person's word kept
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual([x for x in out.strip().split("\n") if x.strip()][-1], mirror.USE_FOLDER_STEP + plain)
+            self.assertNotIn("--linger", out)
 
     def test_G1_2_the_forge_runs_as_the_person_and_comes_back_after_a_reboot(self):
         with Home(linger="yes") as h:
@@ -2878,7 +2952,10 @@ class G1(unittest.TestCase):
                             out = mirror.forge_cut_stop(p)
                         self.assertIn(f"Stopped: the folder this skill keeps its things in holds {named}", out)
                         self.assertIn("Nothing was changed. The one next step: set WSM_HOME to a folder of your own "
-                                      "whose path holds no semicolon, number sign or backslash, and run setup again.", out)
+                                      "whose path holds no semicolon, number sign or backslash, and run setup again"
+                                      + ("." if already == "unread" else " with --linger."), out)
+                        # M246: through setup the step keeps the person's word; the stop read on its own (unread)
+                        # is outside any run of setup, so it keeps none
                         # seen on a stock guest 2026-12-07: a 0.1.0 setup that stopped at the account step leaves
                         # its record and settings file, so the words say setup has run, finished or not, never
                         # "already set up"
@@ -3172,7 +3249,8 @@ class G1(unittest.TestCase):
                         self.assertIn("Stopped: the folder this skill keeps its things in holds a character that "
                                       "cannot be seen, or bytes that are not text, so it cannot be written into the "
                                       "service file as one whole value. Nothing was changed. The one next step: set "
-                                      "WSM_HOME to a folder of your own whose path has none, and run setup again.", out)
+                                      "WSM_HOME to a folder of your own whose path has none, and run setup again"
+                                      + ("." if args == ("--dry-run",) else " with --linger."), out)    # M246
                         self.assertNotIn(bad, out)
                         self.assertIn(mirror.SHOWN_CHANGED, out)
                     self.assertEqual(tree(h.tmp), before)
@@ -3605,7 +3683,7 @@ class G1(unittest.TestCase):
                  ("bus_version", (127, "", "busctl is not installed on this computer"), "this computer has no busctl",
                   1, "open an issue with this line."),
                  ("bus_version", "timeout", f"did not answer over its bus within {mirror.BUS_WAIT} s", 1,
-                  "run setup again in a minute."))
+                  "again"))
         saved_doors = doors_the_hosts_way(saved)
         try:
             mirror.system = lambda: ("linux", "x86_64")
@@ -3626,16 +3704,21 @@ class G1(unittest.TestCase):
                             if name == "no_vars" and saved_dbus is not None:
                                 os.environ["DBUS_SESSION_BUS_ADDRESS"] = saved_dbus
                         line = [x for x in out.splitlines() if x.startswith("Stopped: ")]
+                        held = () if args == ("--dry-run",) else args     # M246: what the step keeps of the run
                         self.assertEqual(rc, 2, out)
                         self.assertEqual(len(line), 1, out)
                         self.assertIn(said, line[0])
                         self.assertIn("Setup made nothing. The one next step: ", line[0])
                         if end == "cmd":                # the login first; the command stands last on the line
                             self.assertIn(login, line[0])
-                            self.assertTrue(line[0].endswith(": " + mirror.own_command(mirror.paths(), "setup")),
+                            self.assertTrue(line[0].endswith(": " + mirror.own_command(mirror.paths(), "setup", *held)),
                                             line[0])
                             if "answered exit" in said:  # an issue only if the line comes back in that login
                                 self.assertIn(login + ", and if this line comes back there, open an issue", line[0])
+                        elif end == "again":            # M246: the step keeps the person's word
+                            self.assertTrue(line[0].endswith("run setup again"
+                                                             + "".join(f" with {x}" for x in held) + " in a minute."),
+                                            line[0])
                         else:
                             self.assertTrue(line[0].endswith(end), line[0])
                         if name in ("no_vars", "user_bus"):
@@ -7593,8 +7676,9 @@ class G6(unittest.TestCase):
                 self.assertNotIn("not as the skill wrote it", out)
                 self.assertNotIn("WSM_HOME", out.replace("WSM_HOME is set", ""))
                 lines = [x for x in out.strip().split("\n") if x.strip()]
-                step = mirror.own_command(p, "setup", "--use-this-folder")
-                self.assertEqual(lines[-2], f"tell the person 1 of 2: {mirror.USE_FOLDER_STEP}{step}")
+                step = mirror.own_command(p, "setup", "--use-this-folder")        # as uninstall prints it: no word to keep
+                kept = mirror.own_command(p, "setup", "--linger", "--use-this-folder")  # M246: setup keeps the person's word
+                self.assertEqual(lines[-2], f"tell the person 1 of 2: {mirror.USE_FOLDER_STEP}{kept}")
                 self.assertTrue(lines[-1].startswith("tell the person 2 of 2: "), lines[-1])
                 for pr in h.procs:                        # the forge stopped, so the whole made home holds still
                     if pr.poll() is None:
@@ -7749,11 +7833,11 @@ class G6(unittest.TestCase):
                 self.assertEqual(rc, 2, out)
                 if wsm:                                           # the step as printed: a folder of its own
                     self.assertIn("The one next step: set WSM_HOME to a folder that does not exist yet, or is empty, "
-                                  "and run setup again.", out)
+                                  "and run setup again with --linger.", out)      # M246
                     os.environ["WSM_HOME"] = os.path.join(h.tmp, "a-new-folder")
                 else:                                             # the step as printed: moved out, setup again
                     self.assertIn("The one next step: move those out of it (into a folder of your own, to keep them), "
-                                  "and run setup again.", out)
+                                  "and run setup again with --linger.", out)      # M246
                     kept = os.path.join(h.tmp, "kept-by-the-person")
                     os.makedirs(kept)
                     os.rename(mine, os.path.join(kept, "my-notes.txt"))
@@ -7806,12 +7890,12 @@ class G6(unittest.TestCase):
                 self.assertIn(f"Stopped: {p['data']} and {p['conf']} already hold things the skill did not make: "
                               f"{theirs}. ", out)
                 self.assertIn("The one next step: move those out of the folder each is in (into a folder of your own, "
-                              "to keep them), and run setup again.", out)
+                              "to keep them), and run setup again with --linger.", out)      # M246
             else:
                 self.assertIn(f"Stopped: {p['conf']} already holds things the skill did not make: {theirs}. ", out)
                 self.assertNotIn(f"Stopped: {p['data']} ", out)
                 self.assertIn("The one next step: move those out of it (into a folder of your own, to keep them), and "
-                              "run setup again.", out)
+                              "run setup again with --linger.", out)      # M246
             mine = os.path.join(p["data"], "my-notes.txt")
             with open(mine, "w") as f:
                 f.write("mine\n")
@@ -7821,7 +7905,7 @@ class G6(unittest.TestCase):
             self.assertIn(mine, out)
             self.assertIn(theirs, out)
             self.assertIn("The one next step: move those out of the folder each is in (into a folder of your own, to "
-                          "keep them), and run setup again.", out)
+                          "keep them), and run setup again with --linger.", out)      # M246
             self.assertEqual(fread(mine), "mine\n")
             self.assertTrue(os.path.isdir(theirs))
 
@@ -8077,6 +8161,7 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertFalse(os.path.exists(p["password"]), "as seen: plain uninstall takes the kept password")
             step = mirror.own_command(p, "setup", "--new-password")
+            kept_word = mirror.own_command(p, "setup", "--linger", "--new-password")    # M246: through setup, kept
             # (1) without the option: nothing of the account changes, and the dry run's block and setup say so
             rc, out = w.home.setup("--dry-run")
             self.assertEqual(rc, 0, out)
@@ -8089,7 +8174,7 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn(f"Your Gitea account '{person}' is there from before: setup did not change it or its "
                           "password, and the skill holds no password for it. If you do not know its password, the "
-                          f"one step: {step} (a password you set for it yourself then stops working).", out)
+                          f"one step: {kept_word} (a password you set for it yourself then stops working).", out)
             lines = out.splitlines()
             said = next(i for i, x in enumerate(lines) if x.startswith(f"Your Gitea account '{person}' is there"))
             forge = next(i for i, x in enumerate(lines) if x.startswith("The forge's service is started")
@@ -8165,7 +8250,8 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 1, out)
             self.assertIn(f"Your Gitea account '{person}' was not given a new password: the forge answered 500, and "
                           "its password is as it was. A key named windstorm-mirror-password-", out)
-            self.assertIn(f"Run the same command again: {mirror.own_command(p, 'setup', '--new-password')}", out)
+            self.assertIn(f"Run the same command again: {mirror.own_command(p, 'setup', '--linger', '--new-password')}",
+                          out)                                            # M246: the person's word kept
             self.assertEqual(fread(p["password"]).strip(), kept)
             self.assertEqual(sorted(os.listdir(os.path.dirname(p["password"]))),
                              sorted(x for x in os.listdir(os.path.dirname(p["password"])) if not x.endswith(".new")))
@@ -8174,7 +8260,7 @@ class G6(unittest.TestCase):
             self.assertEqual([t["name"][:len("windstorm-mirror-password-")] for t in json.loads(body)],
                              ["windstorm-mirror-password-"], "the token named is the one left")
             left5 = json.loads(body)
-            step = mirror.own_command(p, "setup", "--new-password")
+            step = mirror.own_command(p, "setup", "--linger", "--new-password")      # M246: through setup, kept
 
             def tokens(password):
                 code, body = api(port, "GET", f"/users/{person}/tokens", basic=f"{person}:{password}")
@@ -8372,7 +8458,8 @@ class G6(unittest.TestCase):
                 finally:                                                    # next stop (lingering not yet chosen)
                     mirror.linger_state = saved
                 self.assertEqual(rc, 2, out)
-                self.assertIn(mirror.LINGER_CHOICE, out)
+                self.assertIn("Needs you: lingering is the person's choice.", out)
+                self.assertIn("setup --use-this-folder --linger", out)      # M246: the step keeps the person's word
                 self.assertNotIn("Taken on again", out)
                 self.assertEqual(fread_bytes(made), b"")
                 self.assertEqual(aside(), [])
@@ -9267,7 +9354,7 @@ class G7(unittest.TestCase):
                 before = tree(h.tmp)
                 other_file = "Name the file this skill's own backup command made."
                 read_it = ("Make it readable by this account (or copy it to a folder of yours), then run setup --from "
-                           "again with it.")
+                           "again with it, and with --linger.")         # M246: the person's word kept
                 for name, path, words, step in (
                         ("a text file", text, "That file is not a backup of this skill. Nothing was changed.",
                          other_file),
@@ -9910,7 +9997,8 @@ class G8(unittest.TestCase):
             self.assertEqual(rc, 1, out)
             self.assertIn(f"problem: another program holds the forge's port 127.0.0.1:{w.port}, and this mirror's "
                           "own forge may still run on its folder, so setup did not move it: two forges on one folder "
-                          "would harm the copies. Nothing else was changed. Run setup again in a minute.", out)
+                          "would harm the copies. Nothing else was changed. Run setup again with --linger in a "
+                          "minute.", out)                                 # M246: the person's word kept
             self.assertEqual(fread(w.p["app_ini"]), ini)
             self.assertEqual(mirror.load_json(w.p["state"], {})["port"], w.port)
             self.assertTrue(mirror.own_forge_running(w.p))
@@ -9927,7 +10015,7 @@ class G8(unittest.TestCase):
             self.assertEqual(rc, 1, out)
             self.assertIn(f"problem: who holds the forge's port 127.0.0.1:{w.port} could not be read this time (a "
                           "process holding it could not be read), so nothing was sent to it: no key, no copy. Run "
-                          "setup again.", out)
+                          "setup again with --linger.", out)              # M246: the person's word kept
             self.assertEqual(fread(w.p["app_ini"]), ini)
 
     def test_G8_7_a_door_that_cannot_be_read_stops_every_road_and_setup_makes_nothing(self):
@@ -10398,7 +10486,8 @@ class G8(unittest.TestCase):
             finally:
                 mirror.system, mirror.linux_listeners = real_system, real_ll
             self.assertEqual(rc, 2, out)
-            self.assertRegex(said(out), (again % "/proc/net/tcp could not be read") + r" Setup made nothing\.$")
+            self.assertRegex(said(out), (again % "/proc/net/tcp could not be read")[:-len(r"\.")]
+                             + r" with --linger\. Setup made nothing\.$")       # M246: through setup, its word kept
             self.assertFalse(os.path.exists(mirror.paths()["app_ini"]))
 
     def test_G8_7_a_forge_that_closed_its_port_and_lives_on_is_not_stopped(self):
@@ -13726,7 +13815,8 @@ class G6Words(unittest.TestCase):
                     if words(arg).strip() == "STOPPED:":
                         mine.add("HardStop")                  # says a HardStop's words: every raise is checked
                     built |= mine
-                    if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "<far>", "HardStop", "<other>",
+                    if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
+                               "HardStop", "<other>",
                                "door_line", "<bus>", "systemd_not_now"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
@@ -13740,6 +13830,8 @@ class G6Words(unittest.TestCase):
         self.assertEqual(lacking, [])
         # Built elsewhere: each is checked where it is built.
         self.assertTrue(self.NEXT.search(mirror.LINGER_CHOICE))
+        with Home():                                    # M246: the question with its two lines, as setup says it
+            self.assertTrue(self.NEXT.search(mirror.linger_choice(mirror.paths())))
         self.assertTrue(self.NEXT.search(mirror.git_missing_sentence()))
         self.assertTrue(self.NEXT.search(words(funcs["git_out_of_service_reach"])))
         for kind, never in (("other", False), ("unread", True), ("unread", False)):    # G8.7, each of its three
@@ -13761,10 +13853,12 @@ class G6Words(unittest.TestCase):
                 self.assertTrue(self.NEXT.search(words(r.value)), words(r.value))
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
-                "own_command",                                                   # (the command to run, as it runs)
+                "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
+                                                                                 # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
                 "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
-        self.assertEqual(built - data - {"LINGER_CHOICE", "git_missing_sentence", "check_key", "<far>", "HardStop",
+        self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
+                                         "HardStop",
                                          "<other>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now"},
                          set(),
