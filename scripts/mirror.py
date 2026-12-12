@@ -3124,14 +3124,18 @@ def untaken(typed):
 
 def read_key_from_stdin():
     """A key comes in on standard input, never on a command line. At a terminal it is typed without echo: getpass
-    reads the terminal itself, not standard input, and strictly, so a byte that is not UTF-8 is caught here (M222)."""
+    reads the terminal itself, not standard input, and strictly, so a byte that is not UTF-8 is caught here (M222);
+    so is the end of input (Ctrl+D), which getpass raises (M255): no key."""
     if not sys.stdin.isatty():
         return sys.stdin.readline().strip()
     try:
         return getpass.getpass("Paste the key (it is not shown): ").strip()
     except UnicodeDecodeError:
-        put(sys.stdout, "\n")       # the cursor still stands behind the question
-        return UNTAKEN
+        typed = UNTAKEN
+    except EOFError:
+        typed = ""
+    put(sys.stdout, "\n")           # the cursor still stands behind the question
+    return typed
 
 
 def gh_unread(code):
@@ -3183,8 +3187,10 @@ def cmd_key_set(args):
             f"yourself), then run key set {owner} again. No key was read, and nothing was kept.")
         return 2
     key = secret(read_key_from_stdin())
-    if untaken(key):
-        say(f"No key was read. {untaken(key)}Nothing was kept. Run key set {owner} again in a terminal window of your own, and "
+    if any(not (c.isspace() or "!" <= c <= "~") for c in key):
+        # M222, M255: a key goes out in a request's header, which cannot carry such a character (it was a traceback)
+        said = untaken(key) or "What came in holds a character no GitHub key has. "
+        say(f"No key was read. {said}Nothing was kept. Run key set {owner} again in a terminal window of your own, and "
             "paste the key when it asks.")
         return 2
     if not key or any(c.isspace() for c in key) or len(key) > 255:
@@ -7068,7 +7074,8 @@ def cmd_uninstall(args):
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
         say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Only "
             "what the skill made goes; anything else in it stays where it is, and is named:")
-        answer = input("> ").strip()
+        put(sys.stdout, "> ")
+        answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
         if answer == str(n):
             foreign = sorted(set(foreign) | set(not_ours(p)) | set(theirs))   # read again: a file may have arrived
             refused, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "

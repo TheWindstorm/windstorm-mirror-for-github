@@ -6756,6 +6756,65 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertFalse(os.path.exists(w.p["data"]), out)
 
+    def test_G6_43_every_answer_at_a_question_ends_with_words_and_a_code(self):
+        """M255 (seen 2026-12-12 on Linux in 0.1.1's code: the end of input at the number's question ended uninstall
+        --delete-copies with EOFError's traceback after the service, the program, the settings and the keys were gone,
+        and nothing said what was gone or kept; at the key's question, and for a key with an arrow pasted along with
+        it, a traceback with nothing changed). Each answer is given at a real terminal (a pseudo-terminal of the
+        system's own), the key's through a real pipe too: it ends with the tool's words and code, what came in is
+        never shown, and no key is kept; at the number the whole account follows, and the copies stay until the number
+        is right."""
+        none = "No key was read (or it was not one line). "
+        char = "No key was read. What came in holds a character no GitHub key has. "
+        again = ("Nothing was kept. Run key set someone again in a terminal window of your own, and paste the key when "
+                 "it asks.")
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            kp, asked = mirror.key_path(w.p, "someone"), len(w.gh.log)
+            a, b = w.gh.key[:9].encode(), w.gh.key[9:].encode()
+            for data, said in ((b"", none), (b"\n", none), (a + b" " + b + b"\n", none),
+                               (a + "\u2192".encode() + b + b"\n", char), (a + "\u00e9".encode() + b + b"\n", char),
+                               (a + "\u200b".encode() + b + b"\n", char), (a + b"\x07" + b + b"\n", char)):
+                out = subprocess.run([sys.executable, "-I", w.p["script"], "key", "set", "someone"], input=data,
+                                     capture_output=True, timeout=60)
+                got = out.stdout.decode("utf-8")
+                self.assertEqual((out.returncode, out.stderr), (2, b""), (data, got))
+                self.assertTrue(got.endswith(f"\n{said}{again}\n"), (data, got))
+                self.assertNotIn(w.gh.key[:9], got)
+                # at a terminal: Ctrl+D is the end of input there; a control character is the terminal's own matter
+                if data != a + b"\x07" + b + b"\n":
+                    rc, got = key_typed(w.p["script"], data or b"\x04")
+                    self.assertEqual(rc, 2, (data, got))
+                    self.assertTrue(got.endswith(f"\n{said}{again}\n"), (data, got))
+                    self.assertNotIn(w.gh.key[:9], got)
+            self.assertFalse(os.path.lexists(kp), "a key was kept")
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked with an answer that is no key")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            # the number: the end of input first, in the run that takes the rest away, where it was half done
+            copies = os.path.join(w.p["forge"], "data", "gitea-repositories", "mirror")
+            unit = mirror.paths()["plist" if mirror.system()[0] == "darwin" else "unit"]
+            self.assertTrue(os.path.exists(unit))
+            rc, out = typed(["uninstall", "--delete-copies"], b"\x04")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("\n> That is not 1. The copies were not deleted. If you mean to delete them, run uninstall "
+                          "--delete-copies again and type 1.\n", out)
+            for words in ("\nuninstall: what is gone, and what is kept.\n", "\nGone now:\n",
+                          f"\nKept: the folder of copies, {w.p['data']} (1 copies, "):
+                self.assertIn(words, out)
+            self.assertFalse(os.path.exists(unit) or os.path.exists(w.p["script"]) or os.path.exists(kp), out)
+            self.assertEqual(os.listdir(copies), ["someone--a.git"])
+            for data in (b"\n", b"one\n", "\u0661\n".encode(), b"1 1\n"):      # an Arabic one is not the digit 1 here
+                rc, out = typed(["uninstall", "--delete-copies"], data)
+                self.assertEqual(rc, 1, (data, out))
+                self.assertIn("\n> That is not 1. The copies were not deleted. ", out)
+                self.assertIn(f"\nKept: the folder of copies, {w.p['data']} (1 copies, ", out)
+                self.assertEqual(os.listdir(copies), ["someone--a.git"])
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\n")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(w.p["data"]), out)
+
     def test_G6_41_a_setup_that_stops_says_what_it_left_and_an_unanswered_manager_is_unread(self):
         """M94 (seen 2026-11-24 on a stock virtual machine): a setup whose forge service did not start gave the service
         manager's last line and no list of what it left on disk; status then said "the sync timer is not running"
