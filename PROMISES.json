@@ -4025,6 +4025,22 @@
    "seen": "2026-12-12 UTC, a stock Ubuntu 24.04 cloud image, fresh, in a lab account with no GitHub key; the tool at ac63b1341544b570d4cc50e6125a9b5a59b533b8 (mirror.py sha256 14538588da2643af); one run of the release walk (log sha256 eb800ec0fa256b4f): before the plain uninstall the record held 14 entries, none whose path was gone; after it, 7 entries, one whose path was gone (the data folder's sync.lock, not on uninstall's 'Gone now:' list); after setup again, 14 entries, that one still gone. Read in the code at that commit: take_lock notes sync.lock on the record and drop_lock removes the file and leaves its entry; every reader of the record passes over an entry whose path is not there, so no command printed it, named it gone or made, or stopped on it.",
    "promise": "a file on the skill's record of what it made that is gone from its place leaves the record in the run that removed it, as a work folder's entry does (M194): the sync lock, which each sync, backup and uninstall makes and removes, is on the record only while it is there.",
    "filed": "By the maintainer's word, 2026-12-12: waits for a real report. Seen by us on a stock guest; the entry is printed by no command and every reader of the record passes over it, so on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#331",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M251",
+   "codon": "G1.34",
+   "seen": "walk 5, 2026-12-12, a Windows 11 Pro test machine: git installed but off the PATH, the clone stopped at Windows' 'not recognized'; at the released 0.1.1 the README names no Windows git step, and mirror.py stops at import fcntl, so its own git sentences are never reached.",
+   "promise": "on Windows, the README names Git for Windows and what to do when git is 'not recognized'; the tool itself says git is not found in its own words, with the one next step; a test holds the sentence."
   }
  ],
  "declined": []
