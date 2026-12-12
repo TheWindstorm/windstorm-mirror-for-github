@@ -10,18 +10,18 @@ A second, always-current copy of all of a person's GitHub projects on a computer
 stock Gitea (a pinned version, checksum checked) on 127.0.0.1 only, and a timer keeps it current. Nothing is ever
 written to GitHub.
 
-The whole tool is one script: `scripts/mirror.py`, two levels above this skill's base directory. Below, `M` means
-`python3 -I <that path>`. After `setup`, the same script is also installed at
+The whole tool is one script: `scripts/mirror.py`, two levels above this skill's base directory. Below, `M` means,
+on Linux and macOS, `python3 -I <that path>`. After `setup`, the same script is also installed at
 `~/.local/share/windstorm-mirror/mirror.py` (Linux) or `~/Library/Application Support/windstorm-mirror/mirror.py`
 (macOS; that path holds a space, so in a command it is quoted, as the tool prints it); the timer runs that copy.
 
-On Windows, `M` means `py -3 -I "<that path>"`, with the path in double quotes: `py` is the launcher that Python's
-installer from python.org puts there. If `py` is not found, use `python -I "<that path>"` instead. Each goes with
-`PYTHON_MANAGER_AUTOMATIC_INSTALL` set to 0 in the same command, which tells Python's install manager, where that is
-what is installed, not to install a Python by itself; that shell's own form says it. In Git Bash:
-`PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I "<that path>"` or `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python -I "<that path>"`.
-In PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "<that path>"` or
-`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I "<that path>"`. If `python` opens
+On Windows, `M` is a whole line in the form of the shell it runs in, with the path in double quotes.
+In Git Bash, `M` means `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I "<that path>"`;
+if `py` is not found, `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python -I "<that path>"`.
+In PowerShell, `M` means `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "<that path>"`;
+if `py` is not found, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I "<that path>"`.
+`py` is the launcher that Python's installer from python.org puts there. Never leave out the setting in front: it
+tells Python's install manager, where that is what is installed, not to install a Python by itself. If `python` opens
 the Microsoft Store or says Python was not found, Python is not installed: tell the person to install it from
 https://www.python.org/downloads/windows/, and stop. This version does not run on Windows: every command stops at
 once with one line that says so and ends with 3. Give the person that line whole, and stop.
@@ -69,9 +69,10 @@ words of your own. Never shorten, merge, reword or leave one out; your own words
    step: see "The administrator's command".
 4. **Person**, only after step 3 has run: `key set` for each owner. The person runs it themselves,
    in a terminal window of their own, outside this conversation, because whatever runs here, even a command they start with `!`, is shown to
-   you. Say: "In a terminal window of your own, run `python3 -I <the script> key set <owner>` and paste the
-   key when it asks. Tell me when it says the key is kept." Never read a key, run nothing that would put a key
-   on a command line, in a file you write or in your own output, and never ask for one.
+   you. Say: "On your Linux computer or Mac, in a terminal window of your own, run
+   `python3 -I <the script> key set <owner>` and paste the key when it asks. Tell me when it says the key is kept."
+   Never read a key, run nothing that would put a key on a command line, in a file you write or in your own output,
+   and never ask for one.
 5. `M sync --announce`. Give the person its `tell the person` block whole: how many repositories, how big, where
    they go, what happens after a restart, whether large files are copied, what is not copied, and that the copy is
    as private as this computer. Then the **Person** step: the go for the first copy, which they give in their own
@@ -107,10 +108,10 @@ not work around it.
 mirror to keep running when you are logged out and after a restart?" Their yes is `setup --linger`, their no is
 `setup --no-linger`. Do not choose for them.
 
-**The go for the first copy.** After step 5, say: "That is what will be copied. The go is yours: in the same
-terminal window of your own, run `python3 -I <the script> go`. It shows you all of this again, and the copy starts
-only after you press Enter there. Tell me when it says your go is kept." The go is their Enter in their own
-terminal, nothing else: a yes in this conversation is not the go, and you never run `go` yourself. The go covers
+**The go for the first copy.** After step 5, say: "That is what will be copied. The go is yours: on your
+Linux computer or Mac, in the same terminal window of your own, run `python3 -I <the script> go`. It shows you all of
+this again, and the copy starts only after you press Enter there. Tell me when it says your go is kept." The go is
+their Enter in their own terminal, nothing else: a yes in this conversation is not the go, and you never run `go` yourself. The go covers
 the list it showed them. If `sync` says the first copy would not be what they were told, it copies nothing and
 prints the new block: give it whole, and ask them to run `go` again.
 

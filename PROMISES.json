@@ -4041,6 +4041,22 @@
    "codon": "G1.34",
    "seen": "walk 5, 2026-12-12, a Windows 11 Pro test machine: git installed but off the PATH, the clone stopped at Windows' 'not recognized'; at the released 0.1.1 the README names no Windows git step, and mirror.py stops at import fcntl, so its own git sentences are never reached.",
    "promise": "on Windows, the README names Git for Windows and what to do when git is 'not recognized'; the tool itself says git is not found in its own words, with the one next step; a test holds the sentence."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#333",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G10_21_every_python_line_is_for_linux_and_macos_or_stops_the_install_manager",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M252",
+   "codon": "G10.21",
+   "seen": "2026-12-12, read in the README, SKILL.md and mirror.py at v0.1.1 and at main 6cda78b: 11 lines in each start python3 with no PYTHON_MANAGER_AUTOMATIC_INSTALL set and do not say in their own sentence that they are for Linux and macOS (7 in the README: the uninstall lines, the version lines; 3 in SKILL.md: M's first form, the key set line and the go line; 1 in the stop line for a Python older than 3.9). Seen once the same day, on a Windows 11 Pro test machine read clean first, with only python.org's Python install manager (26.5) and that setting unset: another tool's line of the same form, python3 -I on a script path that does not exist, installed Python 3.14.11 by itself in about 12 s and then said it could not open the file. Windows PowerShell hands a leading ~ to python3 unexpanded, so such a path is not found there. This skill's own lines were read, not run.",
+   "promise": "Every line in the README, in SKILL.md and in the stop line for an older Python that starts python3, python or py either sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, in its shell's own form, or says in its own sentence that it is for Linux and macOS (or for a Mac). The README's Windows paragraph says that a python3 line typed there, even one whose file is not there, can make Python's install manager install a Python by itself. A test reads every such line and refuses one with neither."
   }
  ],
  "declined": []
