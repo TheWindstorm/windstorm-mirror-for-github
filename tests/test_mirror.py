@@ -2698,6 +2698,54 @@ class G1(unittest.TestCase):
             self.assertIn(stop, r.stdout, ("Git Bash", line, r.stdout, r.stderr))
         print(f"G1.28 (M249): Git Bash: {len(bash_lines)} lines reached the stop with 3", flush=True)
 
+    def test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python(self):
+        """M240 (seen 2026-12-08 on GitHub's Windows runner: py -3 ran the newest Python there, 3.15.2, on both
+        Windows jobs, so through py the tool's stop was never seen on 3.9 or 3.13). The README's version line and
+        SKILL.md's PowerShell form of M are read from those files, and on the Windows job each is run in Windows
+        PowerShell 5.1 and in PowerShell 7 twice: as a person types it, with py -3, and with py pinned to the job's
+        own version. Each reaches the tool's one stop line and ends with 3. The Python each line runs is asked of the
+        same line up to its -I, and said; for a pinned line it must be the job's own. Elsewhere that half is not run."""
+        flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
+        own = "py -%d.%d " % sys.version_info[:2]
+        typed = [l for l in re.findall(r"(?m)^\$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I .*$",
+                                       fread(os.path.join(ROOT, "README.md")))]
+        typed += re.findall(r"In PowerShell, `M` means `([^`]+)`",
+                            flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md"))))
+        setting = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
+        self.assertEqual(typed, [setting + "py -3 -I scripts\\mirror.py --version",
+                                 setting + 'py -3 -I "<that path>"'])
+        pinned = [line.replace("py -3 ", own) for line in typed]
+        self.assertEqual(pinned, [setting + own + "-I scripts\\mirror.py --version",
+                                  setting + own + '-I "<that path>"'])
+        if sys.platform != "win32":
+            print("\nG1.28 (M240): the py lines are not run here; the Windows job runs them, in Windows PowerShell "
+                  "5.1 and PowerShell 7", flush=True)
+            return
+        home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
+        TEMPS.append(home)
+        folder = os.path.join(home, "the skill")
+        os.makedirs(os.path.join(folder, "scripts"))
+        script = os.path.join(folder, "scripts", "mirror.py")
+        shutil.copy2(SCRIPT, script)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        stop = f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet"
+        for name, exe in (("Windows PowerShell 5.1", "powershell.exe"), ("PowerShell 7", "pwsh")):
+            self.assertTrue(shutil.which(exe), f"{name} ({exe}) is not on this system")
+            for line in typed + pinned:
+                head = line.split(" -I ", 1)[0]
+                whole = line.replace("<that path>", script) + (" setup --dry-run" if "<that path>" in line else "")
+                for what, want in ((whole, 3), (head + ' -I -c "import sys; print(sys.version.split()[0])"', 0)):
+                    r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command",
+                                        f"{what}; exit $LASTEXITCODE"], capture_output=True, encoding="utf-8",
+                                       errors="replace", env=env, cwd=folder, stdin=subprocess.DEVNULL, timeout=120)
+                    self.assertEqual(r.returncode, want, (name, what, r.stdout, r.stderr))
+                    if want == 3:
+                        self.assertIn(stop, r.stdout, (name, what, r.stdout, r.stderr))
+                ran = r.stdout.strip()
+                print(f"G1.28 (M240): {name}: the stop with 3, on Python {ran}: {line}", flush=True)
+                if line in pinned:
+                    self.assertEqual(ran, sys.version.split()[0], (name, line))
+
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
         self.assertGreaterEqual(mirror.FIRST_START_WAIT, 3 * mirror.FIRST_START_SEEN)
@@ -15775,7 +15823,8 @@ WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there
                "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
                "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
                "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
-               "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers")
+               "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers",
+               "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python")
 
 
 def join_reports(paths, expect, windows=0):

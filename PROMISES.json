@@ -3857,7 +3857,7 @@
    "codon": "G1.28",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python",
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-12-08: a test-only follow-up after 0.1.2's Windows changes; 0.1.2 does not wait for it.",
    "seen": "2026-12-08 UTC, on GitHub's Windows runner (windows-2025), in the Windows jobs for Python 3.9 and 3.13: py -3 ran Python 3.15.2, the newest Python on the runner, on both; python ran each job's own Python (3.9.13, 3.13.17). Through py, the tool's stop was seen under Python 3.15.2 only, on both jobs; not under 3.9 or 3.13 through py.",
