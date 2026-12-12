@@ -4066,7 +4066,7 @@
    "issue": "#335",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_35_a_forge_started_again_after_the_stop_is_said_so_with_what_did_it",
    "stand_in": "the service manager (a stop it answers 0 and a unit it starts again after it, under another main process; UpheldBy naming the person's unit, or naming none)",
    "moved_why": "",
    "id": "M253",

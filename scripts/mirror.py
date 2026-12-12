@@ -2679,6 +2679,9 @@ SYSTEMD_UNITS = ((None, "the forge's service"), (".service", "the sync's service
 SYSTEMD_LINK_LEFT = []  # (unit, systemctl's own line) for each unit whose link systemctl did not take off at uninstall
 # unit: systemctl's own line of why it did not stop the unit, from the last stop call uninstall made for it
 SYSTEMD_STOP_SAID = {}
+# M253: (main process before uninstall's stop, main process after it, seconds after it) where the forge runs after the
+# stop under another main process than before it, from the last stop uninstall made; empty where it does not
+SYSTEMD_STARTED_AGAIN = []
 
 
 def wants_link(p, unit):
@@ -2696,6 +2699,23 @@ def unit_state(unit):
         said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
         return None, f"code {out.returncode}" + (f": {said[0]}" if said else "")
     return state, ""
+
+
+def unit_main(unit):
+    """One unit's main process as systemd reads it now (its MainPID), or 0: none, or it could not be read."""
+    out = run(["systemctl", "--user", "show", unit, "-p", "MainPID"])
+    pid = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("MainPID", "").strip()
+    return int(pid) if out.returncode == 0 and pid.isdecimal() else 0
+
+
+def kept_up_by(unit):
+    """M253: the units systemd names as keeping this one up (UpheldBy: another unit's Upholds= line, which starts it
+    again after every stop) and that run now; a systemd that has no such property (before 249) names none, and so
+    does a read that fails. Nothing is said of what is not named."""
+    out = run(["systemctl", "--user", "show", unit, "-p", "UpheldBy"])
+    names = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("UpheldBy", "").split()
+    return [x for x in names if out.returncode == 0 and re.fullmatch(r"[A-Za-z0-9:_.][A-Za-z0-9:_.\\@-]*", x)
+            and unit_state(x)[0] not in (None, "inactive", "failed")]
 
 
 def stop_said(unit, out):
@@ -2729,7 +2749,9 @@ def systemd_off(p, only=None):
     pick = [(x, w) for x, w in SYSTEMD_UNITS if only is None or x in only]
     told = [SERVICE if x is None else SYNC_UNIT + x for x, _ in pick if x != ".service"]
     del SYSTEMD_LINK_LEFT[:]
+    del SYSTEMD_STARTED_AGAIN[:]
     SYSTEMD_STOP_SAID.clear()
+    before = unit_main(SERVICE) if SERVICE in told else 0
     if told:
         off = run(["systemctl", "--user", "disable", "--now", *told])
         answered = {u: off for u in told}
@@ -2773,6 +2795,11 @@ def systemd_off(p, only=None):
                 break
             if time.monotonic() - start >= SYSTEMD_WAIT:
                 seen.append((words, "running", time.monotonic() - start, state))
+                # M253: a unit on its way down still has its first main process; one systemd refused to stop too
+                if unit == SERVICE and before and state != "deactivating" and unit not in SYSTEMD_STOP_SAID:
+                    now = unit_main(unit)
+                    if now and now != before:
+                        SYSTEMD_STARTED_AGAIN.append((before, now, time.monotonic() - start))
                 break
             time.sleep(0.2)
     return seen
@@ -2805,8 +2832,11 @@ def systemd_not_now(p, units, again):
     meant: running or stopped, and switched on for restarts or not, or systemd's own word where it is neither, or
     that either could not be read; that no file of the mirror was removed; systemctl's own line where it said why a
     stop was not done; the one step that brings the mirror back to running as before; and the step on, never "in a
-    minute" where systemd refused. Each command stands last on a line of its own."""
-    why, now, own, refused = [], [], [], None
+    minute" where systemd refused. Each command stands last on a line of its own.
+    M253 (SEEN 2026-12-12 on a guest, a unit of the person's own with Upholds= on the forge's): where the forge runs
+    after the stop under another main process than before it, something on this computer started it again, and that is
+    what is said, with the unit that did where systemd names one; the step on is to take that off first."""
+    why, now, own, refused, keepers = [], [], [], None, []
     for words, answer, waited, what in units:
         unit = SERVICE if words == "the forge's service" else SYNC_UNIT + (".timer" if "timer" in words else
                                                                            ".service")
@@ -2815,6 +2845,12 @@ def systemd_not_now(p, units, again):
             line = SYSTEMD_STOP_SAID[unit]
             own.append(f"systemctl's own words for {words}: {line}" + ("" if line.endswith(".") else "."))
             refused = refused or (words, unit)
+        elif answer == "running" and unit == SERVICE and SYSTEMD_STARTED_AGAIN:
+            was, runs, after = SYSTEMD_STARTED_AGAIN[0]
+            keepers = kept_up_by(unit)
+            why.append(f"systemd stopped {words}, and something on this computer started it again: {after:.0f} s after "
+                       f"the stop it runs under another main process ({runs}; before the stop it was {was})"
+                       + (f", and systemd names what keeps it up: {', '.join(keepers)}" if keepers else ""))
         elif answer == "running":
             why.append(f"systemd still had {words} {what} {waited:.0f} s after it was told to stop it")
         elif answer == "unread":
@@ -2827,10 +2863,22 @@ def systemd_not_now(p, units, again):
                 f"for restarts systemd answers: {word[len('systemd: '):]}" if word.startswith("systemd: ") else
                 f"whether it is switched on for restarts could not be read ({word})")
         now.append(f"{words}: {running}, {boot}")
-    on_word = ("To go on leaving: systemd answers so while that stands, so uninstall run again ends the same way. "
-               f"What systemd holds for {refused[0]} shows with: systemctl --user cat "
-               + (refused[1] if refused[1].endswith(".timer") else refused[1] + ".service")
-               + f"\nOnce it can be stopped, run uninstall again: {again}" if refused else
+    first = []                      # what stands in the way of every further try, each with its own line
+    if refused:
+        first.append("To go on leaving: systemd answers so while that stands, so uninstall run again ends the same way. "
+                     f"What systemd holds for {refused[0]} shows with: systemctl --user cat "
+                     + (refused[1] if refused[1].endswith(".timer") else refused[1] + ".service"))
+    if SYSTEMD_STARTED_AGAIN and keepers:
+        first.append("To go on leaving: first stop " + " and ".join(keepers) + ", or take the Upholds= line for the "
+                     "forge out of " + ("it" if len(keepers) == 1 else "them") + ", or the forge is started again after "
+                     "every stop. What systemd holds for " + ("it" if len(keepers) == 1 else "them") + " shows with: "
+                     "systemctl --user cat " + " ".join(shlex.quote(x) for x in keepers))
+    elif SYSTEMD_STARTED_AGAIN:
+        first.append("To go on leaving: first find what starts the forge again (a service, a timer or a script on this "
+                     "computer that is not the skill's) and take that off, or uninstall run again ends the same way.")
+    once = [x for x, there in (("it can be stopped", refused), ("nothing starts the forge again", SYSTEMD_STARTED_AGAIN))
+            if there]
+    on_word = ("\n".join(first) + f"\nOnce {' and '.join(once)}, run uninstall again: {again}" if first else
                f"To go on leaving: run uninstall again in a minute: {again}")
     return ("Not now: " + "; ".join(why) + ". As systemd reads them now: " + "; ".join(now) + ". No file of the "
             "mirror was removed." + "".join(" " + x for x in own) + "\n" + on_word + "\nTo have the mirror running "

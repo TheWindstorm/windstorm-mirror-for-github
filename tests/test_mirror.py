@@ -466,6 +466,14 @@ class Home:
         # systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26): `disable --now` takes the links, stops
         # the others, says refuse_words(unit) on standard error, and ENDS WITH CODE 0; `stop` alone says the same, 4.
         self.refuse_stop = set()
+        # M253, SEEN 2026-12-12 on a stock Ubuntu 24.04 guest (systemd 255): a unit of the person's own with
+        # Upholds= on the forge's unit starts the forge again at once after each stop, which ends with code 0, under
+        # another main process (2162 before, 2645 after). started_again: what its main process's number grows by at
+        # a stop it comes back from (0, MADE UP: the same process, still there), or None: it does not come back.
+        # main_pid: the forge's main process while it runs. upheld_by: what `show -p UpheldBy` answers for the forge (the property's form is
+        # systemd 255's own, read empty on a machine; a name in it is MADE UP for the test), or None: a systemd before
+        # 249, which has no such property and answers nothing, code 0.
+        self.started_again, self.main_pid, self.upheld_by = None, 2162, ""
         # G1.24: the user manager's bus (busctl), answering from the unit files on disk as sd_standin_unit reads them.
         # bus_answer: (code, stdout) every busctl call answers instead, when set; bus_starts: the start lines every
         # ExecStart read gives instead, when set (a manager that parsed something other than what was meant).
@@ -749,9 +757,7 @@ class Home:
                         for u in verb[1:] if "--now" in cmd else []:     # as the plain disable --now below
                             if u in refused:
                                 continue
-                            if u in self.units_up and self.stop_reads:
-                                self.stopping[u] = self.stop_reads
-                            self.units_up.discard(u)
+                            self.unit_stops(u)
                         if "--now" in cmd and mirror.SERVICE in verb[1:] and mirror.SERVICE not in refused:
                             self.forge_ends()
                         return subprocess.CompletedProcess(cmd, 0, "", "".join(x + "\n" for x in said)
@@ -764,9 +770,13 @@ class Home:
                     self.units_up |= set(verb[1:])
                 elif verb[:1] in (["disable"], ["stop"]) and ("--now" in cmd or verb[0] == "stop"):
                     for u in verb[1:]:
-                        if u in self.units_up and self.stop_reads:
-                            self.stopping[u] = self.stop_reads
-                        self.units_up.discard(u)
+                        self.unit_stops(u)
+                elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "MainPID"] and len(cmd) == 6:
+                    there = cmd[3] == mirror.SERVICE and (cmd[3] in self.units_up or cmd[3] in self.stopping)
+                    return subprocess.CompletedProcess(cmd, 0, f"MainPID={self.main_pid if there else 0}\n", "")
+                elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "UpheldBy"] and len(cmd) == 6:
+                    return subprocess.CompletedProcess(cmd, 0, "" if self.upheld_by is None else
+                                                       f"UpheldBy={self.upheld_by}\n", "")
                 elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "ActiveState"] and len(cmd) == 6:
                     u = cmd[3]
                     if self.show_answer is not None:
@@ -832,6 +842,16 @@ class Home:
                 return subprocess.CompletedProcess(cmd, 1, "", "Access denied")
             return subprocess.CompletedProcess(cmd, 0 if self.service_ok else 1, "", "" if self.service_ok else "Failed to connect to bus")
         return self.saved_run(cmd, **kw)
+
+    def unit_stops(self, u):
+        """systemd stops one unit: it reads deactivating for stop_reads reads, then inactive; the forge's, with
+        started_again, runs again at once under another main process (M253)."""
+        if u in self.units_up and self.stop_reads:
+            self.stopping[u] = self.stop_reads
+        if u == mirror.SERVICE and u in self.units_up and self.started_again is not None:
+            self.main_pid += self.started_again
+        else:
+            self.units_up.discard(u)
 
     def forge_ends(self):
         """With forge_follows: the forge's service is stopped, so the forge's process has ended when this returns,
@@ -1855,6 +1875,108 @@ class G1(unittest.TestCase):
                 rc, out = quiet(mirror.main, args[3:])
                 self.assertEqual(rc, 0, out)
                 self.assertNotIn("Not now", out)
+                self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
+        finally:
+            mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
+
+    def test_G1_35_a_forge_started_again_after_the_stop_is_said_so_with_what_did_it(self):
+        """M253 (SEEN 2026-12-12 on a stock Ubuntu 24.04 guest, systemd 255): with a unit of the person's own that
+        starts the forge again after every stop, uninstall ended 3, rightly removing no file, and said only "run
+        uninstall again in a minute", which ended the same way. Now its words say that something on this computer
+        started the forge again, under which main process, and name the unit that did where systemd names one; the
+        step on is to take that off first, never "in a minute"; the same forge still running, or one still on its
+        way down, keeps the old words, for nothing started it."""
+        saved, saved_wait = mirror.system, mirror.SYSTEMD_WAIT
+        mirror.system, mirror.SYSTEMD_WAIT = lambda: ("linux", "x86_64"), 1
+        keeper = "keep-the-forge.service"
+        try:
+            with Home() as h:
+                p = mirror.paths()
+                os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                self.assertTrue(mirror.install_service(p)[0])
+                self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                kept = [p["script"], p["bin"], p["settings"], p["state"]]
+                for x in kept:
+                    mirror.write_file(x, "{}\n")
+                    mirror.claim(x)
+                kept += [p["unit"], os.path.join(p["data"], mirror.MADE_RECORD)]
+                step, back = mirror.own_command(p, "uninstall"), mirror.own_command(p, "setup")
+                timer = mirror.SYNC_UNIT + ".timer"
+
+                def leave(*more):
+                    """uninstall once more with the units up as setup leaves them: its lines from "Not now" on."""
+                    h.stopping.clear()
+                    h.main_pid = 2162
+                    h.units_up |= {mirror.SERVICE, timer}
+                    rc, out = quiet(mirror.main, ["uninstall", *more])
+                    self.assertEqual(rc, 3, out)
+                    self.assertEqual([x for x in kept if not os.path.exists(x)], [], "a file was removed")
+                    self.assertNotIn("Gone now", out)
+                    lines = out.splitlines()
+                    at = [i for i, l in enumerate(lines) if l.startswith("Not now: ")]
+                    self.assertEqual(len(at), 1, out)
+                    return lines[at[0]:]
+
+                said = ("Not now: systemd stopped the forge's service, and something on this computer started it "
+                        "again: 1 s after the stop it runs under another main process (2645; before the stop it was "
+                        "2162)")
+                now = (". As systemd reads them now: the forge's service: running (active), not switched on for "
+                       "restarts; the sync's service: stopped, for restarts systemd answers: static; the sync's timer: "
+                       "stopped, not switched on for restarts. No file of the mirror was removed.")
+                last = "To have the mirror running as before instead, run setup again, which keeps every copy: " + back
+                h.started_again = 483
+                # (1) systemd names the unit that keeps it up, and it runs: named, with where to read it
+                h.upheld_by = keeper
+                h.units_up.add(keeper)
+                named = [said + f", and systemd names what keeps it up: {keeper}" + now,
+                         f"To go on leaving: first stop {keeper}, or take the Upholds= line for the forge out of it, or "
+                         "the forge is started again after every stop. What systemd holds for it shows with: "
+                         f"systemctl --user cat {keeper}",
+                         f"Once nothing starts the forge again, run uninstall again: {step}", last]
+                self.assertEqual(leave(), named)
+                # the step as printed, with the keeper still there: the same words, and never "in a minute"
+                self.assertEqual(leave(*shlex.split(step)[4:]), named)
+                # (2) systemd names none, has no such property (before 249), or names one that does not run: what
+                # could have done it, no unit, and no word that systemd names none
+                h.units_up.discard(keeper)
+                for answer in ("", None, keeper):
+                    h.upheld_by = answer
+                    self.assertEqual(leave(), [
+                        said + now,
+                        "To go on leaving: first find what starts the forge again (a service, a timer or a script on "
+                        "this computer that is not the skill's) and take that off, or uninstall run again ends the "
+                        "same way.", f"Once nothing starts the forge again, run uninstall again: {step}", last], answer)
+                # (3) two keepers; a name is handed to a shell as it stands there, quoted where it needs it
+                h.upheld_by = "a\\x2db.service " + keeper
+                h.units_up |= set(h.upheld_by.split())
+                got = leave()
+                self.assertTrue(got[1].endswith("What systemd holds for them shows with: systemctl --user cat "
+                                                f"'a\\x2db.service' {keeper}"), got[1])
+                self.assertEqual(shlex.split(got[1].rsplit(": ", 1)[1])[3:], h.upheld_by.split())
+                # (4) with a refusal on the timer beside it, both stand in the way and both are said
+                h.upheld_by, h.refuse_stop = keeper, {timer}
+                got = leave()
+                self.assertIn("; systemd did not stop the sync's timer. As systemd", got[0])
+                self.assertEqual([l for l in got if "in a minute" in l], [])
+                self.assertEqual(got[-2], "Once it can be stopped and nothing starts the forge again, run uninstall "
+                                 f"again: {step}")
+                h.refuse_stop = set()
+                # (5) not shown to be started again, though a keeper is named: the same process on its way down,
+                # another one on its way down, and the same process still running, keep the old words and step
+                for grows, reads, state in ((None, 10 ** 6, "deactivating"), (483, 10 ** 6, "deactivating"),
+                                            (0, 0, "active")):
+                    h.started_again, h.stop_reads = grows, reads
+                    got = leave()
+                    self.assertTrue(got[0].startswith(f"Not now: systemd still had the forge's service {state} 1 s "
+                                                      "after it was told to stop it"), got[0])
+                    self.assertEqual(got[1], f"To go on leaving: run uninstall again in a minute: {step}")
+                    self.assertNotIn("started it again", "\n".join(got))
+                # (6) the keeper taken off: the step as printed ends 0
+                h.stopping.clear()
+                h.started_again, h.stop_reads, h.upheld_by = None, 0, ""
+                h.units_up |= {mirror.SERVICE, timer}
+                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                self.assertEqual(rc, 0, out)
                 self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
         finally:
             mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
