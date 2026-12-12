@@ -4098,7 +4098,7 @@
    "issue": "#338",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G6_43_every_answer_at_a_question_ends_with_words_and_a_code",
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-12-12: seen on the released code, the end of input at the number's question leaves uninstall half done, with the service, the program, the settings and the keys gone and nothing said of it. A known fault that leaves something half done does not wait a version: it moves forward to 0.1.2.",
    "id": "M255",
