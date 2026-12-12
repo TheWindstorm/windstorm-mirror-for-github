@@ -4073,6 +4073,38 @@
    "codon": "G1.35",
    "seen": "2026-12-12 UTC, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), the tool at main 50b9d32, no GitHub key and no copies, in a world steered for the walk: a keep-alive unit of the person's own, made by hand (Upholds= on the forge's unit), starts the forge again after each stop. uninstall ended 3 after 30 s, rightly saying the forge still ran and that no file of the mirror was removed; its printed step was, word for word: \"To go on leaving: run uninstall again in a minute: python3 -I /home/person/.local/share/windstorm-mirror/mirror.py uninstall\". Taken as printed with the keep-alive still there, it ended 3 again after 30 s with the same words. After the first, the forge ran under another main process than before the stop, and nothing said so. With the keep-alive taken off, the same step ended 0. Seen once; log sha256 9e64e806a7dec00c. Not seen on a person's own computer. On a Mac: not tried.",
    "promise": "Where uninstall told systemd to stop the forge, and the forge runs after it under another main process than before the stop, its words say that something on this computer started the forge again after it was stopped, and name the unit that did where systemd names one; the step on is to take that off first, then run uninstall again, and never \"in a minute\". Nothing is removed, and it ends 3, as before. A test holds it, and refuses the old words there."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#337",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "the service manager (a unit of the person's own, running, that it names in UpheldBy; a first read after the stop that falls before that unit starts the forge again)",
+   "moved_why": "",
+   "id": "M254",
+   "codon": "G1.36",
+   "seen": "2026-12-12 UTC, read in the code at main 50b9d32, not seen: after its stop, uninstall takes the first read of the forge's unit that says stopped as the end of it. Where a unit of the person's own starts the forge again after every stop (Upholds= on the forge's unit), a read that falls in the instant between the stop and that start says stopped; uninstall then removes the forge's files and says \"Gone now\" while systemd starts the forge again over them. The same world was walked twice that day on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255; log sha256 9e64e806a7dec00c), and it did not happen: both times uninstall read the forge running, removed no file and ended 3.",
+   "promise": "Where systemd names a running unit that keeps the forge up (UpheldBy), uninstall says so before it tells systemd to stop anything: it names that unit and the step, which is to take that off first and then run uninstall again. It stops nothing, removes nothing and ends 3. A test holds it with a start that falls in the instant after the first read, and refuses \"Gone now\" there."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#338",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M255",
+   "codon": "G6.43",
+   "seen": "2026-12-12 UTC, on Linux (Python 3.12.3), version 0.1.1's code, with made-up keys and a stand-in for GitHub, the answers typed at a pseudo-terminal. (1) The end of input (Ctrl+D) at the question uninstall --delete-copies asks, the number of copies: the command ended with Python's EOFError traceback after it had already taken the service, the program, the settings and the kept keys away. What was gone and what was kept was never said, and three empty folders of setup's stayed until uninstall was run again; no copy was touched. (2) Ctrl+D at the question key set asks: the same traceback; no key was kept and nothing was changed. (3) A key with a character in it that a web request's header cannot carry (an arrow pasted along with it), typed or piped in: a UnicodeEncodeError traceback; no key was kept and nothing was changed.",
+   "promise": "Every answer at the key's question and at the number's question ends with words of the tool's own and an exit code, never a traceback: the end of input and a character no header takes among them. At the number, the words that say what is gone and what is kept are said whatever was answered, and the copies stay unless the number is right. What came in is never shown. A test gives each such answer at a terminal, and the key's through a pipe too."
   }
  ],
  "declined": []
