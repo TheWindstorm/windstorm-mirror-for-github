@@ -3990,6 +3990,22 @@
    "codon": "G9.26",
    "seen": "2026-12-11 13:25Z, a stock Ubuntu 24.04 guest at main 03b1144: after a download stopped at its limit and left the empty folder its download made (row M242), plain uninstall named that folder under \"Gone now:\" and also under \"Not the skill's, so left where they are\"; a read of the home after showed it gone, so the second line is false.",
    "promise": "Uninstall names each path in one of its lists only, the one that says what became of it, read after the act: gone, or left with why. A test makes that world (an empty folder the download made, on no record) and holds that no path stands in two lists and that each list's word holds for its path afterwards, red first."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M249",
+   "codon": "G10.20",
+   "seen": "2026-12-12 00:23 UTC, on a stock Windows 11 seat with no git: Claude Code's own \"claude plugin marketplace add\" ended with \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location\". Read at 00:24 UTC, at main ba07575: the README's \"Install git and Python 3.9 or newer, if your computer lacks them.\" stands under \"What only you do\", after the clone line and the catalog lines that both need git, and names no Windows step.",
+   "promise": "Before the README's first line that needs git (the words a person says to Claude Code, the clone line and the catalog lines), one sentence says that git comes first and that its install is the person's own, and names the Windows step: Git for Windows, from https://git-scm.com. A test reads that sentence and its place, red first at main ba07575."
   }
  ],
  "declined": []
