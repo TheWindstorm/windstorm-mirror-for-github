@@ -16,7 +16,12 @@ The whole tool is one script: `scripts/mirror.py`, two levels above this skill's
 (macOS; that path holds a space, so in a command it is quoted, as the tool prints it); the timer runs that copy.
 
 On Windows, `M` means `py -3 -I "<that path>"`, with the path in double quotes: `py` is the launcher that Python's
-installer from python.org puts there. If `py` is not found, use `python -I "<that path>"` instead. If `python` opens
+installer from python.org puts there. If `py` is not found, use `python -I "<that path>"` instead. Each goes with
+`PYTHON_MANAGER_AUTOMATIC_INSTALL` set to 0 in the same command, which tells Python's install manager, where that is
+what is installed, not to install a Python by itself; that shell's own form says it. In Git Bash:
+`PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I "<that path>"` or `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python -I "<that path>"`.
+In PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "<that path>"` or
+`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I "<that path>"`. If `python` opens
 the Microsoft Store or says Python was not found, Python is not installed: tell the person to install it from
 https://www.python.org/downloads/windows/, and stop. This version does not run on Windows: every command stops at
 once with one line that says so and ends with 3. Give the person that line whole, and stop.
