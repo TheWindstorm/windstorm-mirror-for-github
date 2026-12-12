@@ -368,6 +368,8 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
 
 ## Taking it off
 
+On Linux:
+
 ```bash
 python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall
 ```
@@ -385,8 +387,9 @@ record of what the skill did here, which are yours, and the last thing it prints
 If a sync is running, it waits for it to end.
 
 Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
-says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (from the
-folder you downloaded the skill into: python3 -I scripts/mirror.py uninstall), and it changes nothing more.
+says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (on Linux or
+a Mac, from the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall`), and it changes
+nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
 after you type how many copies it holds.
 
@@ -397,15 +400,15 @@ and this computer's administrators (mode 700, as setup leaves it), or, if it is 
 the `chmod 700` line that closes it. The folder of copies is `~/.local/share/windstorm-mirror`; on a Mac,
 `~/Library/Application Support/windstorm-mirror`; with `WSM_HOME` set, the `data` folder in it; on Linux with
 `XDG_DATA_HOME` set, `windstorm-mirror` in that folder. They go with the folder of copies, and only with it: once you
-want no copy in it, run this in a terminal window of your own, in place of the uninstall above (on a Mac, the same
-with the Mac path above); it asks you to type the number of copies:
+want no copy in it, run this on Linux, in a terminal window of your own, in place of the uninstall above (on a Mac,
+the same with the Mac path above); it asks you to type the number of copies:
 
 ```bash
 python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall --delete-copies
 ```
 
-After an uninstall has run, that line finds no script; the copy you ran setup from does it, from the folder you
-downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
+After an uninstall has run, that line finds no script; the copy you ran setup from does it, on Linux or a Mac, from
+the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
 
 Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
 they run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall
@@ -418,8 +421,9 @@ folder: a command run from there stops and names the copy setup made.
 Open an issue at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues. Put in it:
 
 - the command you ran, every line it printed, and its exit code (`echo $?` right after it);
-- your system and its version (on a Mac, `sw_vers`; on Linux, the first lines of `/etc/os-release`),
-  `python3 --version`, `claude --version`, and the skill's version, from the line below that fits.
+- on Linux and macOS: your system and its version (on a Mac, `sw_vers`; on Linux, the first lines of
+  `/etc/os-release`), `python3 --version`, `claude --version`, and the skill's version, from the line below that
+  fits.
 
 On Windows, in PowerShell, give instead: the exit code (`$LASTEXITCODE` right after the command); your system and
 its version, from the line below; `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`; `claude --version`;
@@ -437,9 +441,10 @@ Run that one in the folder you cloned the skill into. This version does not run 
 names the skill's version and says so, and ends with 3. The setting in front of `py` tells Python's install manager,
 where that is what is installed, not to install a Python by itself. If `py` is not found, use `python` in its place.
 If `python` opens the Microsoft Store or says Python was not found, Python is not installed; it comes from
-https://www.python.org/downloads/windows/.
+https://www.python.org/downloads/windows/. A line on this page that starts with `python3` is for Linux and macOS:
+typed on Windows, even one whose file is not there, it can make Python's install manager install a Python by itself.
 
-The skill's version, once setup has run:
+The skill's version, once setup has run, on Linux:
 
 ```bash
 python3 -I ~/.local/share/windstorm-mirror/mirror.py --version
@@ -451,7 +456,7 @@ On a Mac:
 python3 -I ~/"Library/Application Support/windstorm-mirror/mirror.py" --version
 ```
 
-If setup has not run, in the folder you downloaded the skill into:
+If setup has not run, on Linux or a Mac, in the folder you downloaded the skill into:
 
 ```bash
 python3 -I scripts/mirror.py --version

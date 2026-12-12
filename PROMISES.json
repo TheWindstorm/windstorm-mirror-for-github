@@ -4050,7 +4050,7 @@
    "issue": "#333",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G10_21_every_python_line_is_for_linux_and_macos_or_stops_the_install_manager",
    "stand_in": "none",
    "moved_why": "",
    "id": "M252",

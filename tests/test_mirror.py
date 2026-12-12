@@ -2463,8 +2463,8 @@ class G1(unittest.TestCase):
         own shells: SKILL.md's Windows form of M (py -3, its python fallback, the path in double quotes) and the
         README's PowerShell lines. On every leg, each such line, and the README's git and claude lines a Windows
         person also pastes, joins nothing with && or ||, has no setting in front and no $( form, and the PowerShell
-        lines hold no bash ~ path. M249: SKILL.md also gives M with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0 in Git
-        Bash's form and in PowerShell's, and the README's PowerShell lines set it in PowerShell's; SKILL.md's Git Bash
+        lines hold no bash ~ path. M249, M252: SKILL.md gives M only with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0, in
+        Git Bash's form and in PowerShell's, and the README's PowerShell lines set it in PowerShell's; SKILL.md's Git Bash
         form alone may have that one setting in front. On the Windows job each PowerShell line is RUN in Windows
         PowerShell 5.1 and in PowerShell 7, and SKILL.md's Git Bash forms in Git for Windows' own bash, found by its
         path, the lines an agent's Bash tool runs there; all from a folder in a home whose path holds a space: the
@@ -2473,16 +2473,14 @@ class G1(unittest.TestCase):
         flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
         skill = flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")))
         readme = fread(os.path.join(ROOT, "README.md"))
-        forms = re.search(r"On Windows, `M` means `([^`]+)`, with the path in double quotes: .*? If `py` is not "
-                          r"found, use `([^`]+)` instead\.", skill)
-        self.assertIsNotNone(forms, "SKILL.md gives no Windows form of M: an agent on Windows would run python3, "
-                                    "which a stock Windows hands to the Microsoft Store")
-        m_py, m_python = forms.groups()
-        self.assertEqual((m_py, m_python), ('py -3 -I "<that path>"', 'python -I "<that path>"'))
+        shells = re.search(r"On Windows, `M` is a whole line in the form of the shell it runs in, with the path in double "
+                           r"quotes\. In Git Bash, `M` means `([^`]+)`; if `py` is not found, `([^`]+)`\. In PowerShell, "
+                           r"`M` means `([^`]+)`; if `py` is not found, `([^`]+)`\.", skill)
+        self.assertIsNotNone(shells, "SKILL.md gives no Windows form of M in both shells: an agent on Windows would run "
+                                     "python3, which a stock Windows hands to the Microsoft Store")
+        m_py, m_python = 'py -3 -I "<that path>"', 'python -I "<that path>"'
         prefix = "PYTHON_MANAGER_AUTOMATIC_INSTALL=0 "
         ps_set = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
-        shells = re.search(r"In Git Bash: `([^`]+)` or `([^`]+)`\. In PowerShell: `([^`]+)` or `([^`]+)`\.", skill)
-        self.assertIsNotNone(shells, "SKILL.md does not give the Python-manager setting in both shells' forms")
         gb_py, gb_python, ps_py, ps_python = shells.groups()
         self.assertEqual((gb_py, gb_python, ps_py, ps_python),
                          (prefix + m_py, prefix + m_python, ps_set + m_py, ps_set + m_python))
@@ -13353,6 +13351,79 @@ class G10(unittest.TestCase):
             self.assertIn(needs_git, text)
             self.assertLess(at, text.index(needs_git), f"the git paragraph comes after {needs_git!r}")
 
+    @plants(9)
+    def test_G10_21_every_python_line_is_for_linux_and_macos_or_stops_the_install_manager(self):
+        """M252 (seen 2026-12-12 on a Windows 11 Pro test machine: a line of this form, python3 -I on a script path that
+        is not there, made Python's install manager install a Python by itself): every line of the README, of SKILL.md
+        and of the stop line for an older Python that starts python3, python or py sets
+        PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, in its shell's own form, or is said to be for Linux, macOS or a
+        Mac before it, in its own sentence (a fenced line: in the last sentence above its fence). Words in brackets
+        that close before the line do not count: they speak of something else. A py line always sets it. In the two
+        pages such a line stands in backticks, or it is refused: a line in plain words would not be read here."""
+        import ast
+        starts = re.compile(r"(?:^|[;&|(]\s*|\s)((?:python3|python|py)\s+-\S)")
+        sets = re.compile(r"^(?:PYTHON_MANAGER_AUTOMATIC_INSTALL=0 |\$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; )(?:py|python)\s")
+        label = re.compile(r"\b(?:[Oo]n|[Ff]or) (?:your )?(?:Linux|macOS|a Mac)\b")
+
+        def labelled(before):
+            said = re.split(r"[.!?][\"')]*\s+(?=[\"'(`]*[A-Z])", " ".join(before.split()))[-1]
+            while re.search(r"\([^()]*\)", said):
+                said = re.sub(r"\([^()]*\)", "", said)
+            return bool(label.search(said))
+
+        def bare(line, before):
+            if not starts.search(line) or sets.search(line):
+                return False
+            return re.match(r"py\s", line) is not None or not labelled(before)
+
+        def faults(page):
+            out, above = [], ""
+            for n, part in enumerate(re.split(r"(?m)^ *```[a-z]*\n(.*?)^ *```$", page, flags=re.S)
+                                     if "```" in page else [page]):
+                if n % 2:
+                    out += [line for line in part.splitlines() if bare(line.strip(), above)]
+                    continue
+                units = [u for u in re.split(r"\n\s*\n|\n(?=\s*(?:- |\d+\. |#|> ))", part) if u.strip()]
+                for unit in units:
+                    spans = list(re.finditer(r"`([^`]+)`", unit))
+                    out += [m.group(1) for m in spans if bare(" ".join(m.group(1).split()), unit[:m.start()])]
+                    plain = re.sub(r"`[^`]+`", "``", unit)
+                    out += ["not in backticks: " + m.group(1) for m in starts.finditer(plain)]
+                above = units[-1] if units else ""
+            return out
+
+        pages = {name: fread(os.path.join(ROOT, *name.split("/"))) for name in ("README.md", "skills/mirror/SKILL.md")}
+        for name, least in (("README.md", 11), ("skills/mirror/SKILL.md", 7)):
+            lines = [m.group(0) for m in re.finditer(r"(?m)(?:python3|python|py)\s+-\S", pages[name])]
+            self.assertGreaterEqual(len(lines), least, f"{name}: fewer lines that start a Python than it has: the read is off")
+        stop = [node.value for node in ast.walk(ast.parse(fread(os.path.join(ROOT, "scripts", "mirror.py"))))
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and node.value.startswith("Stopped: this is Python %d")]
+        self.assertEqual(len(stop), 1, "the stop line for an older Python was not found once")
+        self.assertIsNotNone(starts.search(stop[0]), "the stop line hands no Python line: this read is off")
+
+        def stop_faults(text):
+            return [m.group(1) for m in starts.finditer(text) if not labelled(text[:m.start(1)])]
+
+        for case, page in (
+                ("a fenced line under a heading alone", "## Off\n\n```bash\npython3 -I ~/mirror.py uninstall\n```\n"),
+                ("a label on another sentence", "On Linux, run setup. Then run `python3 -I mirror.py go`.\n"),
+                ("a label in brackets on another thing", "Your system (on a Mac, `sw_vers`), `python3 --version`.\n"),
+                ("a label after the line", "Run `python3 -I mirror.py go` on Linux.\n"),
+                ("a py line with no setting", "On Windows, `M` means `py -3 -I \"<that path>\"`.\n"),
+                ("a py line said to be for Linux", "On Linux, run `py -3 -I mirror.py`.\n"),
+                ("bash's setting in front of python3", "Run `PYTHON_MANAGER_AUTOMATIC_INSTALL=1 python -I mirror.py`.\n"),
+                ("a line in plain words", "On Linux, run python3 -I mirror.py uninstall again.\n")):
+            planted_refused(case, faults(page))
+        planted_refused("the stop line with no system", stop_faults("Run it with a newer one (python3 --version says which)."))
+        found = {name: faults(page) for name, page in pages.items()}
+        found["scripts/mirror.py, the stop line"] = stop_faults(stop[0])
+        open_lines = [f"{name}: {line}" for name, f in found.items() for line in f]
+        self.assertFalse(open_lines, f"{len(open_lines)} line(s) start a Python with neither:\n" + "\n".join(open_lines))
+        self.assertIn("a line on this page that starts with `python3` is for Linux and macOS: typed on Windows, even one "
+                      "whose file is not there, it can make Python's install manager install a Python by itself.",
+                      " ".join(pages["README.md"].split()).replace("A line on this page", "a line on this page"))
+
     @plants(1)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
         """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
@@ -15243,6 +15314,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_19_the_catalog_entry_names_no_version_the_label_is_the_pinned_codes",
                  "test_G9_12_setup_and_uninstall_do_nothing_against_another_homes_install",
                  "test_G10_18_no_hook_speaks_in_a_session_with_no_person",
+                 "test_G10_21_every_python_line_is_for_linux_and_macos_or_stops_the_install_manager",
                  "test_T8_every_row_number_a_text_names_is_a_row",
                  "test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt",
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",

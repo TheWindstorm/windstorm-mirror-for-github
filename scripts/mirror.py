@@ -12,8 +12,8 @@ if sys.version_info < (3, 9):
     try:
         sys.stdout.write(
             "Stopped: this is Python %d.%d.%d (%s), and this skill needs Python 3.9 or newer. Nothing was made. Run it "
-            "with a python3 of 3.9 or newer (python3 --version says which one runs); its tests pass on 3.9, 3.10 and "
-            "3.13.\n" % (sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python3"))
+            "with a python3 of 3.9 or newer (on Linux or a Mac, python3 --version says which one runs); its tests pass on "
+            "3.9, 3.10 and 3.13.\n" % (sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable or "python3"))
         sys.stdout.flush()
     except Exception:
         # G6.39 (M232): no reader (a closed pipe), or no standard output at all: the words go nowhere, and the stop
