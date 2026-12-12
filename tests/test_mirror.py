@@ -2457,16 +2457,19 @@ class G1(unittest.TestCase):
                    and "encoding" not in {k.arg for k in n.keywords}]
         self.assertEqual(lacking, [], "a subprocess call reads text in the system's encoding")
 
-    @plants(5)
+    @plants(7)
     def test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell(self):
         """M223: every line that starts the tool for a Windows person or their agent is written for that system's
         own shells: SKILL.md's Windows form of M (py -3, its python fallback, the path in double quotes) and the
         README's PowerShell lines. On every leg, each such line, and the README's git and claude lines a Windows
         person also pastes, joins nothing with && or ||, has no setting in front and no $( form, and the PowerShell
-        lines hold no bash ~ path. On the Windows job each is RUN in Windows PowerShell 5.1 and in PowerShell 7,
-        from a folder in a home whose path holds a space: the tool's lines reach its first act (the one stop line,
-        naming its version, ending with 3), and the system line prints text. Elsewhere that half is not run here:
-        a shell stood in for on another system proves nothing."""
+        lines hold no bash ~ path. M249: SKILL.md also gives M with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0 in Git
+        Bash's form and in PowerShell's, and the README's PowerShell lines set it in PowerShell's; SKILL.md's Git Bash
+        form alone may have that one setting in front. On the Windows job each PowerShell line is RUN in Windows
+        PowerShell 5.1 and in PowerShell 7, and SKILL.md's Git Bash forms in Git for Windows' own bash, found by its
+        path, the lines an agent's Bash tool runs there; all from a folder in a home whose path holds a space: the
+        tool's lines reach its first act (the one stop line, naming its version, ending with 3), and the system line
+        prints text. Elsewhere that half is not run here: a shell stood in for on another system proves nothing."""
         flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
         skill = flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")))
         readme = fread(os.path.join(ROOT, "README.md"))
@@ -2476,38 +2479,51 @@ class G1(unittest.TestCase):
                                     "which a stock Windows hands to the Microsoft Store")
         m_py, m_python = forms.groups()
         self.assertEqual((m_py, m_python), ('py -3 -I "<that path>"', 'python -I "<that path>"'))
+        prefix = "PYTHON_MANAGER_AUTOMATIC_INSTALL=0 "
+        ps_set = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
+        shells = re.search(r"In Git Bash: `([^`]+)` or `([^`]+)`\. In PowerShell: `([^`]+)` or `([^`]+)`\.", skill)
+        self.assertIsNotNone(shells, "SKILL.md does not give the Python-manager setting in both shells' forms")
+        gb_py, gb_python, ps_py, ps_python = shells.groups()
+        self.assertEqual((gb_py, gb_python, ps_py, ps_python),
+                         (prefix + m_py, prefix + m_python, ps_set + m_py, ps_set + m_python))
         ps = [line for b in re.findall(r"```powershell\n(.*?)```", readme, re.S) for line in b.splitlines()
               if line.strip()]
         system = ("(Get-CimInstance Win32_OperatingSystem).Caption + ' ' + "
                   "(Get-CimInstance Win32_OperatingSystem).Version")
-        version = "py -3 -I scripts\\mirror.py --version"
+        version = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I scripts\\mirror.py --version"
         self.assertEqual(ps, [system, version])
         self.assertIn("If `py` is not found, use `python` in its place.", flat(readme))
-        fallback = "python -I scripts\\mirror.py --version"
+        self.assertIn("`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`", flat(readme))
+        fallback = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I scripts\\mirror.py --version"
         pasted = [line for b in re.findall(r"```bash\n(.*?)```", readme, re.S) for line in b.splitlines()
                   if line.split()[:1] in (["git"], ["claude"])]
         self.assertTrue(pasted, "the README's git clone and claude plugin lines were not found")
 
-        def faults(line, powershell):
+        def faults(line, powershell, allowed=""):
+            rest = line[len(allowed):] if allowed and line.startswith(allowed) else line
             return [what for what, bad in (("joined with && or ||", "&&" in line or "||" in line),
                                            ("a $( form", "$(" in line),
-                                           ("a setting in front", re.match(r"\s*[A-Za-z_]\w*=\S*\s", line)),
+                                           ("a setting in front", re.match(r"\s*[A-Za-z_]\w*=\S*\s", rest)),
                                            ("a bash ~ path", powershell and re.search(r"(^|\s)~[/\\]", line)))
                     if bad]
-        for line in [m_py, m_python, fallback] + ps:
+        for line in [m_py, m_python, ps_py, ps_python, fallback] + ps:
             self.assertEqual(faults(line, True), [], line)
+        for line in (gb_py, gb_python):                     # the one setting allowed in front, in Git Bash only
+            self.assertEqual(faults(line, False, allowed=prefix), [], line)
         for line in pasted:
             self.assertEqual(faults(line, False), [], line)
         for case, line in (("joined with &&", "py -3 -I scripts\\mirror.py setup && py -3 -I scripts\\mirror.py go"),
                            ("joined with ||", "py -3 -I scripts\\mirror.py status || exit 1"),
                            ("a setting in front", "WSM_HOME=C:\\x py -3 -I scripts\\mirror.py status"),
+                           ("the Git Bash setting on a PowerShell line", prefix + "py -3 -I scripts\\mirror.py status"),
                            ("a $( form", "py -3 -I $(Get-Location)\\scripts\\mirror.py status"),
                            ("a bash ~ path", "py -3 -I ~/.local/share/windstorm-mirror/mirror.py status")):
             planted_refused(case, faults(line, True))
+        planted_refused("a second setting in front", faults(prefix + "WSM_HOME=C:\\x " + m_py, False, allowed=prefix))
 
         if sys.platform != "win32":
-            print("\nG1.28 (M223): the PowerShell half is not run here; the Windows job runs it, in Windows "
-                  "PowerShell 5.1 and PowerShell 7", flush=True)
+            print("\nG1.28 (M223): the PowerShell and Git Bash half is not run here; the Windows job runs it, in "
+                  "Windows PowerShell 5.1, PowerShell 7 and Git for Windows' bash", flush=True)
             return
         home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
         TEMPS.append(home)
@@ -2524,8 +2540,8 @@ class G1(unittest.TestCase):
                                    capture_output=True, encoding="utf-8", errors="replace", env=env, cwd=folder,
                                    stdin=subprocess.DEVNULL, timeout=60)
             print(f"\nG1.28 (M223): {exe} runs {which.stdout.strip() or which.stderr.strip()}", flush=True)
-        tool_lines = [version, fallback, m_py.replace("<that path>", script) + " setup --dry-run",
-                      m_python.replace("<that path>", script) + " setup --dry-run"]
+        tool_lines = [version, fallback] + [m.replace("<that path>", script) + " setup --dry-run"
+                                            for m in (m_py, m_python, ps_py, ps_python)]
         for name, exe in (("Windows PowerShell 5.1", "powershell.exe"), ("PowerShell 7", "pwsh")):
             self.assertTrue(shutil.which(exe), f"{name} ({exe}) is not on this system")
 
@@ -2544,6 +2560,22 @@ class G1(unittest.TestCase):
             self.assertIn("Windows", r.stdout, (name, system, r.stdout, r.stderr))
             print(f"G1.28 (M223): {name}: {len(tool_lines)} lines reached the stop with 3; the system line said "
                   f"{r.stdout.strip()!r}", flush=True)
+        # M249: SKILL.md's Git Bash forms, run as an agent's Bash tool runs them: in Git for Windows' bash, by its
+        # path (a bash found by name on Windows may be another one).
+        bash = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Git", "bin", "bash.exe")
+        self.assertTrue(os.path.isfile(bash), f"Git for Windows' bash is not at {bash}")
+        said = subprocess.run([bash, "--version"], capture_output=True, encoding="utf-8", errors="replace", env=env,
+                              cwd=folder, stdin=subprocess.DEVNULL, timeout=60)
+        print(f"G1.28 (M249): Git Bash is {bash}: {(said.stdout.splitlines() or [said.stderr.strip()])[0]}",
+              flush=True)
+        bash_lines = [m.replace("<that path>", script) + tail for m in (gb_py, gb_python)
+                      for tail in (" --version", " setup --dry-run")]
+        for line in bash_lines:
+            r = subprocess.run([bash, "-c", line], capture_output=True, encoding="utf-8", errors="replace", env=env,
+                               cwd=folder, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(r.returncode, 3, ("Git Bash", line, r.stdout, r.stderr))
+            self.assertIn(stop, r.stdout, ("Git Bash", line, r.stdout, r.stderr))
+        print(f"G1.28 (M249): Git Bash: {len(bash_lines)} lines reached the stop with 3", flush=True)
 
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
@@ -13242,6 +13274,26 @@ class G10(unittest.TestCase):
                       "Hermes or another gateway): install nothing of it into one, also when you install it for "
                       "someone else."):
             self.assertIn(words, head)
+
+    def test_G10_20_git_comes_first_before_the_first_line_that_needs_it(self):
+        """M249 (seen 2026-12-12 on a stock Windows 11 seat with no git: Claude Code's own catalog add ended with
+        "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location"): before the
+        README's first line that needs git (the words a person says to Claude Code, the clone line, the catalog
+        lines), one paragraph says that git comes first, that its install is the person's own, and names the Windows
+        step, Git for Windows from https://git-scm.com."""
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        paras = [p for p in re.split(r"\n\s*\n", text) if " ".join(p.split()).startswith("First, git:")]
+        self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
+        para = " ".join(paras[0].split())
+        for words in ("install it before anything else", "that install is your own",
+                      "On Windows: Git for Windows, from https://git-scm.com."):
+            self.assertIn(words, para)
+        at = text.index(paras[0])
+        for needs_git in ("> Set up https://github.com/TheWindstorm/windstorm-mirror-for-github", "git clone ",
+                          "claude plugin marketplace add "):
+            self.assertIn(needs_git, text)
+            self.assertLess(at, text.index(needs_git), f"the git paragraph comes after {needs_git!r}")
 
     @plants(1)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
