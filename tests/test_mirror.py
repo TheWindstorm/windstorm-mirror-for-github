@@ -14085,10 +14085,29 @@ def sample_of(pattern):
     return re.sub(r"(.)\?", r"\1", s)
 
 
+def not_proven_why(r):
+    """T7 (M117): the one function that decides whether a row counts as proven, for both gates and their test. None
+    when it does: its proven line is not empty and its own field proof_owed holds nothing (absent, empty or only
+    spaces). Else the words why, naming what is still owed. Never decided by words found in the proven line."""
+    if not r.get("proven"):
+        return "no real machine has proven it yet"
+    owed = r.get("proof_owed")
+    if isinstance(owed, str) and owed.strip():
+        return f"its proven line still owes part: {owed.strip()}"
+    return None
+
+
 def stand_ins_unproven(rows, at):
     """T2: the rows due at version `at` whose test leans on a stand-in and that no real machine has proven."""
     return [r["id"] for r in rows if v(r["ship_in"]) <= at and r.get("stand_in", "none") != "none"
-            and not r.get("proven") and not exception_named(r.get("exception")) and not is_filed(r)]
+            and not_proven_why(r) and not exception_named(r.get("exception")) and not is_filed(r)]
+
+
+def shipped_unproven(rows, at):
+    """The gate after a release: each row that shipped in a version before `at`, is not filed, and does not count
+    as proven, with the words why: [(id, words)]."""
+    return [(r["id"], f"{r['id']} shipped in {r['ship_in']}: {not_proven_why(r)}") for r in rows
+            if v(r["ship_in"]) < at and not is_filed(r) and not_proven_why(r)]
 
 
 WHOSE_WORD = ("By the maintainer's word, ", "By the owner's word, ")
@@ -14097,6 +14116,10 @@ FILED_SENTENCE = ("'filed' holds text only by the maintainer's word or the owner
                   "due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is "
                   "not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives "
                   "the row its version or its 'proven' line.")
+PROOF_OWED_SENTENCE = ("'proof_owed' says what is still to be seen on a real machine when a proven line is written "
+                       "while part is unseen; absent, empty or only spaces means nothing is owed. While it holds "
+                       "anything, no gate counts the row as proven, whatever its proven line says. The field is emptied "
+                       "in the commit that adds the rest to the proven line.")
 FILED_X = "By the maintainer's word, 2026-12-05: waits for a real report. A what-if from reading; no machine has shown it."
 
 
@@ -14332,11 +14355,8 @@ class Promises(unittest.TestCase):
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
         wrong = filed_wrong(self.rows)
         self.assertEqual(wrong, [], "a filed row not in the one form:\n" + "\n".join(wrong))
-        for r in self.rows:
-            if is_filed(r):
-                continue                                  # filed: 'proven' is not asked while it waits
-            if v(r["ship_in"]) < self.version:
-                self.assertTrue(r.get("proven"), f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet")
+        unproven = shipped_unproven(self.rows, self.version)   # filed: 'proven' is not asked while it waits
+        self.assertEqual(unproven, [], "\n".join(words for _, words in unproven))
 
     @plants(1)
     def test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag(self):
@@ -14359,8 +14379,10 @@ class Promises(unittest.TestCase):
         wrong = filed_wrong(self.rows)
         self.assertEqual(wrong, [], "a filed row not in the one form:\n" + "\n".join(wrong))
         unproven = stand_ins_unproven(self.rows, self.version)
-        self.assertEqual(unproven, [], f"{version()} cannot be tagged: these rows lean on a stand-in and no real "
-                                       "machine has proven them yet (see each row's stand_in)")
+        why = {r["id"]: not_proven_why(r) for r in self.rows}
+        self.assertEqual(unproven, [], f"{version()} cannot be tagged: these rows lean on a stand-in and are not "
+                                       "proven on a real machine (see each row's stand_in): "
+                                       + "; ".join(f"{i}: {why[i]}" for i in unproven))
 
     def test_PROMISES_the_gate_reads_its_version_or_it_fails(self):
         """The family's rule 45: the version these gates judge by is there, readable, the same in every place that
@@ -14609,6 +14631,45 @@ class Strand(unittest.TestCase):
         self.assertEqual(pin_held_wrong(built, "28.5.0"), [], "a built M103 holds no pin")
         self.assertEqual(len(pin_held_wrong([r for r in rows if r["id"] != "M103"], "28.4.0")), 1)
         self.assertEqual(pin_held_wrong(rows, mirror.GITEA_VERSION), [])
+
+    @plants(4)
+    def test_T7_a_proven_line_that_still_owes_part_is_not_proof(self):
+        """M117: a row's own field proof_owed says what is still to be seen on a real machine; while it holds anything,
+        neither gate counts the row as proven, whatever its proven line says, and each gate's words name what is owed.
+        One function decides (not_proven_why), and both gates and this test call it. This file's own rows first:
+        every row that owes is refused, read at a version after all of them. Then rows made here. Seen red first
+        with the old rule, on row M242 as its field stood at 1438c12, and on the first made row."""
+        rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
+        after_all = max(v(r["ship_in"]) for r in rows)
+        after_all = after_all[:-1] + (after_all[-1] + 1,)
+        owing = [r for r in rows if (r.get("proof_owed") or "").strip() and not is_filed(r)]
+        refused = dict(shipped_unproven(rows, after_all))
+        for r in owing:
+            self.assertIn(r["id"], refused, f"{r['id']} still owes part and the gate after a release counts it proven")
+            self.assertIn(r["proof_owed"].strip(), refused[r["id"]], f"{r['id']}: the gate's words do not name what is owed")
+            if r.get("stand_in", "none") != "none" and not exception_named(r.get("exception")):
+                self.assertIn(r["id"], stand_ins_unproven(rows, after_all),
+                              f"{r['id']} still owes part and the gate before a tag counts it proven")
+        owed = "Before the tag: the same on a real Mac."
+        made = {"id": "X7", "ship_in": "0.1.0", "stand_in": "a Mac", "proven": "2026-12-12, a stock Linux guest",
+                "proof_owed": owed}
+        at, before = v("0.1.1"), v("0.1.0")
+        words = planted_refused("a proven line that still owes part, after its release",
+                                dict(shipped_unproven([made], at)))
+        self.assertIn(owed, words["X7"], "the gate's words do not name what is owed")
+        planted_refused("a proven line that still owes part, before its tag", stand_ins_unproven([made], before))
+        planted_refused("owed, with no proven line, after its release", shipped_unproven([dict(made, proven="")], at))
+        planted_refused("owed, with no proven line, before its tag", stand_ins_unproven([dict(made, proven="")], before))
+        unseen = dict(made, proven="2026-12-12, a stock Linux guest; not proven yet on a Mac")
+        del unseen["proof_owed"]
+        self.assertEqual(shipped_unproven([unseen], at), [], "decided by words in the proven line, not the field")
+        self.assertEqual(stand_ins_unproven([unseen], before), [])
+        for field in ("", "   "):
+            self.assertEqual(shipped_unproven([dict(made, proof_owed=field)], at), [], f"a field of {field!r} owes nothing")
+            self.assertEqual(stand_ins_unproven([dict(made, proof_owed=field)], before), [])
+        self.assertEqual(shipped_unproven([made], before), [], "a row that ships in the version itself is not looked at")
+        self.assertIsNone(not_proven_why(dict(made, proof_owed=" ")))
+        self.assertIn(PROOF_OWED_SENTENCE, jload(os.path.join(ROOT, "PROMISES.json"))["how_to_use"])
 
     @plants(1)
     def test_T8_every_row_number_a_text_names_is_a_row(self):
@@ -15158,7 +15219,7 @@ def row_tests():
 # T9 (M131): the family's rule 3 gate runs in a job of its own, so the legs' colour says the suite and that job's
 # colour says the proofs on real machines. Only this one test can be set apart, and only with this flag.
 RULE3_GATE = "test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag"
-# M228: the tests that hold a refusal with planted cases (rows M19, M40, M45, M56, M57, M75, M130 and M131)
+# M228: the tests that hold a refusal with planted cases (rows M19, M40, M45, M56, M57, M75, M117, M130 and M131)
 PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_G10_10_public_text_names_roles_never_our_own_labels",
                  "test_G10_12_a_ruling_says_whose_word_it_was_by_role",
@@ -15172,7 +15233,8 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_T9_the_rule_3_gate_is_a_job_of_its_own_and_hides_nothing_else",
                  "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
                  "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
-                 "test_T13_a_timing_line_is_never_counted_as_a_pass")
+                 "test_T13_a_timing_line_is_never_counted_as_a_pass",
+                 "test_T7_a_proven_line_that_still_owes_part_is_not_proof")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
 # from every Windows report by name. The rest of the suite does not run on Windows yet.

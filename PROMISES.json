@@ -9,7 +9,8 @@
   "A lesson that was heard and not taken goes under 'declined' with the reason, so that nothing is dropped without a word.",
   "'exception' is empty, except by the maintainer's word or the owner's: a row due in a version, leaning on a stand-in, that can only be seen for real after the tag (or waits on something only the owner can give) says here, in the words of whoever set it, why, and when it is seen. It begins \"By the maintainer's word, \" or \"By the owner's word, \" and says whose word it really was: the owner is the person whose project this is, the maintainer is who rules day to day; an owner's exception is moved only by the owner, a maintainer's by the maintainer or the owner. Its version may then be tagged before 'proven' is filled; the version after it still needs 'proven'.",
   "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it.",
-  "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line."
+  "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line.",
+  "'proof_owed' says what is still to be seen on a real machine when a proven line is written while part is unseen; absent, empty or only spaces means nothing is owed. While it holds anything, no gate counts the row as proven, whatever its proven line says. The field is emptied in the commit that adds the rest to the proven line."
  ],
  "rows": [
   {
@@ -1929,7 +1930,7 @@
    "codon": "T7",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_T7_a_proven_line_that_still_owes_part_is_not_proof",
    "stand_in": "none",
    "moved_why": "unfiled by the maintainer's ruling of 2026-12-11: row M242, due in 0.1.2, owes part, and no gate read the field",
    "seen": "2026-11-24, read in 0.1.0's tests: both gates that ask whether a row is proven, the one before a tag for a row whose test leans on a stand-in and the one after a release, count a row proven when its proven line holds anything at all. Proven lines due in 0.1.0 already say of themselves that part was not seen (one names four things not seen on a Mac; one says a case of its promise was not met; others say what was steered or injected), and neither gate reads that. Not seen: a version that went out on such a line.",
