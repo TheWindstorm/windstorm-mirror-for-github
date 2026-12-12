@@ -4257,7 +4257,8 @@ def lock_holder(p):
 
 
 def take_lock(p):
-    """(True, note) when this sync may run; (False, why) when another one is running."""
+    """(True, note) when this sync may run; (False, why) when another one is running; (None, why) when whether the
+    process the lock names still runs could not be read (M209): then the lock stays, and why ends with the step."""
     path = os.path.join(p["data"], "sync.lock")
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     note = ""
@@ -4274,8 +4275,13 @@ def take_lock(p):
                     pid = int(f.read().strip() or 0)
             except (OSError, ValueError):
                 pid = 0
-            if pid and pid_alive(pid):
+            answer, said = process_state(pid) if pid > 0 else ("gone", "")
+            if answer == "runs":
                 return False, f"another sync is running (process {pid}); this one did not start"
+            if answer != "gone":
+                return None, (f"a lock names process {pid} as a running sync, and whether that process still runs "
+                              f"could not be read ({said}), so the lock stays and this one did not start. If no process "
+                              f"{pid} runs on this computer, remove {path}")
             note = f"a lock left by a sync that is gone (process {pid or 'unknown'}) was taken over"
             try:
                 os.remove(path)
@@ -4284,14 +4290,51 @@ def take_lock(p):
     return False, "the lock could not be taken"
 
 
-def pid_alive(pid):
+def process_state(pid):
+    """G4.3 (M209): whether a process runs, as the system answers it: ("runs" | "gone" | "could not be read", why).
+    The process is sent no signal on any system. On Linux and macOS kill(2) with 0 in a signal's place sends none
+    and only checks; on Windows Python's os.kill takes that 0 for Ctrl+C to the whole console (seen 2026-12-03 on
+    GitHub's Windows runner), so there the system is asked for the process itself (windows_process)."""
+    if sys.platform == "win32":
+        return windows_process(pid)
     try:
         os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+    except (ProcessLookupError, OverflowError):         # a number larger than any process's is no process
+        return "gone", ""
+    except PermissionError:                             # another account's: it is there
+        return "runs", ""
+    except OSError as e:
+        return "could not be read", e.strerror or str(e)
+    return "runs", ""
+
+
+def windows_process(pid, kernel=None):
+    """process_state's answer on Windows, from OpenProcess and a wait of no time on the process: a process that ended
+    is signalled, one that runs is not (its exit code alone cannot tell: 259 is also "still active"). Refused for
+    want of a right (5) is a process that is there; "the parameter is incorrect" (87) is Windows' word for a number
+    no process has. Any other answer is could not be read. `kernel` stands in for kernel32 in a test."""
+    import ctypes
+    if pid > 0xFFFFFFFF:                                # Windows' process numbers are 32 bits: no process
+        return "gone", ""
+    if kernel is None:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        kernel.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+        kernel.last_error = ctypes.get_last_error
+    handle = kernel.OpenProcess(0x00100000, 0, pid)     # SYNCHRONIZE: the right to wait on it, and no other
+    if not handle:
+        code = kernel.last_error()
+        return {5: ("runs", ""), 87: ("gone", "")}.get(code, ("could not be read",
+                                                              f"Windows' OpenProcess answered error {code}"))
+    try:
+        got = kernel.WaitForSingleObject(handle, 0)
+    finally:
+        kernel.CloseHandle(handle)
+    return {0: ("gone", ""), 0x102: ("runs", "")}.get(got, ("could not be read",
+                                                            f"Windows' WaitForSingleObject answered {got}"))
 
 
 def drop_lock(p):
@@ -4308,6 +4351,9 @@ def drop_lock(p):
 def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
+    if ok is None:
+        say(f"Not now: {note}; then run sync again.")
+        return 3
     if not ok:
         say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
         return 3
@@ -5446,7 +5492,10 @@ def cmd_setup(args):
     if not os.path.exists(p["app_ini"]) and st.get("port"):
         # M159 (the owner's limit (3), 11-26): the forge's settings file is written new and the forge started again
         # only while no sync uses the forge: setup holds the sync's own lock across the write and the start again
-        ok, _ = take_lock(p)
+        ok, why = take_lock(p)
+        if ok is None:
+            say(f"Not now: {why}; then run setup again: {setup_again(p)}")
+            return 3
         if not ok:
             say(f"Not now: a sync is running (process {lock_holder(p)}), and setup writes the forge's settings file "
                 "new and starts the forge again with it only while no sync is using the forge. Nothing was changed. "
@@ -6875,14 +6924,18 @@ def cmd_uninstall(args):
     # leave. With no folder of the skill's left, nothing can be running, and no folder is made again.
     if os.path.exists(p["data"]):
         ok, why = take_lock(p)
-        if not ok:
+        if ok is False:
             holder = lock_holder(p)
             say(f"Waiting: a sync is running (process {holder}); uninstall goes on as soon as it ends, for up to "
                 f"{UNINSTALL_WAIT // 60} minutes.")
             end = time.time() + UNINSTALL_WAIT
-            while not ok and time.time() < end:
+            while ok is False and time.time() < end:
                 time.sleep(2)
                 ok, why = take_lock(p)
+        if ok is None:
+            again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+            say(f"Not now: {why}; then run uninstall again. Nothing was removed. The command: {again}")
+            return 3
         if not ok:
             say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
                 "and nothing was removed. Run uninstall again once it has ended.")

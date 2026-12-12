@@ -5888,6 +5888,120 @@ class G4(unittest.TestCase):
             self.assertIn("Run setup first.", out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its sync")
 
+    def test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers(self):
+        """M209 (seen 2026-12-03 on GitHub's Windows runner: the check sent signal 0, which Windows takes as Ctrl+C
+        to the whole console, and the suite ended there). Real processes of this test's own on each system, Windows
+        too: one that runs is said to run, and goes on running, its console untouched; one that ended is gone; a
+        number no process can have is gone. Windows' answers one by one, by a stand-in for its kernel32 with the
+        numbers Windows' own documentation gives them (MADE UP as a world: a refusal of another kind). An answer that
+        could not be read is never 'gone': sync, setup's way in (its settings file), backup and uninstall all leave
+        the lock, do nothing, and name the next step."""
+        import ast
+        # (1) real processes, on the system this runs on
+        live = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read(1); sys.exit(7)"],
+                                stdin=subprocess.PIPE)
+        try:
+            for _ in range(3):
+                self.assertEqual(mirror.process_state(live.pid), ("runs", ""))
+            time.sleep(0.3)
+            self.assertIsNone(live.poll(), "the check ended the process it asked after")
+            self.assertEqual(mirror.process_state(os.getpid()), ("runs", ""))
+            live.communicate(b"x", timeout=30)
+            self.assertEqual(live.returncode, 7, "it ended some other way than its own")
+            self.assertEqual(mirror.process_state(live.pid), ("gone", ""))
+        finally:
+            if live.poll() is None:
+                live.kill()
+                live.wait(10)
+        self.assertEqual(mirror.process_state(10 ** 15), ("gone", ""))
+
+        # (2) Windows' answers, one by one
+        class Kernel:
+            def __init__(self, handle, error=0, wait=None):
+                self.handle, self.error, self.wait, self.asked, self.closed = handle, error, wait, [], []
+
+            def OpenProcess(self, right, inherit, pid):
+                self.asked.append((right, inherit, pid))
+                return self.handle
+
+            def last_error(self):
+                return self.error
+
+            def WaitForSingleObject(self, handle, ms):
+                self.asked.append((handle, ms))
+                return self.wait
+
+            def CloseHandle(self, handle):
+                self.closed.append(handle)
+        for k, want in ((Kernel(8, wait=0x102), ("runs", "")), (Kernel(8, wait=0), ("gone", "")),
+                        (Kernel(None, error=5), ("runs", "")), (Kernel(None, error=87), ("gone", "")),
+                        (Kernel(None, error=8), ("could not be read", "Windows' OpenProcess answered error 8")),
+                        (Kernel(8, wait=0xFFFFFFFF),
+                         ("could not be read", "Windows' WaitForSingleObject answered 4294967295"))):
+            self.assertEqual(mirror.windows_process(4242, k), want)
+            self.assertEqual(k.asked, [(0x00100000, 0, 4242)] + ([(8, 0)] if k.handle else []))
+            self.assertEqual(k.closed, [8] if k.handle else [], "a handle was left open")
+        # on Windows no call of the tool's is os.kill, whose 0 is Ctrl+C there; elsewhere it stands in one place
+        kills = [n for n in ast.walk(ast.parse(fread(SCRIPT))) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) in ("os.kill", "os.killpg", "signal.raise_signal")]
+        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(pid, 0)"])
+        saved, saved_windows, saved_kill = sys.platform, mirror.windows_process, os.kill
+
+        def never(*a):
+            raise AssertionError(f"os.kill{a} on Windows")
+        try:
+            sys.platform, os.kill = "win32", never
+            mirror.windows_process = lambda pid: ("runs", f"asked of Windows, {pid}")
+            self.assertEqual(mirror.process_state(4242), ("runs", "asked of Windows, 4242"))
+        finally:
+            sys.platform, mirror.windows_process, os.kill = saved, saved_windows, saved_kill
+        if saved == "win32":
+            return                              # the commands below do not run on Windows yet (M208)
+
+        # (3) an answer that could not be read: the lock stays, nothing is done, and the next step is said
+        saved_state = mirror.process_state
+        with Home() as h:
+            h.place_gitea()
+            rc, out = h.setup()
+            self.assertEqual(rc, 0, out)
+            p = mirror.paths()
+            lock = os.path.join(p["data"], "sync.lock")
+            mirror.write_file(lock, "4242", 0o600)
+            before = tree(h.tmp)
+            why = ("a lock names process 4242 as a running sync, and whether that process still runs could not be "
+                   "read (made up for this test), so the lock stays and this one did not start. If no process 4242 "
+                   f"runs on this computer, remove {lock}")
+            mirror.process_state = lambda pid: ("could not be read", "made up for this test")
+            waits = []
+            saved_sleep, mirror.time.sleep = time.sleep, waits.append
+            try:
+                for args, said in ((["sync"], f"Not now: {why}; then run sync again."),
+                                   (["backup", os.path.join(h.tmp, "kept")],
+                                    f"No backup was made: {why}. Run backup again when it has ended."),
+                                   (["uninstall"], f"Not now: {why}; then run uninstall again. Nothing was removed. "
+                                                   f"The command: {mirror.own_command(p, 'uninstall')}")):
+                    rc, out = quiet(mirror.main, args)
+                    self.assertEqual(rc, 3, out)
+                    self.assertEqual(out.splitlines()[-1], said)
+                    self.assertEqual(waits, [], "it waited for a sync nobody saw running")
+                    self.assertNotIn("a sync is running", out)
+                self.assertEqual(tree(h.tmp), before, "something was changed")
+                # setup's one way in to the lock: its settings file is not there, so it would be written new
+                os.remove(p["app_ini"])
+                before = tree(h.tmp)
+                rc, out = h.setup()
+                self.assertEqual(rc, 3, out)
+                self.assertEqual(out.splitlines()[-1], f"Not now: {why}; then run setup again: "
+                                 + mirror.own_command(p, "setup", "--linger"))
+                self.assertEqual(tree(h.tmp), before, "something was changed")
+                self.assertEqual(fread(lock), "4242")
+            finally:
+                mirror.time.sleep, mirror.process_state = saved_sleep, saved_state
+            # the process gone, as read for real: the lock is taken over and the sync goes on
+            mirror.write_file(lock, str(live.pid), 0o600)
+            rc, out = quiet(mirror.main, ["sync"])
+            self.assertIn(f"a lock left by a sync that is gone (process {live.pid}) was taken over", out)
+
     def test_G4_4_a_sync_spends_few_api_calls_and_stops_above_a_floor(self):
         with World(self) as w:
             w.gh.page_cap = 2
@@ -15660,7 +15774,8 @@ WINDOWS_FLAG = "--windows-job"
 WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
                "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
                "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
-               "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone")
+               "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
+               "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers")
 
 
 def join_reports(paths, expect, windows=0):
