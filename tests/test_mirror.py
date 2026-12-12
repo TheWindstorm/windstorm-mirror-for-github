@@ -2392,9 +2392,10 @@ class G1(unittest.TestCase):
         lines hold no bash ~ path. M249: SKILL.md also gives M with PYTHON_MANAGER_AUTOMATIC_INSTALL set to 0 in Git
         Bash's form and in PowerShell's, and the README's PowerShell lines set it in PowerShell's; SKILL.md's Git Bash
         form alone may have that one setting in front. On the Windows job each PowerShell line is RUN in Windows
-        PowerShell 5.1 and in PowerShell 7, from a folder in a home whose path holds a space: the tool's lines reach
-        its first act (the one stop line, naming its version, ending with 3), and the system line prints text.
-        Elsewhere that half is not run here: a shell stood in for on another system proves nothing."""
+        PowerShell 5.1 and in PowerShell 7, and SKILL.md's Git Bash forms in Git for Windows' own bash, found by its
+        path, the lines an agent's Bash tool runs there; all from a folder in a home whose path holds a space: the
+        tool's lines reach its first act (the one stop line, naming its version, ending with 3), and the system line
+        prints text. Elsewhere that half is not run here: a shell stood in for on another system proves nothing."""
         flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
         skill = flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")))
         readme = fread(os.path.join(ROOT, "README.md"))
@@ -2447,8 +2448,8 @@ class G1(unittest.TestCase):
         planted_refused("a second setting in front", faults(prefix + "WSM_HOME=C:\\x " + m_py, False, allowed=prefix))
 
         if sys.platform != "win32":
-            print("\nG1.28 (M223): the PowerShell half is not run here; the Windows job runs it, in Windows "
-                  "PowerShell 5.1 and PowerShell 7", flush=True)
+            print("\nG1.28 (M223): the PowerShell and Git Bash half is not run here; the Windows job runs it, in "
+                  "Windows PowerShell 5.1, PowerShell 7 and Git for Windows' bash", flush=True)
             return
         home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
         TEMPS.append(home)
@@ -2485,6 +2486,22 @@ class G1(unittest.TestCase):
             self.assertIn("Windows", r.stdout, (name, system, r.stdout, r.stderr))
             print(f"G1.28 (M223): {name}: {len(tool_lines)} lines reached the stop with 3; the system line said "
                   f"{r.stdout.strip()!r}", flush=True)
+        # M249: SKILL.md's Git Bash forms, run as an agent's Bash tool runs them: in Git for Windows' bash, by its
+        # path (a bash found by name on Windows may be another one).
+        bash = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Git", "bin", "bash.exe")
+        self.assertTrue(os.path.isfile(bash), f"Git for Windows' bash is not at {bash}")
+        said = subprocess.run([bash, "--version"], capture_output=True, encoding="utf-8", errors="replace", env=env,
+                              cwd=folder, stdin=subprocess.DEVNULL, timeout=60)
+        print(f"G1.28 (M249): Git Bash is {bash}: {(said.stdout.splitlines() or [said.stderr.strip()])[0]}",
+              flush=True)
+        bash_lines = [m.replace("<that path>", script) + tail for m in (gb_py, gb_python)
+                      for tail in (" --version", " setup --dry-run")]
+        for line in bash_lines:
+            r = subprocess.run([bash, "-c", line], capture_output=True, encoding="utf-8", errors="replace", env=env,
+                               cwd=folder, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(r.returncode, 3, ("Git Bash", line, r.stdout, r.stderr))
+            self.assertIn(stop, r.stdout, ("Git Bash", line, r.stdout, r.stderr))
+        print(f"G1.28 (M249): Git Bash: {len(bash_lines)} lines reached the stop with 3", flush=True)
 
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
