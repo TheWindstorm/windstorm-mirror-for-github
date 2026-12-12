@@ -4008,6 +4008,23 @@
    "codon": "G10.20",
    "seen": "2026-12-12 00:23 UTC, on a stock Windows 11 seat with no git: Claude Code's own \"claude plugin marketplace add\" ended with \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location\". Read at 00:24 UTC, at main ba07575: the README's \"Install git and Python 3.9 or newer, if your computer lacks them.\" stands under \"What only you do\", after the clone line and the catalog lines that both need git, and names no Windows step. Seen once, 2026-12-12 00:13-00:24 UTC, on a wiped Windows 11 seat with only python.org's Python install manager: \"python3 -I -c pass\", with no PYTHON_MANAGER_AUTOMATIC_INSTALL set, installed Python 3.14.11 in about 9 s and asked nothing.",
    "promise": "Before the README's first line that needs git (the words a person says to Claude Code, the clone line and the catalog lines), one sentence says that git comes first and that its install is the person's own, and names the Windows step: Git for Windows, from https://git-scm.com. Every Windows line in the README and SKILL.md that starts Python sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 in the same command, in that shell's own form (Git Bash: in front; PowerShell: $env:), which tells Python's install manager not to install a Python by itself. Its test reads that sentence and its place, red first at main ba07575; M223's test reads the Python-manager forms, red first at 8de34ee, and the Windows job runs the PowerShell ones in PowerShell 5.1 and 7 and the Git Bash ones in Git for Windows' own bash."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#330",
+   "test": "",
+   "moved_why": "",
+   "id": "M250",
+   "codon": "G9.24",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "stand_in": "none",
+   "seen": "2026-12-12 UTC, a stock Ubuntu 24.04 cloud image, fresh, in a lab account with no GitHub key; the tool at ac63b1341544b570d4cc50e6125a9b5a59b533b8 (mirror.py sha256 14538588da2643af); one run of the release walk (log sha256 eb800ec0fa256b4f): before the plain uninstall the record held 14 entries, none whose path was gone; after it, 7 entries, one whose path was gone (the data folder's sync.lock, not on uninstall's 'Gone now:' list); after setup again, 14 entries, that one still gone. Read in the code at that commit: take_lock notes sync.lock on the record and drop_lock removes the file and leaves its entry; every reader of the record passes over an entry whose path is not there, so no command printed it, named it gone or made, or stopped on it.",
+   "promise": "a file on the skill's record of what it made that is gone from its place leaves the record in the run that removed it, as a work folder's entry does (M194): the sync lock, which each sync, backup and uninstall makes and removes, is on the record only while it is there.",
+   "filed": "By the maintainer's word, 2026-12-12: waits for a real report. Seen by us on a stock guest; the entry is printed by no command and every reader of the record passes over it, so on that road nothing of the person's was lost, nothing ran unasked and nothing said was false."
   }
  ],
  "declined": []
