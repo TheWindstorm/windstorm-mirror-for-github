@@ -13351,17 +13351,21 @@ class G10(unittest.TestCase):
             self.assertIn(needs_git, text)
             self.assertLess(at, text.index(needs_git), f"the git paragraph comes after {needs_git!r}")
 
-    @plants(9)
+    @plants(13)
     def test_G10_21_every_python_line_is_for_linux_and_macos_or_stops_the_install_manager(self):
         """M252 (seen 2026-12-12 on a Windows 11 Pro test machine: a line of this form, python3 -I on a script path that
         is not there, made Python's install manager install a Python by itself): every line of the README, of SKILL.md
         and of the stop line for an older Python that starts python3, python or py sets
         PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, in its shell's own form, or is said to be for Linux, macOS or a
         Mac before it, in its own sentence (a fenced line: in the last sentence above its fence). Words in brackets
-        that close before the line do not count: they speak of something else. A py line always sets it. In the two
-        pages such a line stands in backticks, or it is refused: a line in plain words would not be read here."""
+        that close before the line do not count: they speak of something else. A py line always sets it. In backticks or
+        a fence, python3, python or py with any argument is such a line, a flag or a file alike. In the two pages such
+        a line stands in one of the two, or it is refused when a flag follows the name: with no flag, plain words
+        ("the python3 that ran setup") are not told from a line."""
         import ast
         starts = re.compile(r"(?:^|[;&|(]\s*|\s)((?:python3|python|py)\s+-\S)")
+        runs = re.compile(r"(?:^|[;&|(]\s*|\s)(?:python3|python|py)\s+\S")
+        py = re.compile(r"(?:^|[;&|(]\s*|\s)py\s+\S")
         sets = re.compile(r"^(?:PYTHON_MANAGER_AUTOMATIC_INSTALL=0 |\$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; )(?:py|python)\s")
         label = re.compile(r"\b(?:[Oo]n|[Ff]or) (?:your )?(?:Linux|macOS|a Mac)\b")
 
@@ -13372,9 +13376,11 @@ class G10(unittest.TestCase):
             return bool(label.search(said))
 
         def bare(line, before):
-            if not starts.search(line) or sets.search(line):
-                return False
-            return re.match(r"py\s", line) is not None or not labelled(before)
+            first = sets.match(line)
+            if first and line.startswith("$env:"):
+                return False                                    # PowerShell's form holds for every command after it
+            rest = line[first.end():] if first else line        # bash's form holds for its own command alone
+            return runs.search(rest) is not None and (py.search(rest) is not None or not labelled(before))
 
         def faults(page):
             out, above = [], ""
@@ -13412,6 +13418,11 @@ class G10(unittest.TestCase):
                 ("a label after the line", "Run `python3 -I mirror.py go` on Linux.\n"),
                 ("a py line with no setting", "On Windows, `M` means `py -3 -I \"<that path>\"`.\n"),
                 ("a py line said to be for Linux", "On Linux, run `py -3 -I mirror.py`.\n"),
+                ("a fenced line with a file and no flag", "## Off\n\n```bash\npython3 x.py\n```\n"),
+                ("a py line with a file and no flag", "On Linux, run `py x.py`.\n"),
+                ("a py line after another command", "On Linux, run `cd x && py x.py`.\n"),
+                ("a second Python after bash's setting",
+                 "Run `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py x.py && python y.py`.\n"),
                 ("bash's setting in front of python3", "Run `PYTHON_MANAGER_AUTOMATIC_INSTALL=1 python -I mirror.py`.\n"),
                 ("a line in plain words", "On Linux, run python3 -I mirror.py uninstall again.\n")):
             planted_refused(case, faults(page))
