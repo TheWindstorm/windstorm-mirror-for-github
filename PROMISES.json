@@ -4082,7 +4082,7 @@
    "issue": "#337",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_36_uninstall_stops_nothing_while_a_running_unit_keeps_the_forge_up",
    "stand_in": "the service manager (a unit of the person's own, running, that it names in UpheldBy; a first read after the stop that falls before that unit starts the forge again)",
    "moved_why": "",
    "id": "M254",

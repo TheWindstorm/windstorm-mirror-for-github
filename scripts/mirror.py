@@ -2718,6 +2718,14 @@ def kept_up_by(unit):
             and unit_state(x)[0] not in (None, "inactive", "failed")]
 
 
+def keepers_step(keepers):
+    """What takes off the units that keep the forge up (M253, M254): the person's own step, its command last."""
+    it = "it" if len(keepers) == 1 else "them"
+    return (f"first stop {' and '.join(keepers)}, or take the Upholds= line for the forge out of {it}, or the forge is "
+            f"started again after every stop. What systemd holds for {it} shows with: systemctl --user cat "
+            + " ".join(shlex.quote(x) for x in keepers))
+
+
 def stop_said(unit, out):
     """M107: systemctl's own line where it says it did not stop a unit it was told to, kept for the words.
     RECORDED on systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26, a person's RefuseManualStop=yes on the forge's
@@ -2869,10 +2877,7 @@ def systemd_not_now(p, units, again):
                      f"What systemd holds for {refused[0]} shows with: systemctl --user cat "
                      + (refused[1] if refused[1].endswith(".timer") else refused[1] + ".service"))
     if SYSTEMD_STARTED_AGAIN and keepers:
-        first.append("To go on leaving: first stop " + " and ".join(keepers) + ", or take the Upholds= line for the "
-                     "forge out of " + ("it" if len(keepers) == 1 else "them") + ", or the forge is started again after "
-                     "every stop. What systemd holds for " + ("it" if len(keepers) == 1 else "them") + " shows with: "
-                     "systemctl --user cat " + " ".join(shlex.quote(x) for x in keepers))
+        first.append("To go on leaving: " + keepers_step(keepers))
     elif SYSTEMD_STARTED_AGAIN:
         first.append("To go on leaving: first find what starts the forge again (a service, a timer or a script on this "
                      "computer that is not the skill's) and take that off, or uninstall run again ends the same way.")
@@ -7055,6 +7060,15 @@ def cmd_uninstall(args):
                             f", and {'its file' if len(there) == 1 else 'their files'} " + " and ".join(there)
                             if there else ", with no file of it left"))
                         kept_files.update(there)
+            # M254 (G1.36): while a unit that runs keeps the forge up, systemd starts the forge again at once after a
+            # stop, and a read that fell between the two would say stopped: nothing is told off, nothing removed.
+            keepers = kept_up_by(SERVICE) if only is None or None in only else []
+            if keepers:
+                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                say(f"Not now: systemd names what keeps the forge up, and starts the forge again after every stop: "
+                    f"{', '.join(keepers)}. Nothing was stopped and nothing was removed.\nTo go on leaving: "
+                    f"{keepers_step(keepers)}\nThen run uninstall again: {again}")
+                return 3
             units = systemd_off(p, only) if only is None or only else []
             if any(answer != "stopped" for _, answer, _, _ in units):
                 said, no_bus = [], False

@@ -472,8 +472,11 @@ class Home:
         # a stop it comes back from (0, MADE UP: the same process, still there), or None: it does not come back.
         # main_pid: the forge's main process while it runs. upheld_by: what `show -p UpheldBy` answers for the forge (the property's form is
         # systemd 255's own, read empty on a machine; a name in it is MADE UP for the test), or None: a systemd before
-        # 249, which has no such property and answers nothing, code 0.
-        self.started_again, self.main_pid, self.upheld_by = None, 2162, ""
+        # 249, which has no such property and answers nothing, code 0. upheld_late: systemd names it only once the
+        # forge was stopped (a unit that came in between; MADE UP). stopped_reads: how many reads after such a stop say
+        # inactive before the forge runs again (M254: the instant between the two; read in the code, not seen).
+        self.started_again, self.main_pid, self.upheld_by, self.upheld_late = None, 2162, "", False
+        self.stopped_reads, self.gap = 0, 0
         # G1.24: the user manager's bus (busctl), answering from the unit files on disk as sd_standin_unit reads them.
         # bus_answer: (code, stdout) every busctl call answers instead, when set; bus_starts: the start lines every
         # ExecStart read gives instead, when set (a manager that parsed something other than what was meant).
@@ -776,11 +779,14 @@ class Home:
                     return subprocess.CompletedProcess(cmd, 0, f"MainPID={self.main_pid if there else 0}\n", "")
                 elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "UpheldBy"] and len(cmd) == 6:
                     return subprocess.CompletedProcess(cmd, 0, "" if self.upheld_by is None else
-                                                       f"UpheldBy={self.upheld_by}\n", "")
+                                                       f"UpheldBy={'' if self.upheld_late else self.upheld_by}\n", "")
                 elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "ActiveState"] and len(cmd) == 6:
                     u = cmd[3]
                     if self.show_answer is not None:
                         return subprocess.CompletedProcess(cmd, self.show_answer[0], self.show_answer[1], "")
+                    if u == mirror.SERVICE and self.gap:
+                        self.gap -= 1
+                        return subprocess.CompletedProcess(cmd, 0, "ActiveState=inactive\n", "")
                     if u in self.stopping:
                         self.stopping[u] -= 1
                         if self.stopping[u] <= 0:
@@ -850,6 +856,7 @@ class Home:
             self.stopping[u] = self.stop_reads
         if u == mirror.SERVICE and u in self.units_up and self.started_again is not None:
             self.main_pid += self.started_again
+            self.upheld_late, self.gap = False, self.stopped_reads
         else:
             self.units_up.discard(u)
 
@@ -1906,7 +1913,7 @@ class G1(unittest.TestCase):
                 def leave(*more):
                     """uninstall once more with the units up as setup leaves them: its lines from "Not now" on."""
                     h.stopping.clear()
-                    h.main_pid = 2162
+                    h.main_pid, h.upheld_late = 2162, True      # named before the stop, it is M254's (G1.36)
                     h.units_up |= {mirror.SERVICE, timer}
                     rc, out = quiet(mirror.main, ["uninstall", *more])
                     self.assertEqual(rc, 3, out)
@@ -1973,13 +1980,61 @@ class G1(unittest.TestCase):
                     self.assertNotIn("started it again", "\n".join(got))
                 # (6) the keeper taken off: the step as printed ends 0
                 h.stopping.clear()
-                h.started_again, h.stop_reads, h.upheld_by = None, 0, ""
+                h.started_again, h.stop_reads, h.upheld_by, h.upheld_late = None, 0, "", False
                 h.units_up |= {mirror.SERVICE, timer}
                 rc, out = quiet(mirror.main, shlex.split(step)[3:])
                 self.assertEqual(rc, 0, out)
                 self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
         finally:
             mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
+
+    def test_G1_36_uninstall_stops_nothing_while_a_running_unit_keeps_the_forge_up(self):
+        """M254 (read in the code 2026-12-12, not seen: where a unit of the person's own starts the forge again after
+        every stop, uninstall's first read can fall in the instant between the two, say stopped, and "Gone now" follows
+        while systemd starts the forge again over the files it took). Here the start lands in that instant: the read
+        after the stop says inactive once, and the forge runs again. While systemd names a running unit that keeps
+        the forge up, uninstall says so first: it names the unit and the step, tells systemd nothing, removes nothing
+        and ends 3. With the unit stopped, the step as printed ends 0."""
+        saved = mirror.system
+        mirror.system = lambda: ("linux", "x86_64")
+        keeper = "keep-the-forge.service"
+        try:
+            with Home() as h:
+                p = mirror.paths()
+                os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                self.assertTrue(mirror.install_service(p)[0])
+                self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                for x in (p["script"], p["bin"], p["settings"], p["state"]):
+                    mirror.write_file(x, "{}\n")
+                    mirror.claim(x)
+                h.units_up |= {mirror.SERVICE, mirror.SYNC_UNIT + ".timer", keeper}
+                h.started_again, h.stopped_reads, h.upheld_by = 483, 1, keeper
+                step, before, asked = mirror.own_command(p, "uninstall"), tree(h.tmp), len(h.calls)
+                rc, out = quiet(mirror.main, ["uninstall"])
+                self.assertNotIn("Gone now", out)
+                self.assertEqual(rc, 3, out)
+                lines = out.splitlines()
+                at = [i for i, l in enumerate(lines) if l.startswith("Not now: ")]
+                self.assertEqual(lines[at[0]:], [
+                    "Not now: systemd names what keeps the forge up, and starts the forge again after every stop: "
+                    f"{keeper}. Nothing was stopped and nothing was removed.",
+                    f"To go on leaving: first stop {keeper}, or take the Upholds= line for the forge out of it, or the "
+                    "forge is started again after every stop. What systemd holds for it shows with: systemctl --user "
+                    f"cat {keeper}", f"Then run uninstall again: {step}"], out)
+                self.assertEqual(tree(h.tmp), before, "something was removed or made")
+                told = [c for c in h.calls[asked:] if c[:1] in (["systemctl"], ["loginctl"])
+                        and [x for x in c[1:] if not x.startswith("-")][:1] not in (["show"], ["is-enabled"],
+                                                                                    ["show-user"])]
+                self.assertEqual(told, [], "systemd was told something")
+                self.assertEqual(h.main_pid, 2162, "the forge was stopped")
+                # a named unit that does not run keeps nothing up; with it stopped, the step as printed goes on
+                h.units_up.discard(keeper)
+                h.started_again = None
+                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                self.assertEqual(rc, 0, out)
+                self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
+        finally:
+            mirror.system = saved
 
     def test_G1_16_on_a_mac_with_no_login_session_setup_says_so_in_the_persons_words(self):
         """M58 (a Mac test account, 2026-11-23): setup over ssh into an account that is not logged in at the Mac's
@@ -14518,6 +14573,7 @@ class G6Words(unittest.TestCase):
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
+                "keepers_step",                                                  # (what to take off first: G1.35, G1.36)
                 "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
