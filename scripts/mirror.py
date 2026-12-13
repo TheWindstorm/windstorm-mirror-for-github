@@ -307,6 +307,9 @@ def state_wrong(st):
         v = st.get(k)
         if v is not None and not (isinstance(v, dict) and all(isinstance(x, dict) for x in v.values())):
             return f"'{k}' entry"
+    v = st.get("way_back")                          # M103: the mark of an upgrade's way back that is still owed
+    if v is not None and not (isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("from", "to", "why"))):
+        return "'way_back' entry"
     return None
 
 
@@ -6744,14 +6747,67 @@ def wait_stopped(p, port, seconds=30):
     return kind
 
 
+def rollback_dir(p):
+    return os.path.join(p["data"], "upgrade-rollback")
+
+
+def way_back(p, st):
+    """M103 (G9.1): after an upgrade that failed, the old forge, its settings file and its database as it was are put
+    back, and only once the stop wait says the forge has stopped (wait_stopped's own rule: no listener on the port and
+    no process of ours): a forge that still runs would have the old database written under it. Anything else copies
+    nothing, keeps the copy made before the upgrade and the mark in the state, and ends on the one next step;
+    upgrade-forge, run again, comes back here first. True when the forge is as it was before the upgrade."""
+    b, rollback = st["way_back"], rollback_dir(p)
+    failed = f"The upgrade to Gitea {b['to']} failed: {b['why']}. "
+    backup = f" The backup is at {st.get('last_backup')}."
+    service(p, "stop")
+    gone = wait_stopped(p, st["port"])
+    if gone != "stopped":
+        seen, first = {
+            "running": ("the forge was told to stop, and still ran at the end of the wait", ""),
+            "other": (f"the forge has stopped, and another program holds its port 127.0.0.1:{st['port']}",
+                      "end that program, or give it another port; then "),
+        }.get(gone, ("whether the forge has stopped could not be read", ""))
+        say(f"{failed}The way back to Gitea {b['from']} is not made yet: {seen}. Nothing was copied back, and the "
+            f"database and the settings file as they were before the upgrade are kept in {rollback}."
+            f"{backup} The one next step: {first}run upgrade-forge "
+            f"again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
+        return False
+    shutil.copy2(os.path.join(rollback, "gitea.db"), os.path.join(p["forge"], "data", "gitea.db"))
+    shutil.copy2(os.path.join(rollback, "app.ini"), p["app_ini"])
+    st["gitea"] = b["from"]
+    del st["way_back"]
+    save_state(p, st)
+    service(p, "start")
+    try:
+        back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
+    except DoorShut:
+        back = False
+    say(failed + (f"The old forge, Gitea {b['from']}, is back with its database as it was before."
+                  if back else f"The old forge, Gitea {b['from']}, was put back but does not answer yet; run status.")
+        + backup)
+    return True
+
+
 def cmd_upgrade_forge(args):
     """G9.1: only to the version this release pins; a backup first; the binary checksum-checked; started and
-    checked; on any failure the old binary and the database as it was are put back."""
+    checked; on any failure the old binary and the database as it was are put back (way_back)."""
     p = paths()
     st = load_state(p)
     if not st.get("port"):
         say("Run setup first.")
         return 2
+    if st.get("way_back"):                          # M103: an upgrade's way back comes before anything else
+        ok, why = take_lock(p)
+        if not ok:
+            say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
+            return 3
+        try:
+            if way_back(p, st):
+                shutil.rmtree(rollback_dir(p), ignore_errors=True)
+        finally:
+            drop_lock(p)
+        return 1
     cur, new = st.get("gitea") or GITEA_VERSION, GITEA_VERSION
     if vt(cur) == vt(new):
         say(f"The forge runs Gitea {cur}, the version this release pins. Nothing to do.")
@@ -6769,7 +6825,7 @@ def cmd_upgrade_forge(args):
     if not ok:
         say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
         return 3
-    rollback = os.path.join(p["data"], "upgrade-rollback")
+    rollback = rollback_dir(p)
     try:
         say(f"upgrade-forge: Gitea {cur} to {new}. First, a backup.")
         claim(os.path.join(p["data"], "backups"), "tree:other")
@@ -6827,21 +6883,9 @@ def cmd_upgrade_forge(args):
                 why = ("another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read") + ", so nothing was sent to it"
         if why:
-            service(p, "stop")
-            wait_stopped(p, st["port"])
-            shutil.copy2(os.path.join(rollback, "gitea.db"), db)
-            shutil.copy2(os.path.join(rollback, "app.ini"), p["app_ini"])
-            st["gitea"] = cur
+            st["way_back"] = {"from": cur, "to": new, "why": why, "at": now_utc()}
             save_state(p, st)
-            service(p, "start")
-            try:
-                back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
-            except DoorShut:
-                back = False
-            say(f"The upgrade to Gitea {new} failed: {why}. "
-                + (f"The old forge, Gitea {cur}, is back with its database as it was before."
-                   if back else f"The old forge, Gitea {cur}, was put back but does not answer yet; run status.")
-                + f" The backup is at {st.get('last_backup')}.")
+            way_back(p, st)
             return 1
         st["upgraded"] = {"from": cur, "to": new, "at": now_utc(), "backup": st.get("last_backup")}
         save_state(p, st)
@@ -6849,7 +6893,8 @@ def cmd_upgrade_forge(args):
         say(f"The forge runs Gitea {new} now. The backup made first is at {st.get('last_backup')}; "
             f"the old binary is kept at {old_bin} until uninstall.")
     finally:
-        shutil.rmtree(rollback, ignore_errors=True)
+        if not st.get("way_back"):                  # M103: the one copy the way back needs is never removed before it
+            shutil.rmtree(rollback, ignore_errors=True)
         drop_lock(p)
     return cmd_status(args)
 

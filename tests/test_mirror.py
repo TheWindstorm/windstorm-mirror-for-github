@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -12823,6 +12824,107 @@ class G9(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["upgrade-forge"])
             self.assertEqual(rc, 2)
             self.assertIn("A forge is never moved back", out)
+
+    def way_back_held(self, stack):
+        """The world of rows M103, M259 and M260: a forge of 28.3.0 with one copy; upgrade-forge brings the real 28.4.0,
+        which migrates the database, starts, and answers as a version it should not be, so the upgrade fails. `stop`
+        says what the way back's stop does: "held" keeps the new forge's process still (it does not stop, and the
+        bytes of its database can be compared), "ends" ends it. `at_stop` and `at_start` are called there."""
+        if not real_gitea():
+            if os.environ.get("WSM_REQUIRE_GITEA"):
+                raise AssertionError(gitea_required_words())
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        with pinned("28.3.0", PINS_28_3):
+            w = stack.enter_context(World(self))
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+        site = ServeFile(fread_bytes(real_gitea()))
+        stack.callback(site.close)
+        os.environ["WSM_GITEA_BASE"] = site.url
+        stack.callback(os.environ.pop, "WSM_GITEA_BASE", None)
+        x = types.SimpleNamespace(w=w, stops=0, stop="held", held=None, migrated=None, at_stop=None, at_start=None,
+                                  db=os.path.join(w.p["forge"], "data", "gitea.db"),
+                                  kept=os.path.join(w.p["data"], "upgrade-rollback"))
+        real_service, real_call, real_wait = mirror.service, mirror.Forge.call, mirror.wait_stopped
+        waits, x.real_wait = real_wait.__defaults__, real_wait
+
+        def service(p, verb):                       # stops 1 and 2: the backup's and the upgrade's; 3: the way back's
+            x.stops += verb == "stop"
+            if verb == "stop" and x.stops == 3 and x.stop == "held":
+                w.home.forge_follows, x.held = False, w.home.procs[-1]
+                x.held.send_signal(signal.SIGSTOP)
+                x.migrated = fread_bytes(x.db)
+            if verb == "start" and not w.home.forge_follows:     # a start here comes after the copies back
+                self.assertTrue(fread_bytes(x.db) == x.migrated, "the database was written under a forge that runs")
+            if verb == "start" and x.at_start:
+                x.at_start()
+            got = real_service(p, verb)
+            if verb == "stop" and x.stops >= 3 and x.at_stop:
+                x.at_stop()
+            return got
+
+        def call(self_, method, path, *a, **k):              # the new forge answers, and not as what it should be
+            got = real_call(self_, method, path, *a, **k)
+            return (200, {"version": "28.4.0-other"}) if path == "/version" and x.stops == 2 else got
+
+        def let_go():
+            w.home.forge_follows = True
+            if x.held:
+                with contextlib.suppress(ProcessLookupError):
+                    x.held.send_signal(signal.SIGCONT)
+
+        def undo():
+            mirror.service, mirror.Forge.call, mirror.wait_stopped = real_service, real_call, real_wait
+            real_wait.__defaults__ = waits
+            let_go()
+        x.let_go = let_go
+        stack.callback(undo)
+        mirror.service, mirror.Forge.call, real_wait.__defaults__ = service, call, (3,)
+        return x
+
+    def test_G9_1_the_way_back_copies_nothing_until_the_forge_has_stopped(self):
+        """M103 (read in 0.1.0's code, 2026-11-24): after an upgrade that failed, the way back told the forge to stop
+        and copied the old database back without reading whether it had. Here a real new forge, on the database it has
+        just migrated, does not stop: nothing is copied back, on "running", on "another program" and on "could not be
+        read"; the copy made before is kept; and upgrade-forge, run again once the forge stops, makes the way back."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w = x.w
+
+            def nothing_back(out, seen):
+                self.assertTrue(fread_bytes(x.db) == x.migrated, "the database was written under a forge that runs")
+                self.assertFalse(fread_bytes(os.path.join(x.kept, "gitea.db")) == x.migrated,
+                                 "the two databases are one: this shows nothing")
+                self.assertIn(f"The way back to Gitea 28.3.0 is not made yet: {seen}. Nothing was copied back", out)
+                self.assertIn(f"are kept in {x.kept}.", out)
+                self.assertIn(mirror.own_command(w.p, "upgrade-forge"), out.strip().splitlines()[-1])
+                self.assertNotIn("is back", out)
+                self.assertEqual(mirror.load_json(w.p["state"], {})["way_back"]["from"], "28.3.0")
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            self.assertIn("The upgrade to Gitea 28.4.0 failed: the new forge says it is 28.4.0-other, not 28.4.0.", out)
+            running = "the forge was told to stop, and still ran at the end of the wait"
+            nothing_back(out, running)
+            for kind, seen in (("other", f"the forge has stopped, and another program holds its port 127.0.0.1:{w.port}"),
+                               ("unread", "whether the forge has stopped could not be read"), ("running", running)):
+                mirror.wait_stopped = (lambda *a, kind=kind, **k: kind) if kind != "running" else x.real_wait
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual(rc, 1, (kind, out))
+                nothing_back(out, seen)
+            # The forge stops now: run again, upgrade-forge makes the way back, and the next run upgrades as ever.
+            x.let_go()
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+            self.assertEqual(forge_version(w), "28.3.0")
+            self.assertNotIn("way_back", mirror.load_json(w.p["state"], {}))
+            self.assertFalse(os.path.exists(x.kept))
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(forge_version(w), "28.4.0")
 
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:

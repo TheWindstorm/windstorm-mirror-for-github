@@ -1698,7 +1698,7 @@
    "codon": "G9.1",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G9_1_the_way_back_copies_nothing_until_the_forge_has_stopped",
    "stand_in": "the service manager (the suite stops and starts the forge itself where the service would)",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault can lose a person's things on an ordinary road (upgrade's way back; read in the code, not met), so it holds 0.1.2. By the maintainer's word, 2026-12-11: no road reaches it while the pinned Gitea is 28.4.0 (setup installs exactly the pin, and upgrade-forge says \"Nothing to do\" before it stops anything), so it holds the release that first pins a Gitea newer than 28.4.0, and no release before it; until it is built the suite fails if the pin moves (codon T15).",
    "seen": "2026-11-24, read in 0.1.0's code before its tag by the skill's owner, not met by a person: when an upgrade fails after the new forge was started, upgrade-forge stops the service, waits, and copies the database and the settings file back without reading the wait's answer, so a new forge that has not stopped by then has the old database written under it. No one on 0.1.0 can reach that road: 0.1.0 pins Gitea 28.4.0 and setup installs exactly the pin, so upgrade-forge says \"Nothing to do\" before it stops anything; the road opens with the first release that pins a newer Gitea.",
