@@ -6885,6 +6885,100 @@ class G6(unittest.TestCase):
             self.assertEqual(said.count("gone from GitHub"), said.count(words), said)      # never one cause alone
             self.assertIn("\ncopies: your keys show 1 on GitHub, 1 copied, 0 behind, 0 unreadable\n", said)
 
+    def test_G6_46_status_names_the_version_the_syncs_run_when_it_is_not_its_own(self):
+        """M269: an update of the plugin leaves the copy the syncs run as it was. status, run from the newer copy, said
+        no problem. Each state of the installed copy is made in the file itself; it is read, never run."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, here = w.p, os.path.abspath(mirror.__file__)
+            whole = fread_bytes(p["script"])
+            line = f'VERSION = "{mirror.VERSION}"'.encode()
+            self.assertEqual(whole.count(b"\n" + line + b"\n"), 1)
+
+            def status():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if p["script"] in x and "first copy:" not in x], out
+
+            def put(data):
+                with open(p["script"], "wb") as f:
+                    f.write(data)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)                  # the same version: not a word
+
+            # older, as after an update of the plugin: were it run, it would leave a file behind
+            ran = os.path.join(w.home.tmp, "ran")
+            old = whole.replace(line, b'VERSION = "0.0.9"' + f"\nopen({ran!r}, 'w').close()".encode())
+            put(old)
+            step = f"python3 -I {shlex.quote(here)} setup"
+            want = (f"problem: the syncs run version 0.0.9 of this skill (the copy setup made, {p['script']}), and this "
+                    f"is {mirror.VERSION}: an update of the plugin does not change that copy. The one next step: run "
+                    f"setup with this version, which puts it there and keeps every copy: {step}")
+            rc, said, out = status()
+            self.assertEqual((rc, said), (1, [want]), out)
+            self.assertFalse(os.path.exists(ran), "status ran the installed copy")
+            self.assertEqual(fread_bytes(p["script"]), old, "status changed the installed copy")
+            rc, out = quiet(mirror.main, ["setup"])                     # the step as printed, its word and no more
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(fread_bytes(p["script"]), whole)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            self.assertIn("1 copied, 0 behind", out)
+
+            # a forge this version does not take as it is: setup would stop, so upgrade-forge comes first
+            put(old)
+            st = mirror.load_json(p["state"], {})
+            mirror.save_state(p, dict(st, gitea="28.3.0"))
+            rc, said, out = status()
+            mirror.save_state(p, st)
+            self.assertEqual((rc, len(said)), (1, 1), out)
+            self.assertTrue(said[0].endswith("The one next step: move the forge with this version, which makes a backup "
+                                             f"first: python3 -I {shlex.quote(here)} upgrade-forge ; then run setup with "
+                                             f"it: {step}"), said[0])
+
+            # a path that is not printed as it is gives no line to paste
+            from unittest import mock
+            odd = os.path.join(w.home.tmp, "a`b", "mirror.py")
+            with mock.patch.object(mirror, "__file__", odd):
+                rc, said, out = status()
+            self.assertEqual((rc, len(said)), (1, 1), out)
+            self.assertNotIn("`", said[0])
+            self.assertTrue(said[0].endswith("which puts it there and keeps every copy (the path of this version's file "
+                                             "is not printed as it is, so no line is given)"), said[0])
+
+            # newer, as after a self-update: no problem, and the plugin's own setup is said to put the older one back
+            put(whole.replace(line, b'VERSION = "99.0.0"'))
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, [
+                f"note: the syncs run version 99.0.0 of this skill (the copy setup made, {p['script']}), newer than "
+                f"this one, {mirror.VERSION}. Setup run with this one would put the older version back: update the "
+                "plugin first"]), out)
+
+            # three reads that give no version: each said as what it is, with the one step that mends it
+            why = {"not there": "is not there, so no sync can run",
+                   "a link to nothing": "could not be read (it is a link to a file that is not there), so which version "
+                                        "the syncs run is not known",
+                   "no version in it": "could not be read (no version is in it), so which version the syncs run is not "
+                                       "known"}
+            for world in why:
+                with self.subTest(world=world):
+                    os.remove(p["script"])
+                    if world == "a link to nothing":
+                        os.symlink(os.path.join(w.home.tmp, "nowhere"), p["script"])
+                    elif world == "no version in it":
+                        put(b"print(1)\n")
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (1, [
+                        f"problem: the copy of this skill the syncs run, {p['script']}, {why[world]}. The one next step: "
+                        f"run setup with this version, which puts it there and keeps every copy: {step}"]), out)
+                    self.assertEqual(quiet(mirror.main, ["setup"])[0], 0)
+                    self.assertEqual(fread_bytes(p["script"]), whole)
+                    self.assertFalse(os.path.islink(p["script"]))
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
@@ -6923,7 +7017,8 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn("copies: your keys show 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
             self.assertNotIn("problem:", out)
-            # b cannot be fetched any more; c's copy is changed behind the skill's back; a's last refresh is old.
+            # b cannot be fetched any more; c's copy is changed behind the skill's back; a was last seen current by a
+            # sync an hour ago (M273: its last refresh alone being old is a project with no push, and no problem).
             shutil.rmtree(os.path.join(w.gh_root, "someone", "b.git"))
             w.gh.touch("someone/b")
             self.assertEqual(w.sync()[0], 1)
@@ -6931,7 +7026,7 @@ class G6(unittest.TestCase):
             w.forge_push(cache, "someone--c", "refs/heads/main:refs/heads/extra")
             st = mirror.load_json(w.p["state"], {})
             a = next(r for r in st["repos"].values() if r["full_name"] == "someone/a")
-            a["last_good"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+            a["last_good"] = a["unchanged_at"] = mirror.stamp_of(time.time() - 3600)
             mirror.save_state(w.p, st)
             rc, out = status()
             self.assertEqual(rc, 1)
@@ -7027,6 +7122,177 @@ class G6(unittest.TestCase):
                 self.assertTrue(lines[at[0]].startswith(f"problem: someone/alpha: not refreshed since {good}; "), out)
                 self.assertTrue(lines[at[0]].endswith(":"), lines[at[0]])
                 self.assertEqual(lines[at[0] + 1], "    " + cmd, out)
+
+    def test_G6_49_a_quiet_project_is_not_called_behind(self):
+        """M273 (found 2026-12-13): a project with no new push is read as unchanged by each sync, and status called its
+        copy behind once its last real refresh was older than twice the interval. The kept times are moved back here, as
+        an hour's waiting would; the syncs are real, against the suite's GitHub."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            for r in w.gh.repos.values():                       # last pushed two hours ago
+                r["pushed_at"] = mirror.stamp_of(time.time() - 7200)
+            self.assertEqual(w.first_sync()[0], 0)
+            p, hour = w.p, 3600
+
+            def back(seconds, *only):
+                """Every time the state keeps, or only these, moved back."""
+                st = mirror.load_json(p["state"], {})
+
+                def move(d):
+                    for k, v in d.items():
+                        if isinstance(v, dict):
+                            move(v)
+                        elif k != "pushed_at" and (not only or k in only) and isinstance(v, str) and mirror.epoch_of(v):
+                            d[k] = mirror.stamp_of(mirror.epoch_of(v) - seconds)
+                move(st)
+                mirror.save_state(p, st)
+
+            def said():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, sum("older than twice the sync interval" in x for x in out.splitlines()), out
+
+            # no sync since: the line is right, for each copy (a timer that stopped)
+            back(hour)
+            self.assertEqual(said()[:2], (1, 2))
+            # a sync reads both as unchanged: they are current, and an hour later with no sync since they are not
+            rc, out = w.sync()
+            self.assertIn("0 copied now, 2 unchanged, 0 problem(s)", out)
+            rc, n, out = said()
+            self.assertEqual((rc, n), (0, 0), out)
+            self.assertIn("2 copied, 0 behind, 0 unreadable", out)
+            back(hour)
+            rc, n, out = said()
+            self.assertEqual((rc, n), (1, 2), out)
+            self.assertIn("2 copied, 2 behind", out)
+
+            # a sync that took two hours and ended now: what it did first is as current as what it did last; half an hour
+            # after its end, with no sync since, none is
+            ago = lambda seconds: mirror.stamp_of(time.time() - seconds)
+            for name, times in (("refreshed", {"last_good": ago(2 * hour - 60), "unchanged_at": ""}),
+                                ("unchanged", {"last_good": ago(9 * hour), "unchanged_at": ago(2 * hour - 60)})):
+                with self.subTest(first=name):
+                    self.assertEqual(w.sync()[0], 0)
+                    st = mirror.load_json(p["state"], {})
+                    self.assertLess(mirror.epoch_of(st["last_sync"]["at"]) - mirror.epoch_of(st["last_sync"]["began"]), 600)
+                    next(iter(st["repos"].values())).update(times)
+                    st["last_sync"]["began"] = ago(2 * hour)
+                    mirror.save_state(p, st)
+                    rc, n, out = said()
+                    self.assertEqual((rc, n), (0, 0), out)
+                    # one that this sync did not come to (it stopped before) is as old as it was
+                    st = mirror.load_json(p["state"], {})
+                    list(st["repos"].values())[1].update(last_good=ago(3 * hour), unchanged_at="")
+                    mirror.save_state(p, st)
+                    self.assertEqual(said()[:2], (1, 1))
+                    back(31 * 60)
+                    self.assertEqual(said()[:2], (1, 2))
+
+            # while a sync runs its own time is not counted, and one that finishes no project for two hours is named with
+            # its process and the one step; then the age counts again. A number another program has now is no sync
+            lock, held = os.path.join(p["data"], "sync.lock"), []
+
+            def runs(start, *argv):
+                c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", *argv])
+                held.append(c)
+                with open(lock, "w") as f:
+                    f.write(str(c.pid))
+                os.utime(lock, (time.time() - start, time.time() - start))
+                return c.pid
+            try:
+                self.assertEqual(w.sync()[0], 0)
+                back(hour + 60)
+                self.assertEqual(said()[:2], (1, 2))
+                runs(hour, p["script"], "sync", "--from-timer")
+                rc, n, out = said()
+                self.assertEqual((rc, n), (0, 0), out)
+                self.assertNotIn("a sync runs since", out)
+                runs(hour, "another program")
+                self.assertEqual(said()[:2], (1, 2))
+                held[-1].kill()
+                held[-1].wait()
+                self.assertEqual(said()[:2], (1, 2))
+
+                back(hour)
+                start = time.time() - 2 * hour - 60
+                pid = runs(2 * hour + 60, p["script"], "sync", "--from-timer")
+                rc, n, out = said()
+                when = mirror.local_time(mirror.stamp_of(start))
+                self.assertEqual((rc, n), (1, 2), out)
+                self.assertIn(f"problem: a sync runs since {when} (process {pid}) and has finished no project since {when}, "
+                              "longer than the 2 hours this tool gives it; no other sync starts while it runs. The one next "
+                              f"step: end it with kill {pid} ; the next timed sync starts by itself and does that project "
+                              "again", out.splitlines())
+                # it began a project an hour ago: that is a step
+                st = mirror.load_json(p["state"], {})
+                first, second = st["repos"].values()
+                first["copying_since"] = ago(hour)
+                mirror.save_state(p, st)
+                rc, n, out = said()
+                self.assertNotIn("a sync runs since", out)
+                self.assertEqual(n, 0, out)
+                first["copying_since"] = ""
+                mirror.save_state(p, st)
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
+            # the owner's list could not be read: nothing is called unchanged, and the problem is said
+            back(hour)
+            w.gh.key = "ghkey-" + "e5" * 10                                 # the key stops working on GitHub
+            self.assertNotEqual(w.sync()[0], 0)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, out.count(": not refreshed since ")), (1, 2), out)
+
+    def test_G6_50_the_project_being_copied_is_not_called_stopped(self):
+        """M274 (found 2026-12-13): a sync writes when it starts on a project and takes that away when the copy is done;
+        status read it as a copy cut short even while that sync was at work on it."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, lock, held = w.p, os.path.join(w.p["data"], "sync.lock"), []
+            ago = lambda seconds: mirror.stamp_of(time.time() - seconds)
+
+            def at_work(since, **more):
+                """alpha as a sync keeps it that began on it then."""
+                st = mirror.load_json(p["state"], {})
+                next(iter(st["repos"].values())).update(copying_since=ago(since), **more)
+                mirror.save_state(p, st)
+
+            def said():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if x.startswith("problem: someone/alpha")], out
+            stopped = lambda: [f"problem: someone/alpha: a copy was stopped part-way at "
+                               f"{next(iter(mirror.load_json(p['state'], {})['repos'].values()))['copying_since']}; the next sync "
+                               "does it again"]
+            try:
+                at_work(600)                                                # no sync runs: that one was cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                held.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", p["script"], "sync"]))
+                with open(lock, "w") as f:
+                    f.write(str(held[0].pid))
+                os.utime(lock, (time.time() - 1200, time.time() - 1200))
+                rc, lines, out = said()                                     # the sync that runs began on it 10 minutes ago
+                self.assertEqual((rc, lines), (0, []), out)
+                self.assertIn("2 copied, 0 behind", out)
+                at_work(1800)                                               # begun before that sync: cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                at_work(600, last_good="")                                  # its first copy: not stopped, and not there yet
+                self.assertEqual(said()[:2], (1, ["problem: someone/alpha: never copied yet"]))
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
 
     def test_G6_2_a_copy_that_cannot_refresh_is_never_shown_as_current(self):
         fresh = mirror.now_utc()

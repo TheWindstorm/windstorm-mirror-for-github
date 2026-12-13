@@ -4748,6 +4748,7 @@ def sync(p, args):
             "starts by itself once there is enough.")
         return 1
     state = st.setdefault("repos", {})
+    began = now_utc()
     found, problems, report, calls = {}, [], [], 0
     complete = set()
     for owner, meta in owners.items():
@@ -4872,6 +4873,7 @@ def sync(p, args):
                 and rec.get("full_name") == r["full_name"] and r.get("pushed_at")
                 and rec.get("pushed_at") == r["pushed_at"] and r["pushed_at"] < rec.get("fetched_from", "")):
             unchanged += 1
+            rec["unchanged_at"] = now_utc()         # M273: as good a time as a refresh, for the copy's age
             continue
         rec.update(owner=owner, full_name=r["full_name"], gone_since="", copying_since=now_utc())
         save_state(p, st)
@@ -4884,7 +4886,8 @@ def sync(p, args):
         except HardStop as e:
             rec["problem"] = "cannot refresh: the sync stopped"
             rec.pop("copying_since", None)
-            st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": done, "problems": 1, "stopped": str(e)}
+            st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "problems": 1,
+                               "stopped": str(e)}
             save_state(p, st)
             say(f"STOPPED: {e}")
             return 1
@@ -4903,7 +4906,7 @@ def sync(p, args):
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
             report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
-    st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": done, "unchanged": unchanged,
+    st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
         st["last_full_pass"] = now_utc()
@@ -5593,17 +5596,59 @@ SKILL_REPO = "TheWindstorm/windstorm-mirror-for-github"
 KEY_SHAPE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})")
 
 
-def copy_state(rec, forge_refs, max_age):
-    """(current, why): G6.1 and G6.2. A copy is current only when its last good refresh is recent, nothing
-    stopped it, and the forge holds exactly the branches and tags GitHub last showed. There is no pardon."""
-    if rec.get("copying_since"):
+SYNC_STILL = 2 * 3600       # seconds a running sync may finish no project before status names it
+
+
+def sync_running(p):
+    """(its process number, since when) of a sync of this skill that runs now, or None: the lock names a process whose
+    own command line, read now, is a sync (one that is gone, or a number another program has now, is not)."""
+    pid = lock_holder(p)
+    if pid == "unknown":
+        return None
+    try:
+        since = os.stat(os.path.join(p["data"], "sync.lock")).st_mtime
+        args = mac_proc(pid)[2].split() if system()[0] == "darwin" else linux_proc(pid)[2]
+    except (OSError, DoorUnread):
+        return None
+    return (pid, since) if "sync" in args and any(a.endswith("mirror.py") for a in args) else None
+
+
+def sync_still_line(st, running, now):
+    """M273: a problem when the sync that runs has finished no project for SYNC_STILL, or None. Each project's start is
+    in the state before its copy begins, so the newest of those times is its last step."""
+    pid, since = running
+    steps = [epoch_of(rec.get(k)) for rec in (st.get("repos") or {}).values() for k in ("copying_since", "last_good")]
+    last = max([since, *[x for x in steps if x <= now]])
+    if now - last < SYNC_STILL:
+        return None
+    return (f"a sync runs since {local_time(stamp_of(since))} (process {pid}) and has finished no project since "
+            f"{local_time(stamp_of(last))}, longer than the {SYNC_STILL // 3600} hours this tool gives it; no other sync "
+            f"starts while it runs. The one next step: end it with kill {pid} ; the next timed sync starts by itself and "
+            "does that project again")
+
+
+def copy_seen(rec, last_sync):
+    """M273: when a sync last saw this copy current, refreshed or read as unchanged on GitHub; for the last sync's own
+    work that is when it ended, so the time a sync takes is never counted against the projects it did first."""
+    seen = max(epoch_of(rec.get("last_good")), epoch_of(rec.get("unchanged_at")))
+    began = epoch_of((last_sync or {}).get("began"))
+    return max(seen, epoch_of(last_sync.get("at"))) if began and seen >= began else seen
+
+
+def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None):
+    """(current, why): G6.1 and G6.2. A copy is current only when a sync saw it current not long ago (M273), nothing
+    stopped it, and the forge holds exactly the branches and tags GitHub last showed. There is no pardon. `as_of`:
+    the time its age is counted to: now, or the start of a sync that runs."""
+    if rec.get("copying_since") and not (as_of and epoch_of(rec["copying_since"]) >= int(as_of)):     # not the one at work
         return False, f"a copy was stopped part-way at {rec['copying_since']}; the next sync does it again"
     if rec.get("problem"):              # the reason, and since when the copy stands still (never "current")
         return False, (f"not refreshed since {rec['last_good']}; " if rec.get("last_good") else "") + rec["problem"]
     if not rec.get("last_good"):
         return False, "never copied yet"
-    if time.time() - epoch_of(rec["last_good"]) > max_age:
-        return False, f"last good refresh {rec['last_good']}, older than twice the sync interval"
+    seen = copy_seen(rec, last_sync)
+    if (as_of or time.time()) - seen > max_age:
+        what = "last good refresh" if seen == epoch_of(rec["last_good"]) else "last read as current"
+        return False, f"{what} {stamp_of(seen)}, older than twice the sync interval"
     held = {written(r): s for r, s in (forge_refs or {}).items() if not r.startswith("refs/heads/kept/")}
     if rec.get("left_out") and held == {r: s for r, s in (rec.get("refs") or {}).items() if not written_not_text(r)}:
         return False, not_text_line(rec["left_out"])        # M120: true, and said once; behind, never "not refreshed"
@@ -5777,6 +5822,48 @@ def cmd_expose(args):
     return 0
 
 
+def installed_version(path):
+    """M269 (G6.46): the version of the tool's file at `path`, read in its text and never run: ('read', the version),
+    ('not there', None), or ('could not be read', why)."""
+    answer, data = open_kept(path)
+    if answer != "read":
+        return answer, data
+    m = re.search(rb'^VERSION = "(\d+\.\d+\.\d+)"', data, re.M)
+    return ("read", m.group(1).decode("ascii")) if m else ("could not be read", "no version is in it")
+
+
+def syncs_copy_line(p):
+    """M269 (G6.46): (a problem, a note), each None or one line, on the copy of the tool the syncs run. Setup put it
+    there, and an update of the plugin does not change it, so the copy status runs from may be another version. The
+    step names the file that runs now: the installed copy's own setup would leave it as it is."""
+    here = os.path.abspath(__file__)
+    if os.path.abspath(p["script"]) == here:
+        return None, None
+    answer, got = installed_version(p["script"])
+    if answer == "read" and vt(got) == vt(VERSION):
+        return None, None
+    if answer == "read" and vt(got) > vt(VERSION):
+        return None, (f"the syncs run version {got} of this skill (the copy setup made, {p['script']}), newer than this "
+                      f"one, {VERSION}. Setup run with this one would put the older version back: update the plugin first")
+    plain = shows_as_is(here)
+    this = f"python3 -I {shlex.quote(here)}"
+    step = "run setup with this version, which puts it there and keeps every copy"
+    forge_at = load_state(p).get("gitea")
+    if plain and forge_at and forge_at != GITEA_VERSION:        # setup stops there and names upgrade-forge
+        step = (f"move the forge with this version, which makes a backup first: {this} upgrade-forge ; then run setup "
+                f"with it: {this} setup")
+    else:
+        step += (f": {this} setup" if plain else
+                 " (the path of this version's file is not printed as it is, so no line is given)")
+    if answer == "read":
+        return (f"the syncs run version {got} of this skill (the copy setup made, {p['script']}), and this is {VERSION}: "
+                f"an update of the plugin does not change that copy. The one next step: {step}"), None
+    return (f"the copy of this skill the syncs run, {p['script']}, "
+            + ("is not there, so no sync can run" if answer == "not there" else
+               f"could not be read ({got}), so which version the syncs run is not known")
+            + f". The one next step: {step}"), None
+
+
 def cmd_status(args):
     """G6: one line per problem, then the count of copies, then the forge, the keys, the disk and the syncs."""
     p = paths()
@@ -5840,6 +5927,13 @@ def cmd_status(args):
         problems.append(f"the forge runs Gitea {(ver or {}).get('version')}, and this release pins {GITEA_VERSION}"
                         + ("; upgrade-forge moves it, with a backup first" if vt((ver or {}).get("version")) < vt(GITEA_VERSION) else ""))
     max_age = 2 * setting(s, "interval_min") * 60
+    running, as_of = sync_running(p), None
+    if running:
+        still = sync_still_line(st, running, time.time())
+        if still:
+            problems.append(still)
+        else:
+            as_of = running[1]
     copied = behind = unreadable = no_lfs = 0
     for gid, rec in sorted((st.get("repos") or {}).items(), key=lambda x: (x[1].get("full_name") or "").lower()):
         name = rec.get("full_name") or gid
@@ -5858,7 +5952,7 @@ def cmd_status(args):
             if not shut:                            # G8.7: one line says why no copy was read; not one per copy
                 problems.append(f"{name}: its copy could not be read from the forge")
             continue
-        ok, why = copy_state(rec, refs, max_age)
+        ok, why = copy_state(rec, refs, max_age, st.get("last_sync"), as_of)
         if not ok:
             behind += 1
             problems.append(f"{name}: {why}")
@@ -5921,6 +6015,11 @@ def cmd_status(args):
         if warn:
             notes.append("note: " + warn)
     phase("services read")
+    late, ahead = syncs_copy_line(p)                # M269 (G6.46): the version the syncs run, read now
+    if late:
+        problems.append(late)
+    if ahead:
+        notes.append("note: " + ahead)
     when, tproblem = next_sync()
     phase("next sync read")
     if tproblem:
