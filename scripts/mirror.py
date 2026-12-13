@@ -5716,11 +5716,12 @@ def copy_seen(rec, last_sync):
     return max(seen, epoch_of(last_sync.get("at"))) if began and seen >= began else seen
 
 
-def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None):
+def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None, began=None):
     """(current, why): G6.1 and G6.2. A copy is current only when a sync saw it current not long ago (M273), nothing
     stopped it, and the forge holds exactly the branches and tags GitHub last showed. There is no pardon. `as_of`:
-    the time its age is counted to: now, or the start of a sync that runs."""
-    if rec.get("copying_since") and not (as_of and epoch_of(rec["copying_since"]) >= int(as_of)):     # not the one at work
+    the time its age is counted to: now, or the start of a sync that runs. `began`: the start of a sync that runs, one
+    that stands still too: the project it is at is not a stopped one (M274)."""
+    if rec.get("copying_since") and not (began and epoch_of(rec["copying_since"]) >= int(began)):     # not the one at work
         return False, f"a copy was stopped part-way at {rec['copying_since']}; the next sync does it again"
     if rec.get("problem"):              # the reason, and since when the copy stands still (never "current")
         return False, (f"not refreshed since {rec['last_good']}; " if rec.get("last_good") else "") + rec["problem"]
@@ -6033,7 +6034,7 @@ def cmd_status(args):
             if not shut:                            # G8.7: one line says why no copy was read; not one per copy
                 problems.append(f"{name}: its copy could not be read from the forge")
             continue
-        ok, why = copy_state(rec, refs, max_age, st.get("last_sync"), as_of)
+        ok, why = copy_state(rec, refs, max_age, st.get("last_sync"), as_of, running and running[1])
         if not ok:
             behind += 1
             problems.append(f"{name}: {why}")

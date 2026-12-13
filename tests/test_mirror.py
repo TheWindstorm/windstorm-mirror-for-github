@@ -7472,6 +7472,18 @@ class G6(unittest.TestCase):
                 self.assertEqual(said()[:2], (1, stopped()))
                 at_work(600, last_good="")                                  # its first copy: not stopped, and not there yet
                 self.assertEqual(said()[:2], (1, ["problem: someone/alpha: never copied yet"]))
+                old, st = ago(4 * 3600), mirror.load_json(p["state"], {})
+                for rec in st["repos"].values():
+                    rec.update(last_good=old, unchanged_at="")
+                st["last_sync"] = dict(st["last_sync"], at=old, began=old)
+                mirror.save_state(p, st)
+                os.utime(lock, (time.time() - 3 * 3600, time.time() - 3 * 3600))
+                at_work(3 * 3600 - 60)                                      # that sync stands still on it: named, and not
+                rc, lines, out = said()                                     # called stopped; its copy's age is what is said
+                self.assertEqual((rc, lines), (1, [f"problem: someone/alpha: last good refresh {old}, older than twice the "
+                                                   "sync interval"]), out)
+                self.assertIn("problem: a sync runs since ", out)
+                self.assertNotIn("stopped part-way", out)
             finally:
                 for c in held:
                     c.kill()
