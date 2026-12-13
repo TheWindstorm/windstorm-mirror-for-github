@@ -307,6 +307,11 @@ def state_wrong(st):
         v = st.get(k)
         if v is not None and not (isinstance(v, dict) and all(isinstance(x, dict) for x in v.values())):
             return f"'{k}' entry"
+    v = st.get("github_list")                       # M257: the count sync kept, which status reads
+    if v is not None and not (isinstance(v, dict) and isinstance(v.get("owners"), list) and
+                              all(isinstance(x, str) for x in v["owners"]) and
+                              all(isinstance(v.get(k), int) for k in ("shown", "left_out"))):
+        return "'github_list' entry"
     return None
 
 
@@ -4770,6 +4775,8 @@ def sync(p, args):
     for gid, (owner, key, r) in found.items():
         ok, why = chosen(r["full_name"], s)
         (picked.__setitem__(gid, (owner, key, r)) if ok else skipped.append((r["full_name"], why)))
+    # M257 (G6.44): the one count sync and status both give, kept as it was read here; saved with the state below
+    st["github_list"] = {"at": now_utc(), "shown": len(found), "left_out": len(skipped), "owners": sorted(complete)}
     if s.get("include") and not picked and found:
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "
@@ -4882,7 +4889,7 @@ def sync(p, args):
     for gid, rec in state.items():
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
-            report.append(f"{rec.get('full_name')}: gone from GitHub (or no longer visible to its key); its copy is kept")
+            report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
     st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
@@ -5809,13 +5816,12 @@ def cmd_status(args):
         problems.append(f"the forge runs Gitea {(ver or {}).get('version')}, and this release pins {GITEA_VERSION}"
                         + ("; upgrade-forge moves it, with a backup first" if vt((ver or {}).get("version")) < vt(GITEA_VERSION) else ""))
     max_age = 2 * setting(s, "interval_min") * 60
-    on_gh = copied = behind = unreadable = no_lfs = 0
+    copied = behind = unreadable = no_lfs = 0
     for gid, rec in sorted((st.get("repos") or {}).items(), key=lambda x: (x[1].get("full_name") or "").lower()):
         name = rec.get("full_name") or gid
         if rec.get("gone_since"):
-            notes.append(f"note: {name} is gone from GitHub since {rec['gone_since']}; its copy is kept")
+            notes.append(f"note: {name}: {GONE_WORDS} since {rec['gone_since']}; its copy is kept")
             continue
-        on_gh += 1
         if rec.get("last_good"):
             copied += 1
         try:
@@ -5910,7 +5916,7 @@ def cmd_status(args):
         notes.append("plugin: " + PLUGIN_GONE.format(command=own_command(p, "uninstall")))
     for x in problems:
         say(f"problem: {x}")
-    say(f"copies: {on_gh} on GitHub, {copied} copied, {behind} behind, {unreadable} unreadable"
+    say(f"copies: {status_count_words(st, s)}, {copied} copied, {behind} behind, {unreadable} unreadable"
         + (f", {no_lfs} without its large files" if no_lfs else ""))
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
         "first copy: waiting for your go, which can be given once the forge answers (see the problem above)"
@@ -6359,14 +6365,31 @@ RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies cu
                     "with no key as a problem, with its step.")
 
 
+# M258 (G6.45): a list that no longer holds a project does not say which of the two it is, so both are said, always.
+GONE_WORDS = "gone from GitHub (or no longer visible to its key)"
+
+
 def github_count_words(n, read, owners):
-    """M92 (G6.40): the sync line's count of what GitHub holds. A number stands only for owners whose list was read:
-    none read is said as that, never as 0; some read names how many of how many."""
+    """M92 (G6.40): the count of sync's line and of status's. A number stands only for owners whose list was read:
+    none read is said as that, never as 0; some read names how many of how many. M257 (G6.44): the number is what
+    the keys show, and is said as that; what GitHub holds beyond them the tool cannot know."""
     if not read:
         return "nothing read from GitHub"
     if read == owners:
-        return f"{n} on GitHub"
-    return f"{n} on GitHub for {read} of {owners} owners"
+        return f"your keys show {n} on GitHub"
+    return f"your keys show {n} on GitHub for {read} of {owners} owners"
+
+
+def status_count_words(st, s):
+    """M257 (G6.44): the count the last sync that asked GitHub for its lists kept, never one made from the copies; the
+    number the person's own lists left out of it, beside it. None kept yet (no sync has asked, or the state is from a
+    release before this one) is said as that."""
+    kept = st.get("github_list")
+    if not kept:
+        return "no count from GitHub yet (a sync makes it)"
+    owners = {o.lower() for o in s.get("owners") or {}} | set(kept["owners"])
+    words = github_count_words(kept["shown"], len(kept["owners"]), len(owners))
+    return words + (f" ({kept['left_out']} of them left out by your lists, at the last count)" if kept["left_out"] else "")
 
 
 def backup_wrong(path):

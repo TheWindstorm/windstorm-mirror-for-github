@@ -4105,6 +4105,38 @@
    "codon": "G6.43",
    "seen": "2026-12-12 UTC, on Linux (Python 3.12.3), version 0.1.1's code, with made-up keys and a stand-in for GitHub, the answers typed at a pseudo-terminal. (1) The end of input (Ctrl+D) at the question uninstall --delete-copies asks, the number of copies: the command ended with Python's EOFError traceback after it had already taken the service, the program, the settings and the kept keys away. What was gone and what was kept was never said, and three empty folders of setup's stayed until uninstall was run again; no copy was touched. (2) Ctrl+D at the question key set asks: the same traceback; no key was kept and nothing was changed. (3) A key with a character in it that a web request's header cannot carry (an arrow pasted along with it), typed or piped in: a UnicodeEncodeError traceback; no key was kept and nothing was changed.",
    "promise": "Every answer at the key's question and at the number's question ends with words of the tool's own and an exit code, never a traceback: the end of input and a character no header takes among them. At the number, the words that say what is gone and what is kept are said whatever was answered, and the copies stay unless the number is right. What came in is never shown. A test gives each such answer at a terminal, and the key's through a pipe too."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#341",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G6_44_the_count_in_sync_and_in_status_is_what_the_keys_show",
+   "stand_in": "none",
+   "moved_why": "By the maintainer's word, 2026-12-12: a count that is not so, on the ordinary road of every mirror with an include list; a known false line never waits.",
+   "id": "M257",
+   "codon": "G6.44",
+   "seen": "2026-12-13 UTC, on Linux (Python 3.12.3), version 0.1.1's code, in the test suite's own world (a stand-in for GitHub, a real forge), not on a person's computer. GitHub held 3 projects of one owner, and the include list named 1. sync said \"sync: 3 on GitHub, 1 copied now\" and gave the number left out; status, right after it, said \"copies: 1 on GitHub, 1 copied, 0 behind, 0 unreadable\" and gave no number left out. Read, not seen: a key made for selected projects only shows the tool those and no others, and both lines then give what that key shows as what is on GitHub.",
+   "promise": "The count in sync and in status is the same one: how many projects your keys showed when a sync last read GitHub's lists, said as what your keys show on GitHub and never as what GitHub holds. The number your own include list and exclude patterns left out at that sync is said beside it in status. An owner whose list was not read is not counted, and the line says for how many of how many owners it stands. Until a sync has read a list, status says it has no count yet."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#342",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G6_45_status_says_of_a_missing_project_what_sync_says",
+   "stand_in": "none",
+   "moved_why": "By the maintainer's word, 2026-12-12: a cause given as certain that was not read; a known false line never waits.",
+   "id": "M258",
+   "codon": "G6.45",
+   "seen": "2026-12-13 UTC, on Linux (Python 3.12.3), version 0.1.1's code, in the test suite's own world (a stand-in for GitHub, a real forge), not on a person's computer. A copied project was taken off GitHub's list. sync said \"someone/beta: gone from GitHub (or no longer visible to its key); its copy is kept\"; status, right after it, said \"note: someone/beta is gone from GitHub since 2026-12-13T01:12:29Z; its copy is kept\". The list does not tell the two causes apart, so status said more than was read: a project still on GitHub, which a changed key no longer shows, gets the same line (read in the code, not seen).",
+   "promise": "status says of a project missing from a list that was read what sync says of it: gone from GitHub, or no longer visible to its key, with the time a sync first missed it, and that its copy is kept. It never gives one of the two causes alone."
   }
  ],
  "declined": []
