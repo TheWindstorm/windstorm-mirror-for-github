@@ -7009,8 +7009,14 @@ def scratch(p, what):
 def drop_scratch(p, d):
     """M194 (G9.24): a work folder goes, and once it is gone its entry leaves the record, so no entry stays for a
     path that is not there, nor for anything that was in it. One that could not be removed stays on the record, as
-    it stays on the disk."""
-    shutil.rmtree(d, ignore_errors=True)
+    it stays on the disk. M300: one with something mounted inside stays whole, and is named."""
+    try:
+        no_mount_inside(d)
+        shutil.rmtree(d, ignore_errors=True)
+    except MountedInside as e:
+        why, step = e.why_and_step()
+        say(f"problem: the work folder {shown_as_is(d)} was not removed: {why}. The one next step: {step}. Then remove "
+            "that folder by hand.")
     if os.path.lexists(d):
         return
     with made_lock(p, make=False):
@@ -7954,6 +7960,13 @@ def way_back_owed(p, st):
                   f"upgrade-forge again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
 
 
+def drop_old_copy(p):
+    """The folder the copy for the way back was kept in goes; one that stays is taken by the next upgrade (M267),
+    which says why when it cannot. M300: never through a mount."""
+    with contextlib.suppress(OSError):
+        rmtree_whole_path(rollback_dir(p))
+
+
 def old_copy_stays(p):
     """M267 (G9.33): the folder an earlier upgrade kept its copy in is taken away and read gone, while the forge still
     runs: None, or why the upgrade stops. No way back is owed here, so nothing needs that copy."""
@@ -7962,6 +7975,8 @@ def old_copy_stays(p):
         there = os.lstat(d)
         did = "removed"
         if stat.S_ISDIR(there.st_mode):
+            rest = "Nothing needs that old copy. "
+            no_mount_inside(d)
             rest = "Nothing needs that old copy, and part of it may be gone already. "
             rmtree_whole_path(d)
             os.lstat(d)
@@ -7992,7 +8007,7 @@ def cmd_upgrade_forge(args):
             return 3
         try:
             if way_back(p, st):
-                shutil.rmtree(rollback_dir(p), ignore_errors=True)
+                drop_old_copy(p)
         finally:
             drop_lock(p)
         return 1
@@ -8116,7 +8131,7 @@ def cmd_upgrade_forge(args):
             f"the old binary is kept at {old_bin} until uninstall.")
     finally:
         if not st.get("way_back"):                  # M103: the one copy the way back needs is never removed before it
-            shutil.rmtree(rollback, ignore_errors=True)
+            drop_old_copy(p)
         drop_lock(p)
     return cmd_status(args)
 
@@ -8453,6 +8468,13 @@ def cmd_uninstall(args):
             f"made, and deletes none of them. That folder, with every copy in it, is still at {p['data']}, and it is "
             "yours now, as it is.")
         rc = 1
+    elif args.delete_copies and mounts_inside(p["data"]) != []:
+        # M300: before the number is asked; the number cannot say that the files of another folder may go too
+        why, step = MountedInside(p["data"], mounts_inside(p["data"])).why_and_step()
+        say(f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. Then look at "
+            "what is in that folder now, and run the same command again: "
+            + own_command(p, "uninstall", "--delete-copies"))
+        rc = 1
     elif args.delete_copies and copies_here:
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before the number is asked, so it is named first
         owners.update(theirs)
@@ -8552,6 +8574,8 @@ def stuck_lines(p, stuck, flags=()):
 def refusal_words(p, e):
     """M179 and M263: for a removal the system refused: (the place, why, the one next step)."""
     at = os.path.abspath(e.filename) if isinstance(e.filename, str) else p["data"]
+    if isinstance(e, MountedInside):
+        return at, *e.why_and_step()
     if e.errno in (errno.EACCES, errno.EPERM):
         # unlinking a name, or taking a folder out, is refused by the folder that holds it; listing or entering
         # a folder, by that folder itself
@@ -8727,6 +8751,73 @@ def remove_chain(e, keep):
     return held
 
 
+MOUNT_TABLE = "/proc/self/mountinfo"
+
+
+class MountedInside(OSError):
+    """M300: a tree that was not deleted, because another folder or disk is mounted inside it, or because where
+    something is mounted could not be read. `mounts`: the places, or None."""
+
+    def __init__(self, path, mounts):
+        super().__init__(errno.EBUSY, "another folder or disk is mounted inside it", path)
+        self.mounts = mounts
+
+    def why_and_step(self):
+        if self.mounts is None:
+            return ("whether another folder or disk is mounted inside it could not be read, so nothing in it was "
+                    "deleted", "this computer's administrator finds why this computer's list of mounts cannot be read")
+        shown = ", ".join(shown_as_is(m) for m in self.mounts)
+        off = [f"sudo umount {shlex.quote(m)}" for m in reversed(self.mounts) if shows_as_is(m)]
+        why = (f"another folder or disk is mounted inside it, at {shown}, and what is in there is not the skill's, so "
+               "nothing in it was deleted")
+        return why, ("unmount it: " + "; then ".join(off) if len(off) == len(self.mounts) else
+                     "this computer's administrator unmounts it")
+
+
+def mounts_inside(folder):
+    """M300 (G9.36; the family's rule 65): every place strictly inside `folder` where another folder or disk is
+    mounted, sorted; [] for none; None when that could not be read. On Linux from the system's own table, since a
+    folder of the SAME disk mounted there has no other device number; elsewhere by the device number of each folder
+    against the one that holds it."""
+    if sys.platform.startswith("linux"):
+        try:
+            top, found = os.path.realpath(folder), []
+            with open(MOUNT_TABLE, "rb") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) < 10 or b"-" not in parts[6:]:     # not the table proc(5) describes
+                        return None
+                    at = os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), parts[4]))
+                    if inside(at, top):
+                        found.append(os.path.join(os.path.abspath(folder), os.path.relpath(at, top)))
+        except OSError:
+            return None
+        return sorted(set(found))
+    unread, found = [], []
+    try:
+        dev = {os.path.abspath(folder): os.lstat(folder).st_dev}
+        for root, dirs, _ in os.walk(os.path.abspath(folder), onerror=unread.append):
+            for n in dirs:
+                e = os.path.join(root, n)
+                dev[e] = os.lstat(e).st_dev
+                if dev[e] != dev[root]:
+                    found.append(e)
+            dirs[:] = [n for n in dirs if os.path.join(root, n) not in found]
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+    return None if unread and not found else sorted(found)
+
+
+def no_mount_inside(path):
+    """M300: asked right before each delete of a whole tree: MountedInside is raised, and nothing of it goes, unless
+    the read says that nothing is mounted in there."""
+    found = mounts_inside(path)
+    if found or found is None:
+        raise MountedInside(path, found)
+
+
 def rmtree_whole_path(path):
     """M179: shutil.rmtree, stopping at the first refusal with that error, its file name the whole path of what was
     refused (seen 2026-11-26 on Python 3.12: rmtree's own error names it relative to the folder it was in, so a line
@@ -8736,6 +8827,7 @@ def rmtree_whole_path(path):
         if isinstance(e, OSError) and e.errno is not None:
             raise OSError(e.errno, e.strerror, at) from None
         raise e
+    no_mount_inside(path)
     if sys.version_info >= (3, 12):
         shutil.rmtree(path, onexc=stop)
     else:
@@ -8854,6 +8946,7 @@ def remove_made(p, targets, removed, failed=None, keep=()):
                 removed.append(k)
             elif kind.startswith("tree:") and os.path.isdir(k) and not os.path.islink(k):
                 allowed = FORGE_NAMES if kind == "tree:forge" else GIT_NAMES if kind == "tree:git" else None
+                no_mount_inside(k)                    # M300: the whole tree stays, not the one name that holds it
                 names = os.listdir(k)                 # read now, at the moment of removal
                 other = [x for x in names if allowed is not None and x not in allowed and not x.endswith(".lock")]
                 held = [t for t in keep if inside(t, k)]          # M180: another account's, at any depth

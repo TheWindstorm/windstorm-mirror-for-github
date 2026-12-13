@@ -15865,6 +15865,136 @@ class G9(unittest.TestCase):
                     os.chmod(w2.p["cache"], 0o700)
                 self.assertEqual([(type(e), e.filename) for e in unread], [(PermissionError, w2.p["cache"])])
 
+    def test_G9_36_no_tree_is_deleted_while_a_folder_or_disk_is_mounted_inside_it(self):
+        """M300 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): a delete of a whole tree went through a folder of the
+        person's mounted inside it. The read of the system's table, with its three answers, against lines as proc(5)
+        gives them; then each command that deletes a tree, with a mount there and with a table that cannot be read:
+        the tree stays whole, the mount is named with its step, and once nothing is mounted it goes as before. What
+        is mounted is the suite's stand-in here (an account cannot mount); the real mounts are the guest's."""
+        from unittest import mock
+        d = os.path.realpath(tempfile.mkdtemp(prefix="wsm-mounts-"))
+        TEMPS.append(d)
+        data, table = os.path.join(d, "a home", "data"), os.path.join(d, "table")
+        os.makedirs(data)
+
+        def line(at, fs="ext4", dev="8:2", tags="shared:1 "):
+            at = at.replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011")
+            return f"36 35 {dev} /some\\040root {at} rw,noatime {tags}- {fs} /dev/sda2 rw\n"
+        same, other, odd = (os.path.join(data, *x) for x in (("forge", "my things"), ("forge", "my things", "disk"), ("a\tb\\c",)))
+        for text, want in (
+                (line("/") + line(data) + line(data + "2") + line(os.path.dirname(data)), []),
+                (line("/") + line(same) + line(other, "xfs", "7:1", "") + line(odd, tags="shared:1 master:2 "), sorted([same, other, odd])),
+                (line(same) + line(same), [same]),
+                ("not the table\n", None), (line(same).replace(" - ", " "), None), (None, None)):
+            if text is not None:
+                with open(table, "w") as f:
+                    f.write(text)
+            with mock.patch.object(mirror, "MOUNT_TABLE", table if text is not None else os.path.join(d, "none")), \
+                    mock.patch.object(mirror.sys, "platform", "linux"):
+                self.assertEqual(mirror.mounts_inside(data), want, text)
+        os.symlink(data, os.path.join(d, "by a link"))
+        with open(table, "w") as f:
+            f.write(line(same))
+        with mock.patch.object(mirror, "MOUNT_TABLE", table), mock.patch.object(mirror.sys, "platform", "linux"):
+            self.assertEqual(mirror.mounts_inside(os.path.join(d, "by a link")), [os.path.join(d, "by a link", "forge", "my things")])
+        os.makedirs(os.path.join(same, "deeper"))
+        real_lstat = os.lstat
+
+        def another_disk(f, *a, **k):
+            r = real_lstat(f, *a, **k)
+            return types.SimpleNamespace(st_dev=r.st_dev + 1, st_mode=r.st_mode) if os.fspath(f).startswith(same) else r
+        with mock.patch.object(mirror.sys, "platform", "darwin"):
+            self.assertEqual(mirror.mounts_inside(data), [])
+            self.assertEqual(mirror.mounts_inside(os.path.join(d, "not there")), [])
+            with mock.patch.object(mirror.os, "lstat", another_disk):
+                self.assertEqual(mirror.mounts_inside(data), [same])
+            if os.getuid():
+                os.chmod(same, 0)
+                try:
+                    self.assertIsNone(mirror.mounts_inside(data))
+                finally:
+                    os.chmod(same, 0o700)
+        self.assertEqual(mirror.mounts_inside(data), [], "this computer's own table, read for real")
+
+        def mounted(at):
+            """The read's answer with `at` mounted (None: the table cannot be read)."""
+            return mock.patch.object(mirror, "mounts_inside", lambda folder: None if at is None else
+                                     [at] if mirror.inside(at, os.path.abspath(folder)) else [])
+
+        def delete(typed):
+            saved, sys.stdin = sys.stdin, AtTerminal(typed)
+            try:
+                return quiet(mirror.main, ["uninstall", "--delete-copies"])
+            finally:
+                sys.stdin = saved
+        unread = "could not be read, so nothing in it was deleted"
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            # (1) plain uninstall: the cache that holds the mount stays whole, the other goes
+            one, two = sorted(os.path.join(p["cache"], x) for x in os.listdir(p["cache"]))
+            mine = os.path.join(one, "objects", "my things")
+            os.makedirs(mine)
+            with open(os.path.join(mine, "letter"), "w") as f:
+                f.write("mine")
+            whole = left_in(one)
+            with mounted(mine):
+                rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual((rc, left_in(one), os.path.exists(two)), (1, whole, False), out)
+            self.assertIn(f"  {one}\n    Why: {one}: another folder or disk is mounted inside it, at {mine}, and what is in "
+                          "there is not the skill's, so nothing in it was deleted. The one next step: unmount it: sudo "
+                          f"umount {shlex.quote(mine)}.", out)
+            # (2) the delete of the copies: nothing is asked and nothing goes
+            copies = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
+            at = os.path.join(copies, sorted(os.listdir(copies))[0], "my things")
+            os.makedirs(at)
+            before = left_in(p["forge"])
+            for where, why in ((at, f"mounted inside it, at {at}, "), (os.path.join(p["forge"], "data"), "mounted inside it, at "),
+                               (None, unread)):
+                with mounted(where):
+                    rc, out = delete("2\n")
+                self.assertEqual((rc, left_in(p["forge"])), (1, before), out)
+                self.assertNotIn("type the number of copies it holds", out)
+                self.assertIn(f"Not deleted: the folder of copies is still at {p['data']}: ", out)
+                self.assertIn(why, out)
+                self.assertNotIn("The copies are deleted", out)
+            # one that is mounted only once the number was asked: the tree is read again right before it goes
+            asked = []
+            with mock.patch.object(mirror, "mounts_inside", lambda folder: (asked.append(folder), [at] if len(asked) > 1 and
+                                   mirror.inside(at, os.path.abspath(folder)) else [])[1]):
+                rc, out = delete("2\n")
+            self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isdir(at)), (1, 2, True), out)
+            self.assertIn(f"mounted inside it, at {at}, ", out)
+            # (3) the work folders, and the folder an upgrade's copy is kept in
+            work = mirror.scratch(p, "backup")
+            kept = mirror.rollback_dir(p)
+            for folder in (work, kept):
+                os.makedirs(os.path.join(folder, "my things"), exist_ok=True)
+            for where, why in ((os.path.join(work, "my things"), "sudo umount "), (None, unread)):
+                with mounted(where):
+                    _, out = quiet(mirror.drop_scratch, p, work)
+                self.assertTrue(os.path.isdir(os.path.join(work, "my things")), out)
+                self.assertIn(f"problem: the work folder {work} was not removed: ", out)
+                self.assertIn(why, out)
+            for where, why in ((os.path.join(kept, "my things"), "sudo umount "), (None, unread)):
+                with mounted(where):
+                    mirror.drop_old_copy(p)
+                    said = mirror.old_copy_stays(p)
+                self.assertTrue(os.path.isdir(os.path.join(kept, "my things")), said)
+                self.assertIn(why, said)
+                self.assertIn("Nothing needs that old copy. The one next step: ", said)
+            mirror.drop_scratch(p, work)
+            mirror.drop_old_copy(p)
+            self.assertFalse(os.path.exists(work) or os.path.exists(kept))
+            # (4) nothing mounted any more: the same command takes the folder as before
+            shutil.rmtree(at)
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.exists(p["data"])), (0, False), out)
+
     def test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read(self):
         """M268 (seen 2026-12-13 in 0.1.1, with real folder modes: a traceback, once the service files were gone): one
         project's folder in the cache, which a program of the skill's wrote, is named with why while the leave goes on
