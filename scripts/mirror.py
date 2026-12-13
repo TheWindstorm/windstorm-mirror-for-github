@@ -389,6 +389,11 @@ MADE_RECORD = "windstorm-mirror-made.json"
 FORGE_NAMES = {"custom", "data", "log"}
 GIT_NAMES = {"HEAD", "config", "description", "hooks", "info", "objects", "refs", "packed-refs", "FETCH_HEAD", "lfs",
              "logs", "shallow", "branches", "ORIG_HEAD", "gc.log", "gc.pid", "index"}
+# M301 (G9.37): what stock Gitea makes in its own data folder (seen with the pinned one, and the folder names its settings
+# give the parts this mirror leaves off); its database is there under its name and SQLite's own three beside it
+FORGE_DATA_NAMES = {"attachments", "avatars", "gitea-repositories", "home", "indexers", "jwt", "lfs", "packages", "queues",
+                    "repo-archive", "repo-avatars", "actions_artifacts", "actions_log", "sessions", "tmp", "https", "ssh",
+                    "gitea.db", "gitea.db-journal", "gitea.db-wal", "gitea.db-shm"}
 _made_cache = {}
 
 
@@ -8292,6 +8297,15 @@ def cmd_uninstall(args):
             say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
                 "and nothing was removed. Run uninstall again once it has ended.")
             return 3
+    if args.delete_copies and not lost:
+        # M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
+        # cannot be moved
+        words = mount_stop(p) or not_the_mirrors_stop(p, st, False)
+        if words:
+            if os.path.exists(p["data"]):
+                drop_lock(p)
+            say(words)
+            return 1
     removed, linger_said, left_service, foreign, unreadable, kept, told = [], "", [], [], None, [], []
     refused, at = [], None               # M263: every removal the system refused, as its error; the one `stopped` names
     owners = {}                          # M180: what the owner read found not mine, by path
@@ -8497,12 +8511,8 @@ def cmd_uninstall(args):
             f"made, and deletes none of them. That folder, with every copy in it, is still at {p['data']}, and it is "
             "yours now, as it is.")
         rc = 1
-    elif args.delete_copies and mounts_inside(p["data"]) != []:
-        # M300: before the number is asked; the number cannot say that the files of another folder may go too
-        why, step = MountedInside(p["data"], mounts_inside(p["data"])).why_and_step()
-        say(f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. Then look at "
-            "what is in that folder now, and run the same command again: "
-            + own_command(p, "uninstall", "--delete-copies"))
+    elif args.delete_copies and os.path.exists(p["data"]) and mount_stop(p):
+        say(mount_stop(p))
         rc = 1
     elif args.delete_copies and copies_here:
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before the number is asked, so it is named first
@@ -8511,11 +8521,14 @@ def cmd_uninstall(args):
             names, changed = named_ten(theirs)
             say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
-        say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Only "
-            "what the skill made goes; anything else in it stays where it is, and is named:")
+        say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
+            "goes, with everything inside it, and the forge's own database with whatever was written in the forge:")
         put(sys.stdout, "> ")
         answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
-        if answer == str(n):
+        came = not_the_mirrors_stop(p, st, True) if answer == str(n) else ""     # M301: again, right before the delete:
+        if came:                                                                # something may have come while it waited
+            stopped, rc = came, 1
+        elif answer == str(n):
             foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))   # read again: a file may
             at, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "   # have
                                    "copies (the forge's own folders in it)", foreign, theirs, refused)        # arrived
@@ -8883,6 +8896,113 @@ def copies_on_disk(p):
                    for x in os.listdir(o) if x.endswith(".git") and os.path.isfile(os.path.join(o, x, "HEAD")))
     except OSError:
         return None
+
+
+def mount_stop(p):
+    """M300: the words that stop a delete of the copies before the number is asked, when another folder or disk is mounted
+    inside the folder of copies or that could not be read; "" when nothing is."""
+    found = mounts_inside(p["data"]) if os.path.exists(p["data"]) else []
+    if found == []:
+        return ""
+    why, step = MountedInside(p["data"], found).why_and_step()
+    return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. Then look at "
+            "what is in that folder now, and run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
+
+
+def not_the_mirrors(p, st):
+    """M301 (G9.37): what stands in the forge's folder, which a delete of the copies takes whole, and was not made by the
+    mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts in the forge's data folder, its
+    settings folder, the folder of the projects, the folder of the copies or the top of one copy; and each project under
+    another account than the mirror's own, which someone made in the forge. Gives ([(path, kind)], [the errors of the
+    folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
+    put there goes with the copy, and the question says so."""
+    found, unread = [], []
+    top = os.path.join(p["forge"], "data", "gitea-repositories")
+    ours = os.path.join(top, MIRROR_USER)
+    known = {str(r.get("forge_name")) + ".git" for r in (st.get("repos") or {}).values() if isinstance(r, dict)}
+
+    def names_in(folder):
+        try:
+            return sorted(os.listdir(folder))
+        except FileNotFoundError:
+            return []
+        except OSError as e:
+            unread.append(e)
+            return []
+
+    def real_folder(path):
+        """A link where the forge makes a folder is not its own: what it leads to is somewhere else."""
+        if os.path.islink(path):
+            found.append((path, "other"))
+            return False
+        return os.path.isdir(path)
+
+    def look(folder, known_here):
+        if real_folder(folder):
+            found.extend((os.path.join(folder, n), "other") for n in names_in(folder) if not known_here(n))
+
+    look(os.path.join(p["forge"], "data"), FORGE_DATA_NAMES.__contains__)
+    look(os.path.join(p["forge"], "custom"), {"conf"}.__contains__)
+    look(os.path.join(p["forge"], "custom", "conf"), lambda n: n == "app.ini" or n.startswith("app.ini."))
+    if real_folder(top):
+        for owner in names_in(top):
+            o = os.path.join(top, owner)
+            if owner == MIRROR_USER:
+                continue
+            inner = names_in(o) if os.path.isdir(o) and not os.path.islink(o) else None
+            found.extend([(o, "other")] if inner is None else
+                         [(os.path.join(o, n), "project" if n.endswith(".git") else "other") for n in inner])
+    if real_folder(ours):
+        for n in names_in(ours):
+            c = os.path.join(ours, n)
+            stem = n[:-len(".wiki.git")] + ".git" if n.endswith(".wiki.git") else n
+            if not (n.endswith(".git") and (stem in known or "--" in stem)):
+                found.append((c, "project" if n.endswith(".git") else "other"))
+            elif real_folder(c):
+                look(c, lambda x: x in GIT_NAMES or x == "git-daemon-export-ok" or x.endswith(".lock"))
+    # what this account does not own stays where it is in any case, and is named by its owner (M180)
+    return [(x, kind) for x, kind in found if owner_read(x)[0] == "mine"], unread
+
+
+def not_the_mirrors_stop(p, st, gone):
+    """M301: the words that stop a delete of the copies before the number is asked (`gone` False: nothing was changed) or
+    once it was typed (`gone` True: the mirror is off by then, and the lines above these say what went); "" when
+    everything there is what the mirror, its forge and git make. Never "yours": a newer Gitea may make a name this
+    release does not know."""
+    found, unread = not_the_mirrors(p, st)
+    if not found and not unread:
+        return ""
+    again, plain = own_command(p, "uninstall", "--delete-copies"), own_command(p, "uninstall")
+    lines, names = ["No copy was deleted. What uninstall took away before this is named above." if gone else
+                    "Nothing was changed."], [x for x, _ in found] + [unread_at(p, e) for e in unread]
+    if found:
+        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and this in "
+                     "it was not made by the mirror, as far as it knows:")
+        lines.extend(f"  {shown_as_is(x)}" + (" (a project someone made in the forge; it is none of the copies)"
+                                             if kind == "project" else "") for x, kind in found[:20])
+        if len(found) > 20:
+            lines.append(f"  and {len(found) - 20} more")
+    if unread:
+        lines.append("It could not read what is in here, so it cannot say that nothing else is there:")
+        lines.extend(f"  {shown_as_is(unread_at(p, e))} ({type(e).__name__}: {e.strerror})" for e in unread[:20])
+    if not all(shows_as_is(x) for x in names):
+        lines.append(f"In those names, {SHOWN_CHANGED}.")
+    step = []
+    if found:
+        step.append("move each of them out of that folder, to a place of your own"
+                    + (" (a project's folder holds its files and its whole history, and git clone reads it there; issues and "
+                       "notes written in the forge are in the forge's own database, which is deleted with the copies)"
+                       if any(k == "project" for _, k in found) else ""))
+    if unread:
+        step.append("make the folder it could not read readable for your account")
+    lines.append("The one next step: " + ", and ".join(step) + f". Then run the same command again: {again}")
+    if not gone:
+        lines.append(f"To take the mirror off and keep all of that where it is, with the copies: {plain}")
+    return "\n".join(lines)
+
+
+def unread_at(p, e):
+    return os.path.abspath(e.filename) if isinstance(e.filename, str) else p["forge"]
 
 
 def not_deleted_line(p, e, before, n):

@@ -15958,9 +15958,9 @@ class G9(unittest.TestCase):
         os.makedirs(data)
 
         def line(at, fs="ext4", dev="8:2", tags="shared:1 "):
-            at = at.replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011")
+            at = at.replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011").replace("\n", "\\012")
             return f"36 35 {dev} /some\\040root {at} rw,noatime {tags}- {fs} /dev/sda2 rw\n"
-        same, other, odd = (os.path.join(data, *x) for x in (("forge", "my things"), ("forge", "my things", "disk"), ("a\tb\\c",)))
+        same, other, odd = (os.path.join(data, *x) for x in (("forge", "my things"), ("forge", "my things", "disk"), ("a\tb\\c\nd",)))
         for text, want in (
                 (line("/") + line(data) + line(data + "2") + line(os.path.dirname(data)), []),
                 (line("/") + line(same) + line(other, "xfs", "7:1", "") + line(odd, tags="shared:1 master:2 "), sorted([same, other, odd])),
@@ -16030,7 +16030,7 @@ class G9(unittest.TestCase):
                           f"umount {shlex.quote(mine)}.", out)
             # (2) the delete of the copies: nothing is asked and nothing goes
             copies = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
-            at = os.path.join(copies, sorted(os.listdir(copies))[0], "my things")
+            at = os.path.join(copies, sorted(os.listdir(copies))[0], "objects", "my things")     # below what M301 looks at
             os.makedirs(at)
             before = left_in(p["forge"])
             for where, why in ((at, f"mounted inside it, at {at}, "), (os.path.join(p["forge"], "data"), "mounted inside it, at "),
@@ -16044,10 +16044,20 @@ class G9(unittest.TestCase):
                 self.assertNotIn("The copies are deleted", out)
             # one that is mounted only once the number was asked: the tree is read again right before it goes
             asked = []
-            with mock.patch.object(mirror, "mounts_inside", lambda folder: (asked.append(folder), [at] if len(asked) > 1 and
-                                   mirror.inside(at, os.path.abspath(folder)) else [])[1]):
-                rc, out = delete("2\n")
+
+            class Typing(AtTerminal):
+                def readline(self, *a):
+                    asked.append(1)
+                    return super().readline(*a)
+            with mock.patch.object(mirror, "mounts_inside", lambda folder: [at] if asked and
+                                   mirror.inside(at, os.path.abspath(folder)) else []):
+                saved, sys.stdin = sys.stdin, Typing("2\n")
+                try:
+                    rc, out = quiet(mirror.main, ["uninstall", "--delete-copies"])
+                finally:
+                    sys.stdin = saved
             self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isdir(at)), (1, 2, True), out)
+            self.assertIn("type the number of copies it holds", out)
             self.assertIn(f"mounted inside it, at {at}, ", out)
             # (3) the work folders, and the folder an upgrade's copy is kept in
             work = mirror.scratch(p, "backup")
@@ -16086,6 +16096,112 @@ class G9(unittest.TestCase):
             os.rename(os.path.join(whole, "data"), p["data"])
             rc, out = delete("2\n")
             self.assertEqual((rc, os.path.exists(p["data"])), (0, False), out)
+
+    def test_G9_37_what_the_mirror_did_not_make_in_the_forges_folder_stops_the_delete_of_the_copies(self):
+        """M301 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): uninstall --delete-copies deleted a folder of the person's
+        put by hand into the forge's data folder, into the folder of the projects or into a copy, and a project the person
+        made in the forge, ended 0 and named none of them, under a question that said anything else stays. Now the forge's
+        folder is looked through before anything is stopped: nothing is changed, each thing is named, and a folder that
+        cannot be read stops it too. The same look is made again once the number was typed. Below the top of a copy nothing
+        is looked at, and the question says that everything inside a copy goes."""
+        def delete(typed, before_read=None):
+            class Typing(AtTerminal):
+                def readline(self, *a):
+                    if before_read:
+                        before_read()
+                    return super().readline(*a)
+            saved, sys.stdin = sys.stdin, Typing(typed)
+            try:
+                return quiet(mirror.main, ["uninstall", "--delete-copies"])
+            finally:
+                sys.stdin = saved
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            data = os.path.join(p["forge"], "data")
+            top = os.path.join(data, "gitea-repositories")
+            copy = os.path.join(top, "mirror", sorted(os.listdir(os.path.join(top, "mirror")))[0])
+            self.assertEqual(mirror.not_the_mirrors(p, mirror.load_json(p["state"], {})), ([], []),
+                             "what stock Gitea, git and the tool make is never named")
+
+            def put(x):
+                os.makedirs(x)
+                with open(os.path.join(x, "letter"), "w") as f:
+                    f.write("mine")
+            project = os.path.join(top, "someone-here", "own-work.git")
+            places = {os.path.join(data, "my things"): "", os.path.join(top, "my things", "x"): "",
+                      os.path.join(top, "mirror", "my things"): "", os.path.join(copy, "my things"): "",
+                      os.path.join(p["forge"], "custom", "templates"): "",
+                      os.path.join(p["forge"], "custom", "conf", "my things"): "",
+                      project: " (a project someone made in the forge; it is none of the copies)"}
+
+            def there():
+                """What is in the folder, but the files the running forge's database makes and takes away by itself."""
+                return [x for x in left_in(p["data"]) if not x.startswith("forge/data/gitea.db-")]
+
+            def stopped(rc, out, named, before):
+                self.assertEqual((rc, there()), (1, before), out)
+                self.assertNotIn("type the number of copies it holds", out)
+                self.assertTrue(out.startswith("Nothing was changed.\n") or "\nNothing was changed.\n" in out, out)
+                self.assertIn("was not made by the mirror, as far as it knows:", out)
+                self.assertNotIn("yours", out)
+                for x in named:
+                    self.assertIn(f"\n  {x}{places[x]}\n", out)
+                self.assertIn("The one next step: move each of them out of that folder, to a place of your own", out)
+                self.assertIn("To take the mirror off and keep all of that where it is, with the copies: ", out)
+            for x in places:                        # each place by itself
+                with self.subTest(x[len(p["forge"]):]):
+                    put(x)
+                    before = there()
+                    stopped(*delete("2\n"), [x], before)
+                    shutil.rmtree(x if os.path.basename(x) not in ("x", "own-work.git") else os.path.dirname(x))
+            for x in places:                        # one in every place at once
+                put(x)
+            before = there()
+            stopped(*delete("2\n"), list(places), before)
+            for x in places:
+                shutil.rmtree(x if os.path.basename(x) not in ("x", "own-work.git") else os.path.dirname(x))
+            # a link where the forge makes a folder: what it leads to is somewhere else
+            away = tempfile.mkdtemp(prefix="wsm-away-")
+            TEMPS.append(away)
+            os.rename(top, os.path.join(away, "r"))
+            os.symlink(os.path.join(away, "r"), top)
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.islink(top)), (1, True), out)
+            self.assertIn(f"\n  {top}\n", out)
+            os.remove(top)
+            os.rename(os.path.join(away, "r"), top)
+            # a folder that cannot be read: named, never passed over
+            if os.getuid():
+                for x in (data, top, copy):
+                    mode = os.stat(x).st_mode & 0o777
+                    os.chmod(x, 0)
+                    try:
+                        rc, out = delete("2\n")
+                    finally:
+                        os.chmod(x, mode)
+                    self.assertEqual((rc, mirror.copies_on_disk(p)), (1, 2), out)
+                    self.assertNotIn("type the number of copies it holds", out)
+            # it comes while the question waits: the mirror is off by then, no copy goes, and what went is named
+            late = os.path.join(data, "my things")
+            rc, out = delete("2\n", lambda: put(late))
+            self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isfile(os.path.join(late, "letter"))), (1, 2, True), out)
+            self.assertIn("Every copy goes, with everything inside it, and the forge's own database with whatever was "
+                          "written in the forge:", out)
+            self.assertNotIn("stays where it is, and is named:", out)
+            tail = out[out.index("No copy was deleted. What uninstall took away before this is named above."):]
+            self.assertIn(f"\n  {late}\n", tail)
+            self.assertIn("Gone now:", out[:out.index("No copy was deleted.")])
+            self.assertNotIn("The copies are deleted", out)
+            # moved out, the same command goes to its end
+            kept = os.path.join(away, "kept")
+            os.rename(late, kept)
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.exists(p["data"]), os.listdir(kept)), (0, False, ["letter"]), out)
 
     def test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read(self):
         """M268 (seen 2026-12-13 in 0.1.1, with real folder modes: a traceback, once the service files were gone): one
