@@ -5777,6 +5777,48 @@ def cmd_expose(args):
     return 0
 
 
+def installed_version(path):
+    """M269 (G6.46): the version of the tool's file at `path`, read in its text and never run: ('read', the version),
+    ('not there', None), or ('could not be read', why)."""
+    answer, data = open_kept(path)
+    if answer != "read":
+        return answer, data
+    m = re.search(rb'^VERSION = "(\d+\.\d+\.\d+)"', data, re.M)
+    return ("read", m.group(1).decode("ascii")) if m else ("could not be read", "no version is in it")
+
+
+def syncs_copy_line(p):
+    """M269 (G6.46): (a problem, a note), each None or one line, on the copy of the tool the syncs run. Setup put it
+    there, and an update of the plugin does not change it, so the copy status runs from may be another version. The
+    step names the file that runs now: the installed copy's own setup would leave it as it is."""
+    here = os.path.abspath(__file__)
+    if os.path.abspath(p["script"]) == here:
+        return None, None
+    answer, got = installed_version(p["script"])
+    if answer == "read" and vt(got) == vt(VERSION):
+        return None, None
+    if answer == "read" and vt(got) > vt(VERSION):
+        return None, (f"the syncs run version {got} of this skill (the copy setup made, {p['script']}), newer than this "
+                      f"one, {VERSION}. Setup run with this one would put the older version back: update the plugin first")
+    plain = shows_as_is(here)
+    this = f"python3 -I {shlex.quote(here)}"
+    step = "run setup with this version, which puts it there and keeps every copy"
+    forge_at = load_state(p).get("gitea")
+    if plain and forge_at and forge_at != GITEA_VERSION:        # setup stops there and names upgrade-forge
+        step = (f"move the forge with this version, which makes a backup first: {this} upgrade-forge ; then run setup "
+                f"with it: {this} setup")
+    else:
+        step += (f": {this} setup" if plain else
+                 " (the path of this version's file is not printed as it is, so no line is given)")
+    if answer == "read":
+        return (f"the syncs run version {got} of this skill (the copy setup made, {p['script']}), and this is {VERSION}: "
+                f"an update of the plugin does not change that copy. The one next step: {step}"), None
+    return (f"the copy of this skill the syncs run, {p['script']}, "
+            + ("is not there, so no sync can run" if answer == "not there" else
+               f"could not be read ({got}), so which version the syncs run is not known")
+            + f". The one next step: {step}"), None
+
+
 def cmd_status(args):
     """G6: one line per problem, then the count of copies, then the forge, the keys, the disk and the syncs."""
     p = paths()
@@ -5921,6 +5963,11 @@ def cmd_status(args):
         if warn:
             notes.append("note: " + warn)
     phase("services read")
+    late, ahead = syncs_copy_line(p)                # M269 (G6.46): the version the syncs run, read now
+    if late:
+        problems.append(late)
+    if ahead:
+        notes.append("note: " + ahead)
     when, tproblem = next_sync()
     phase("next sync read")
     if tproblem:

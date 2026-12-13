@@ -6885,6 +6885,100 @@ class G6(unittest.TestCase):
             self.assertEqual(said.count("gone from GitHub"), said.count(words), said)      # never one cause alone
             self.assertIn("\ncopies: your keys show 1 on GitHub, 1 copied, 0 behind, 0 unreadable\n", said)
 
+    def test_G6_46_status_names_the_version_the_syncs_run_when_it_is_not_its_own(self):
+        """M269: an update of the plugin leaves the copy the syncs run as it was. status, run from the newer copy, said
+        no problem. Each state of the installed copy is made in the file itself; it is read, never run."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, here = w.p, os.path.abspath(mirror.__file__)
+            whole = fread_bytes(p["script"])
+            line = f'VERSION = "{mirror.VERSION}"'.encode()
+            self.assertEqual(whole.count(b"\n" + line + b"\n"), 1)
+
+            def status():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if p["script"] in x and "first copy:" not in x], out
+
+            def put(data):
+                with open(p["script"], "wb") as f:
+                    f.write(data)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)                  # the same version: not a word
+
+            # older, as after an update of the plugin: were it run, it would leave a file behind
+            ran = os.path.join(w.home.tmp, "ran")
+            old = whole.replace(line, b'VERSION = "0.0.9"' + f"\nopen({ran!r}, 'w').close()".encode())
+            put(old)
+            step = f"python3 -I {shlex.quote(here)} setup"
+            want = (f"problem: the syncs run version 0.0.9 of this skill (the copy setup made, {p['script']}), and this "
+                    f"is {mirror.VERSION}: an update of the plugin does not change that copy. The one next step: run "
+                    f"setup with this version, which puts it there and keeps every copy: {step}")
+            rc, said, out = status()
+            self.assertEqual((rc, said), (1, [want]), out)
+            self.assertFalse(os.path.exists(ran), "status ran the installed copy")
+            self.assertEqual(fread_bytes(p["script"]), old, "status changed the installed copy")
+            rc, out = quiet(mirror.main, ["setup"])                     # the step as printed, its word and no more
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(fread_bytes(p["script"]), whole)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            self.assertIn("1 copied, 0 behind", out)
+
+            # a forge this version does not take as it is: setup would stop, so upgrade-forge comes first
+            put(old)
+            st = mirror.load_json(p["state"], {})
+            mirror.save_state(p, dict(st, gitea="28.3.0"))
+            rc, said, out = status()
+            mirror.save_state(p, st)
+            self.assertEqual((rc, len(said)), (1, 1), out)
+            self.assertTrue(said[0].endswith("The one next step: move the forge with this version, which makes a backup "
+                                             f"first: python3 -I {shlex.quote(here)} upgrade-forge ; then run setup with "
+                                             f"it: {step}"), said[0])
+
+            # a path that is not printed as it is gives no line to paste
+            from unittest import mock
+            odd = os.path.join(w.home.tmp, "a`b", "mirror.py")
+            with mock.patch.object(mirror, "__file__", odd):
+                rc, said, out = status()
+            self.assertEqual((rc, len(said)), (1, 1), out)
+            self.assertNotIn("`", said[0])
+            self.assertTrue(said[0].endswith("which puts it there and keeps every copy (the path of this version's file "
+                                             "is not printed as it is, so no line is given)"), said[0])
+
+            # newer, as after a self-update: no problem, and the plugin's own setup is said to put the older one back
+            put(whole.replace(line, b'VERSION = "99.0.0"'))
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, [
+                f"note: the syncs run version 99.0.0 of this skill (the copy setup made, {p['script']}), newer than "
+                f"this one, {mirror.VERSION}. Setup run with this one would put the older version back: update the "
+                "plugin first"]), out)
+
+            # three reads that give no version: each said as what it is, with the one step that mends it
+            why = {"not there": "is not there, so no sync can run",
+                   "a link to nothing": "could not be read (it is a link to a file that is not there), so which version "
+                                        "the syncs run is not known",
+                   "no version in it": "could not be read (no version is in it), so which version the syncs run is not "
+                                       "known"}
+            for world in why:
+                with self.subTest(world=world):
+                    os.remove(p["script"])
+                    if world == "a link to nothing":
+                        os.symlink(os.path.join(w.home.tmp, "nowhere"), p["script"])
+                    elif world == "no version in it":
+                        put(b"print(1)\n")
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (1, [
+                        f"problem: the copy of this skill the syncs run, {p['script']}, {why[world]}. The one next step: "
+                        f"run setup with this version, which puts it there and keeps every copy: {step}"]), out)
+                    self.assertEqual(quiet(mirror.main, ["setup"])[0], 0)
+                    self.assertEqual(fread_bytes(p["script"]), whole)
+                    self.assertFalse(os.path.islink(p["script"]))
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
