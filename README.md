@@ -140,7 +140,11 @@ away; not seen on a Mac.
 - **Only what it made.** The skill keeps a record of every file and folder it writes in its folders. Uninstall
   takes only what that record holds, a folder only once it is empty. Anything else it finds in its folders when it
   runs stays where it is: uninstall names it as yours, with each folder that stayed because of it, and still goes
-  to its end for everything that is the skill's. If that record is lost (it could not be read, or is not there)
+  to its end for everything that is the skill's. The forge's own folder is another thing: `--delete-copies` deletes it
+  whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
+  yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
+  out first. What is put deeper, inside a copy's own folders, goes with that copy. No folder is deleted while another
+  folder or disk is mounted inside it; uninstall names the mounted one, with the command that takes it off. If that record is lost (it could not be read, or is not there)
   while the folder holds your mirror, setup and uninstall say so and take nothing; setup names the way back,
   `setup --use-this-folder`, which is yours to type. It takes as the skill's what stands under the skill's own names
   in its own folders: the forge's program only with the pinned sum, and a key file only under a name the skill
@@ -429,7 +433,10 @@ says it cannot open the file, and nothing is changed. The copy you ran setup fro
 a Mac, from the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall`), and it changes
 nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
-after you type how many copies it holds.
+after you type how many copies it holds. Every copy goes, with everything inside it, and the forge's own database with
+whatever was written in the forge, such as issues and notes, and what you added to a copy in the forge yourself. While a
+project you made in the forge is in there, or a file put there by hand, this command changes nothing and names it: move
+it out of that folder first. A project's folder opens with `git clone FOLDER NEW-FOLDER`; check that your files are in it.
 
 The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
 size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),

@@ -152,7 +152,9 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   it ends with 1 and names each thing that stayed, why, and the one next step: show the person those lines, and
   never force a removal yourself. Deleting the copies needs `uninstall --delete-copies`, which the person runs
   themselves in a terminal window of their own and answers with the number of copies; the tool refuses it from
-  anywhere else.
+  anywhere else. It changes nothing and ends with 1 when it finds in the forge's folder what the mirror did not make (a
+  project the person made in the forge, a file put there by hand, a disk mounted in there): show the person its lines.
+  Moving those out, or unmounting them, is theirs to do, never yours.
 
 ## Never
 

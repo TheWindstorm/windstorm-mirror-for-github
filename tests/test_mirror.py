@@ -2349,6 +2349,8 @@ class G1(unittest.TestCase):
                         for x in (p["script"], p["bin"], p["settings"], p["state"]):
                             mirror.write_file(x, "{}\n")
                             mirror.claim(x)
+                        mirror.write_file(p["state"], json.dumps({"repos": {"1": {"forge_id": 1, "forge_name": "a",
+                                                                                 "full_name": "someone/a"}}}) + "\n")
                         copy = os.path.join(p["forge"], "data", "gitea-repositories", "mirror", "a.git", "HEAD")
                         os.makedirs(os.path.dirname(copy))
                         mirror.write_file(copy, "ref: refs/heads/main\n")
@@ -16133,11 +16135,13 @@ class G9(unittest.TestCase):
                 with open(os.path.join(x, "letter"), "w") as f:
                     f.write("mine")
             project = os.path.join(top, "someone-here", "own-work.git")
-            places = {os.path.join(data, "my things"): "", os.path.join(top, "my things", "x"): "",
+            in_mirrors = os.path.join(top, "mirror", "someone--own-work.git")        # made while signed in as the mirror
+            places = {in_mirrors: " (a project in the forge that is none of the copies the mirror counts)",
+                      os.path.join(data, "my things"): "", os.path.join(top, "my things", "x"): "",
                       os.path.join(top, "mirror", "my things"): "", os.path.join(copy, "my things"): "",
                       os.path.join(p["forge"], "custom", "templates"): "",
                       os.path.join(p["forge"], "custom", "conf", "my things"): "",
-                      project: " (a project someone made in the forge; it is none of the copies)"}
+                      project: " (a project in the forge that is none of the copies the mirror counts)"}
 
             def there():
                 """What is in the folder, but the files the running forge's database makes and takes away by itself."""
@@ -16165,6 +16169,23 @@ class G9(unittest.TestCase):
             stopped(*delete("2\n"), list(places), before)
             for x in places:
                 shutil.rmtree(x if os.path.basename(x) not in ("x", "own-work.git") else os.path.dirname(x))
+            # the number asked for counts every project that goes: the state's count is the disk's, and a copy the state
+            # lost, or one whose entry has no copy yet, refuses; a copy moved aside for a name it lost is still a copy
+            st = mirror.load_json(p["state"], {})
+            self.assertEqual(sum(1 for r in st["repos"].values() if r.get("forge_id")), mirror.copies_on_disk(p))
+            gid, rec = sorted(st["repos"].items(), key=lambda x: x[1]["full_name"])[0]
+            for less in ({**st, "repos": {g: r for g, r in st["repos"].items() if g != gid}},
+                         {**st, "repos": {**st["repos"], gid: {k: v for k, v in rec.items() if k != "forge_id"}}}):
+                self.assertEqual(mirror.not_the_mirrors(p, less), ([(copy, "project")], []))
+            for name in ({"forge_name": "someone--Before"}, {"full_name": "Someone/After"}):
+                st2 = {**st, "repos": {**st["repos"], gid: {**rec, **name}}}
+                self.assertEqual(mirror.not_the_mirrors(p, st2), ([], []), name)
+            aside = os.path.join(top, "mirror", f"someone--gamma--was-{gid}.git")
+            os.rename(copy, aside)
+            self.assertEqual(mirror.not_the_mirrors(p, st), ([], []))
+            self.assertEqual(mirror.not_the_mirrors(p, {}), ([(x, "project") for x in sorted(os.path.join(top, "mirror", n) for n
+                                                              in os.listdir(os.path.join(top, "mirror")))], []))
+            os.rename(aside, copy)
             # a link where the forge makes a folder: what it leads to is somewhere else
             away = tempfile.mkdtemp(prefix="wsm-away-")
             TEMPS.append(away)
@@ -16190,8 +16211,8 @@ class G9(unittest.TestCase):
             late = os.path.join(data, "my things")
             rc, out = delete("2\n", lambda: put(late))
             self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isfile(os.path.join(late, "letter"))), (1, 2, True), out)
-            self.assertIn("Every copy goes, with everything inside it, and the forge's own database with whatever was "
-                          "written in the forge:", out)
+            self.assertIn("Every copy goes, with everything inside it, also what was added to it in the forge, and so does the "
+                          "forge's own database, with whatever was written there:", out)
             self.assertNotIn("stays where it is, and is named:", out)
             tail = out[out.index("No copy was deleted. What uninstall took away before this is named above."):]
             self.assertIn(f"\n  {late}\n", tail)
@@ -18200,7 +18221,7 @@ class G6Words(unittest.TestCase):
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
                                "HardStop", "<other>", "<over>", "<cut>", "set_up_first", "<away>", "not_written",
                                "full_stop_words",
-                               "door_line", "<bus>", "<old_copy>", "systemd_not_now"}:
+                               "door_line", "<bus>", "<old_copy>", "systemd_not_now", "<in_it>"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
                         lacking.append((a.lineno, words(arg)[:90]))
@@ -18227,6 +18248,15 @@ class G6Words(unittest.TestCase):
                 self.assertTrue(self.NEXT.search(mirror.full_stop_words(p, OSError(28, os.strerror(28)), cmd)), cmd)
             self.assertTrue(self.NEXT.search(mirror.forge_not_back(p, 1, False)))                  # M279
             self.assertTrue(self.NEXT.search(mirror.not_answering_yet(p, 1, 1)))
+            os.makedirs(os.path.join(p["forge"], "data", "a letter"))                              # M300, M301
+            self.assertEqual(mirror.mount_stop(p), "")
+            for gone in (False, True):
+                self.assertTrue(self.NEXT.search(mirror.not_the_mirrors_stop(p, {}, gone)))
+            real, mirror.mounts_inside = mirror.mounts_inside, lambda folder: None
+            try:
+                self.assertTrue(self.NEXT.search(mirror.mount_stop(p)))
+            finally:
+                mirror.mounts_inside = real
         self.assertTrue(self.NEXT.search(mirror.git_missing_sentence()))
         self.assertTrue(self.NEXT.search(words(funcs["git_out_of_service_reach"])))
         for kind, never in (("other", False), ("unread", True), ("unread", False)):    # G8.7, each of its three
@@ -18265,7 +18295,7 @@ class G6Words(unittest.TestCase):
         self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
-                                         "systemd_not_now"},
+                                         "systemd_not_now", "<in_it>"},
                          set(),
                          "a stop line is built from something this test does not check")
 

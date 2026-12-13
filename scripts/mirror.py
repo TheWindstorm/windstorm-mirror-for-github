@@ -8300,11 +8300,11 @@ def cmd_uninstall(args):
     if args.delete_copies and not lost:
         # M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
         # cannot be moved
-        words = mount_stop(p) or not_the_mirrors_stop(p, st, False)
-        if words:
+        in_it = mount_stop(p) or not_the_mirrors_stop(p, st, False)
+        if in_it:
             if os.path.exists(p["data"]):
                 drop_lock(p)
-            say(words)
+            say(in_it)
             return 1
     removed, linger_said, left_service, foreign, unreadable, kept, told = [], "", [], [], None, [], []
     refused, at = [], None               # M263: every removal the system refused, as its error; the one `stopped` names
@@ -8522,7 +8522,8 @@ def cmd_uninstall(args):
             say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
         say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
-            "goes, with everything inside it, and the forge's own database with whatever was written in the forge:")
+            "goes, with everything inside it, also what was added to it in the forge, and so does the forge's own database, "
+            "with whatever was written there:")
         put(sys.stdout, "> ")
         answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
         came = not_the_mirrors_stop(p, st, True) if answer == str(n) else ""     # M301: again, right before the delete:
@@ -8912,14 +8913,21 @@ def mount_stop(p):
 def not_the_mirrors(p, st):
     """M301 (G9.37): what stands in the forge's folder, which a delete of the copies takes whole, and was not made by the
     mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts in the forge's data folder, its
-    settings folder, the folder of the projects, the folder of the copies or the top of one copy; and each project under
-    another account than the mirror's own, which someone made in the forge. Gives ([(path, kind)], [the errors of the
+    settings folder, the folder of the projects, the folder of the copies or the top of one copy; and each project that is
+    none of the copies the state counts (so the number asked for leaves out nothing that goes), under whatever account it
+    stands. Gives ([(path, kind)], [the errors of the
     folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
     put there goes with the copy, and the question says so."""
     found, unread = [], []
     top = os.path.join(p["forge"], "data", "gitea-repositories")
     ours = os.path.join(top, MIRROR_USER)
-    known = {str(r.get("forge_name")) + ".git" for r in (st.get("repos") or {}).values() if isinstance(r, dict)}
+    counted = {str(g): r for g, r in (st.get("repos") or {}).items() if isinstance(r, dict) and r.get("forge_id")}
+    known = {n.lower() for r in counted.values() for n in (r.get("forge_name"), copy_name(r["full_name"]) if "/" in
+             (r.get("full_name") or "") else None) if n}        # before and after a rename on GitHub; on the disk in lower case
+
+    def a_copy(stem):
+        aside = re.search(r"--was-(\d+)$", stem)                 # place_copy's own name for a copy it moved aside
+        return stem in known or bool(aside and aside.group(1) in counted)
 
     def names_in(folder):
         try:
@@ -8955,8 +8963,7 @@ def not_the_mirrors(p, st):
     if real_folder(ours):
         for n in names_in(ours):
             c = os.path.join(ours, n)
-            stem = n[:-len(".wiki.git")] + ".git" if n.endswith(".wiki.git") else n
-            if not (n.endswith(".git") and (stem in known or "--" in stem)):
+            if not (n.endswith(".git") and a_copy(n[:-len(".git")])):
                 found.append((c, "project" if n.endswith(".git") else "other"))
             elif real_folder(c):
                 look(c, lambda x: x in GIT_NAMES or x == "git-daemon-export-ok" or x.endswith(".lock"))
@@ -8978,7 +8985,7 @@ def not_the_mirrors_stop(p, st, gone):
     if found:
         lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and this in "
                      "it was not made by the mirror, as far as it knows:")
-        lines.extend(f"  {shown_as_is(x)}" + (" (a project someone made in the forge; it is none of the copies)"
+        lines.extend(f"  {shown_as_is(x)}" + (" (a project in the forge that is none of the copies the mirror counts)"
                                              if kind == "project" else "") for x, kind in found[:20])
         if len(found) > 20:
             lines.append(f"  and {len(found) - 20} more")
@@ -8990,8 +8997,9 @@ def not_the_mirrors_stop(p, st, gone):
     step = []
     if found:
         step.append("move each of them out of that folder, to a place of your own"
-                    + (" (a project's folder holds its files and its whole history, and git clone reads it there; issues and "
-                       "notes written in the forge are in the forge's own database, which is deleted with the copies)"
+                    + (" (a project's folder holds its files and its whole history: git clone FOLDER NEW-FOLDER opens it, so "
+                       "check that first; issues and notes written in the forge, and files kept with Git LFS, lie elsewhere "
+                       "in the forge's folder and are deleted with the copies)"
                        if any(k == "project" for _, k in found) else ""))
     if unread:
         step.append("make the folder it could not read readable for your account")
