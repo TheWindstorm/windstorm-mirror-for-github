@@ -7828,6 +7828,177 @@ class G6(unittest.TestCase):
                 self.assertTrue(lines[at[0]].endswith(":"), lines[at[0]])
                 self.assertEqual(lines[at[0] + 1], "    " + cmd, out)
 
+    def test_G6_49_a_quiet_project_is_not_called_behind(self):
+        """M273 (found 2026-12-13): a project with no new push is read as unchanged by each sync, and status called its
+        copy behind once its last real refresh was older than twice the interval. The kept times are moved back here, as
+        an hour's waiting would; the syncs are real, against the suite's GitHub."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            for r in w.gh.repos.values():                       # last pushed two hours ago
+                r["pushed_at"] = mirror.stamp_of(time.time() - 7200)
+            self.assertEqual(w.first_sync()[0], 0)
+            p, hour = w.p, 3600
+
+            def back(seconds, *only):
+                """Every time the state keeps, or only these, moved back."""
+                st = mirror.load_json(p["state"], {})
+
+                def move(d):
+                    for k, v in d.items():
+                        if isinstance(v, dict):
+                            move(v)
+                        elif k != "pushed_at" and (not only or k in only) and isinstance(v, str) and mirror.epoch_of(v):
+                            d[k] = mirror.stamp_of(mirror.epoch_of(v) - seconds)
+                move(st)
+                mirror.save_state(p, st)
+
+            def said():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, sum("older than twice the sync interval" in x for x in out.splitlines()), out
+
+            # no sync since: the line is right, for each copy (a timer that stopped)
+            back(hour)
+            self.assertEqual(said()[:2], (1, 2))
+            # a sync reads both as unchanged: they are current, and an hour later with no sync since they are not
+            rc, out = w.sync()
+            self.assertIn("0 copied now, 2 unchanged, 0 problem(s)", out)
+            rc, n, out = said()
+            self.assertEqual((rc, n), (0, 0), out)
+            self.assertIn("2 copied, 0 behind, 0 unreadable", out)
+            back(hour)
+            rc, n, out = said()
+            self.assertEqual((rc, n), (1, 2), out)
+            self.assertIn("2 copied, 2 behind", out)
+
+            # a sync that took two hours and ended now: what it did first is as current as what it did last; half an hour
+            # after its end, with no sync since, none is
+            ago = lambda seconds: mirror.stamp_of(time.time() - seconds)
+            for name, times in (("refreshed", {"last_good": ago(2 * hour - 60), "unchanged_at": ""}),
+                                ("unchanged", {"last_good": ago(9 * hour), "unchanged_at": ago(2 * hour - 60)})):
+                with self.subTest(first=name):
+                    self.assertEqual(w.sync()[0], 0)
+                    st = mirror.load_json(p["state"], {})
+                    self.assertLess(mirror.epoch_of(st["last_sync"]["at"]) - mirror.epoch_of(st["last_sync"]["began"]), 600)
+                    next(iter(st["repos"].values())).update(times)
+                    st["last_sync"]["began"] = ago(2 * hour)
+                    mirror.save_state(p, st)
+                    rc, n, out = said()
+                    self.assertEqual((rc, n), (0, 0), out)
+                    # one that this sync did not come to (it stopped before) is as old as it was
+                    st = mirror.load_json(p["state"], {})
+                    list(st["repos"].values())[1].update(last_good=ago(3 * hour), unchanged_at="")
+                    mirror.save_state(p, st)
+                    self.assertEqual(said()[:2], (1, 1))
+                    back(31 * 60)
+                    self.assertEqual(said()[:2], (1, 2))
+
+            # while a sync runs its own time is not counted, and one that finishes no project for two hours is named with
+            # its process and the one step; then the age counts again. A number another program has now is no sync
+            lock, held = os.path.join(p["data"], "sync.lock"), []
+
+            def runs(start, *argv):
+                c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", *argv])
+                held.append(c)
+                with open(lock, "w") as f:
+                    f.write(str(c.pid))
+                os.utime(lock, (time.time() - start, time.time() - start))
+                return c.pid
+            try:
+                self.assertEqual(w.sync()[0], 0)
+                back(hour + 60)
+                self.assertEqual(said()[:2], (1, 2))
+                runs(hour, p["script"], "sync", "--from-timer")
+                rc, n, out = said()
+                self.assertEqual((rc, n), (0, 0), out)
+                self.assertNotIn("a sync runs since", out)
+                runs(hour, "another program")
+                self.assertEqual(said()[:2], (1, 2))
+                held[-1].kill()
+                held[-1].wait()
+                self.assertEqual(said()[:2], (1, 2))
+
+                back(hour)
+                start = time.time() - 2 * hour - 60
+                pid = runs(2 * hour + 60, p["script"], "sync", "--from-timer")
+                rc, n, out = said()
+                when = mirror.local_time(mirror.stamp_of(start))
+                self.assertEqual((rc, n), (1, 2), out)
+                self.assertIn(f"problem: a sync runs since {when} (process {pid}) and has finished no project since {when}, "
+                              "longer than the 2 hours this tool gives it; no other sync starts while it runs. The one next "
+                              f"step: end it with kill {pid} ; the next timed sync starts by itself and does that project "
+                              "again", out.splitlines())
+                # it began a project an hour ago: that is a step
+                st = mirror.load_json(p["state"], {})
+                first, second = st["repos"].values()
+                first["copying_since"] = ago(hour)
+                mirror.save_state(p, st)
+                rc, n, out = said()
+                self.assertNotIn("a sync runs since", out)
+                self.assertEqual(n, 0, out)
+                first["copying_since"] = ""
+                mirror.save_state(p, st)
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
+            # the owner's list could not be read: nothing is called unchanged, and the problem is said
+            back(hour)
+            w.gh.key = "ghkey-" + "e5" * 10                                 # the key stops working on GitHub
+            self.assertNotEqual(w.sync()[0], 0)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, out.count(": not refreshed since ")), (1, 2), out)
+
+    def test_G6_50_the_project_being_copied_is_not_called_stopped(self):
+        """M274 (found 2026-12-13): a sync writes when it starts on a project and takes that away when the copy is done;
+        status read it as a copy cut short even while that sync was at work on it."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, lock, held = w.p, os.path.join(w.p["data"], "sync.lock"), []
+            ago = lambda seconds: mirror.stamp_of(time.time() - seconds)
+
+            def at_work(since, **more):
+                """alpha as a sync keeps it that began on it then."""
+                st = mirror.load_json(p["state"], {})
+                next(iter(st["repos"].values())).update(copying_since=ago(since), **more)
+                mirror.save_state(p, st)
+
+            def said():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if x.startswith("problem: someone/alpha")], out
+            stopped = lambda: [f"problem: someone/alpha: a copy was stopped part-way at "
+                               f"{next(iter(mirror.load_json(p['state'], {})['repos'].values()))['copying_since']}; the next sync "
+                               "does it again"]
+            try:
+                at_work(600)                                                # no sync runs: that one was cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                held.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", p["script"], "sync"]))
+                with open(lock, "w") as f:
+                    f.write(str(held[0].pid))
+                os.utime(lock, (time.time() - 1200, time.time() - 1200))
+                rc, lines, out = said()                                     # the sync that runs began on it 10 minutes ago
+                self.assertEqual((rc, lines), (0, []), out)
+                self.assertIn("2 copied, 0 behind", out)
+                at_work(1800)                                               # begun before that sync: cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                at_work(600, last_good="")                                  # its first copy: not stopped, and not there yet
+                self.assertEqual(said()[:2], (1, ["problem: someone/alpha: never copied yet"]))
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
     def test_G6_2_a_copy_that_cannot_refresh_is_never_shown_as_current(self):
         fresh = mirror.now_utc()
         good = {"last_good": fresh, "refs": {"refs/heads/main": "1" * 40}}
