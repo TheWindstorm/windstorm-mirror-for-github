@@ -14187,11 +14187,16 @@ class G10(unittest.TestCase):
         "Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location"): before the
         README's first line that needs git (the words a person says to Claude Code, the clone line, the catalog
         lines), one paragraph says that git comes first, that its install is the person's own, and names the Windows
-        step, Git for Windows from https://git-scm.com."""
+        step, Git for Windows from https://git-scm.com. Right before it, so that nobody installs git there for a tool
+        that does not run, one paragraph says that no part of the mirror works on Windows yet."""
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             text = f.read()
-        paras = [p for p in re.split(r"\n\s*\n", text) if " ".join(p.split()).startswith("First, git:")]
+        every = re.split(r"\n\s*\n", text)
+        paras = [p for p in every if " ".join(p.split()).startswith("First, git:")]
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
+        self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
+                         "On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and "
+                         "makes nothing.")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):

@@ -13,6 +13,8 @@ was seen set up there; with any other agent: not seen. It has not been tried ins
 through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
 for someone else.
 
+On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and makes nothing.
+
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
 from https://git-scm.com. On other systems: as "What only you do" says, below.
