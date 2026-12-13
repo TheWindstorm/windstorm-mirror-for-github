@@ -4266,6 +4266,22 @@
    "codon": "G6.50",
    "seen": "2026-12-13 UTC, run in the suite's made home with 0.1.2 before its release: while a sync ran, with the state as a sync keeps it during a copy, status said 'problem: NAME: a copy was stopped part-way at TIME; the next sync does it again', counted it behind and ended 1. Nothing had stopped. Before a sync starts on a project it writes the time, and takes that away when the copy is done; status reads a time that is there as a sync that was cut short, and does not look whether that sync still runs. A person or an agent who runs status during a first copy meets it. 0.1.0 and 0.1.1 have the same lines, read in their code only. Not seen on a real machine.",
    "promise": "While a sync runs, status does not call the project it is copying stopped: only a copy that was begun before that sync, or that no running sync is at work on, is said as stopped part-way. A project that has no copy yet is still said as never copied, and the copy's age is still counted."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#362",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "stand_in": "the process that has the number now (the test starts one that is not the skill's, one that is, and one whose command cannot be read)",
+   "moved_why": "",
+   "id": "M275",
+   "codon": "G4.14",
+   "seen": "2026-12-13 UTC, run in a made home with 0.1.1 as released and with 0.1.2 before its release: the sync's lock was left as a sync leaves it when the computer loses power, and the process number in it belonged to another program, a plain sleep. Each sync, the timer's too, said 'another sync is running (process N); this one did not start. It ends by itself; wait for it', and ended with code 3. It goes on for as long as that other program runs, which for a background program is until the next restart. The sync asks only whether a process with that number is there, never what it is. After a restart the numbers begin again from low ones, so the number of a sync that was cut can soon be another program's. status says the copies are behind after twice the sync interval, and nothing names the lock. 0.1.0 has the same lines, read in its code only. Not seen on a person's computer.",
+   "promise": "A lock whose process number belongs to a program that is not this skill's is taken over as left by a sync that is gone, and the sync says so in one line. A lock held by a run of this skill keeps every other sync out, as before. Where what that process is could not be read, the lock stays, and the line says so with the one next step."
   }
  ],
  "declined": []

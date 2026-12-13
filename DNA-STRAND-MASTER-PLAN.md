@@ -221,6 +221,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G4.11 | An entry the skill notes in its record of what it made is never lost to another command's write: the record is read and written under one lock, or read again just before it is written. | `test_G4_11_an_entry_noted_in_the_record_is_never_lost_to_another_commands_write` |
 | G4.12 | A temporary file that a write of the skill's own left when it was cut short is known as the skill's by its place, its name and its form, is taken away by the next write of the same file under the record's lock, never stops setup, and goes with uninstall; one beside a key file is never left behind. In 0.1.0 the README's known line says what such a file is, and that one beside a key file may hold that key. | *(to build)* |
 | G4.13 | A sync lock file that is empty or could not be read is never taken as left by a sync that is gone: it is said as that, with its step, and never removed or taken over; a lock whose process is gone is still taken over, as before. | *(to build)* |
+| G4.14 | A sync lock whose process number another program has now is a lock left by a sync that is gone: it is taken over, and the line says so. One held by a run of this skill's stands; one whose process could not be read stands, with the one next step (M275). | `test_G4_14_a_lock_whose_number_another_program_has_stops_no_sync` *(to build)* |
 
 ### G5 Keep what GitHub loses
 
