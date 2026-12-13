@@ -6597,6 +6597,9 @@ class G4(unittest.TestCase):
                     self.assertEqual(mirror.lock_process(pid), ("another", ""))
                     self.assertEqual(mirror.lock_process(ours), ("ours", ""))
                     self.assertEqual(mirror.lock_process(held[1].pid), ("another", ""))        # the pager
+                # a run of this skill for another account is another mirror's: its command line is not asked for here
+                with mock.patch.object(mirror, "process_state", lambda n: ("runs", mirror.OTHERS)):
+                    self.assertEqual(mirror.lock_process(ours), ("another", ""))
                 # it ends between the question and the read of its command line: nothing is left to wait for
                 def ends(path, *a, **k):
                     if str(path).endswith("/cmdline"):
