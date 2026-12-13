@@ -4200,7 +4200,8 @@
    "id": "M266",
    "codon": "G3.20",
    "seen": "2026-12-13 UTC, read in the code, not seen; the same in 0.1.1, as released. When the forge makes a copy and answers that it is not private, the sync deletes it and stops. Where the forge does not answer the delete with a yes, the line says: \"it was deleted at once (delete answered 500: delete it by hand)\".",
-   "promise": "When the forge made a copy that is not private, the sync's stop says that the copy was deleted only when the forge answered that it was; with any other answer, or none, it says that the copy may still be in the forge, not private, with its name and the one next step."
+   "promise": "When the forge made a copy that is not private, the sync's stop says that the copy was deleted only when the forge answered that it was; with any other answer, or none, it says that the copy may still be in the forge, not private, with its name and the one next step.",
+   "filed": "By the maintainer's word, 2026-12-13: waits for a real report. Built and tested; not seen by us on a real machine: stock Gitea makes the copy private when it is asked, and no road to a copy made without it is known."
   },
   {
    "owner": "maintainer",
