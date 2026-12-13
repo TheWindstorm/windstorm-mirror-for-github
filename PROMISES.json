@@ -282,7 +282,7 @@
    "ship_in": "0.1.1",
    "test": "test_G3_3_branches_and_tags_are_copied_and_what_is_not_is_said",
    "stand_in": "none",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: GitHub was a stand-in on the machine's own loopback, with a made-up key; the forge was the real pinned Gitea 28.4.0. First the danger itself: a repository made by hand through Gitea's API with no 'private' field came out private: false, and was deleted and read gone. Then, after the person's go (Enter at a terminal) and a sync that ended 0, Gitea's API said private: true of the one copy, and its web page, asked for with no login, sent to the login page. Not seen: the tool's own stop for a copy that came out public (no create of the tool's did; a test holds it), and real GitHub.",
    "issue": "",
    "moved_why": "By the maintainer's word, 2026-12-06: a copy of a person's private project that comes out public tells the world what the person kept private (seen on a stock forge at the first real setup); 0.1.1's stock-guest walk makes no copy, so its proven line cannot come from it; built in 0.1.1, its proven line holds 0.1.2.",
    "moved_by_person": "",
@@ -3153,7 +3153,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: setup with --no-linger made three folders outside its own two (~/.config, ~/.config/systemd and ~/.config/systemd/user) and held them in its record. restore --check, with no copy there yet (it ended 1 for that, row M191), left no entry whose path is gone. uninstall named 12 paths as gone, the three folders among them; each was read not there, and none of the three was in the record it left. setup again ended 0 and recorded the three again. One entry of a path that is gone stayed on the record: the lock file sync.lock, which is row M250's and no folder. Not walked: a record that could not be read, setup --use-this-folder after it, restore to a folder, a backup that ends well, and setup from a backup; a test holds that a command's work folder leaves the record.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#221",
@@ -3800,7 +3800,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: Claude Code 2.1.346, put there by its own installer, with no login; the README's two lines, as they stand at that commit, added this repository's own catalog from GitHub and installed the plugin, code 0 each. The entry Claude Code then held had the keys description, name and source, and no version; the label it showed was 0.1.1, the same as plugin.json in the installed folder and as plugin.json at the entry's pinned commit (v0.1.1, 9b17cf0f12a2d586e31305e251552812276c6a29). Not seen: the label before and after a pin that moves; a test holds the entry and the tag's own version.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#259",
@@ -3947,7 +3947,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: with the skill's record deleted by hand and lingering off, read from systemd's own file, the machine's own loginctl answering, setup --linger stopped (code 2) and printed one step, which carried --linger and --use-this-folder. That step, taken as printed, ended 0: no command was met twice, the forge and the timer were active, and lingering was on, read from systemd's own file. The other flags were not given here (that a printed step keeps --no-linger and --download-minutes was seen on 2026-12-12, row M242). --new-password and --from as given were not walked there. They were run the same day, on another Linux computer, with the same mirror.py in an empty home where a folder stood in the place of the forge's key (log sha256 826fc8e6b241733c): setup given --from with a file name holding a space, --use-this-folder, --no-linger, --new-password and --download-minutes 45 stopped (code 2) and printed a step that held all five, the file name in quotes. With a file name that cannot be shown (a backtick in it) the same stop gave no command; its words said setup, with the options you gave it, and why no line is given. With that folder taken away, the same command went past that stop, to the stop for a file that is no backup. The exception, the step that leaves --from out, is row M277's sighting.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#314",
@@ -3963,7 +3963,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: Claude Code 2.1.346, put there by its own installer, with no login; the plugin was installed from a catalog of the person's own that held this commit, then taken off with Claude Code's own plugin uninstall, which marked its folder as set aside (.orphaned_at). backup 'My Folder', run from that folder, stopped with code 3, did nothing, and printed the whole command for the skill set up on the computer, the folder's name in quotes. That line, run as printed, reached backup with the folder 'My Folder' whole; it then ended 1 in Gitea's own words, as there was no copy to back up yet (row M191). Not walked: an argument that cannot be shown as it is, and a plugin update in place of the uninstall; a test holds the first.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#315",
@@ -4253,7 +4253,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: GitHub was a stand-in on the machine's own loopback, with a made-up key; the forge was the real pinned Gitea 28.4.0. A real sync was held still in the middle of a project with one copy already (the process stopped by a signal, its lock there). status then named no copy as stopped and counted 1 copied, 0 behind; 0.1.1's status, as released, at the same moment said of that project that a copy was stopped part-way, and counted 1 behind. Let go on, the sync ended 0, and status after it said 0 behind. This tool's two statuses ended 1, for the sync timer alone, which was stopped on purpose. Not walked: a project with no copy yet, a copy begun before the running sync, and a sync that stands still for two hours; tests hold each.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#360",
@@ -4269,7 +4269,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:51-12:53Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 21688ebab5d508b9); log sha256 002014cfdd63957b: GitHub was a stand-in on the machine's own loopback, with a made-up key; the forge was the real pinned Gitea 28.4.0. A real sync was cut off in the middle of a project (signal 9, as a power cut lets nothing of it run) and left its lock with its process number, 8454. The kernel was then made to give that number to another program, a plain sleep, by the machine's administrator. 0.1.1's sync, as released, ended 3 and said another sync is running (process 8454). This tool's sync said in one line that a lock left by a sync that is gone (process 8454, a number another program has now) was taken over, copied 1 and ended 0; the lock was gone after it and the sleep still ran. Not walked: a real power cut and restart, a lock whose number is the reading run's own, a second sync beside a running one, a process that cannot be read, and a Mac; tests hold the middle three.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#362",
@@ -4285,7 +4285,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:59-13:00Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 2e7da849fe2db3bd, its worlds 8b7d40964a83ac8e); log sha256 4033e87d68de58e2: GitHub a stand-in, v0.1.1 as the control lost the copy. The forge was the real pinned Gitea 28.4.0, the service manager the machine's own. A mirror held two copies, alpha and beta; its backup, made when it held one, held alpha only. With state.json alone gone, setup --from stopped (code 2). With the record of what setup made gone too, it stopped again, without --use-this-folder and with it, and the step printed where that record was lost left --from out and said so. After the stops every file of the home, the walk's own folder apart, had the same bytes and mode as before, and the forge's database knew both copies. The second way was taken as printed: uninstall ended 0; setup --from into a folder of its own ended 0, counted the one copy in the forge, and that forge answered; the old mirror's database was unchanged. A restore ended by signal 9, the database there and the copies begun, went on with the same command to code 0, and its mark was gone. The control: 0.1.1's setup --from, as released, on the same mirror with state.json gone, ended in a traceback, and the database then knew alpha only. Not walked: the first way, to go on with the mirror that is there; plain setup after a broken-off restore; a folder that could not be read; a restore that 0.1.0 or 0.1.1 broke off; a Mac; real GitHub. Tests hold the first three.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#366",
@@ -4301,7 +4301,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 12:59-13:00Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no real GitHub key; the tool at a999116814183197f1d23bd2d0216db1e0309de8 (mirror.py sha256 afdbf39a83641c21); the script that walked (sha256 2e7da849fe2db3bd, its worlds 8b7d40964a83ac8e); log sha256 4033e87d68de58e2: GitHub a stand-in, the service manager the machine's own. On an account whose mirror had been uninstalled, setup --from FILE --dry-run ended 0 and said in seven lines what the restore would do: the folders, the download, what it brings back, the key, the script, the service and the timer, and the lingering question. After it every file of the home, the walk's own folder apart, had the same bytes and mode as before, and the new folder was not there. Where a mirror was there, its state.json gone, the dry run stopped with code 2 in the restore's own words and changed nothing. Not walked: the stop for a file that is not there, and a Mac; a test holds the first.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#367",
@@ -4313,7 +4313,7 @@
    "id": "M278",
    "codon": "G7.12",
    "seen": "2026-12-13 UTC, run in made homes with 0.1.1 as released and with 0.1.2 before its release: setup --from FILE --dry-run did the whole restore. The forge's database, its service and the sync's timer were there after it, and it ended 0 with 'Restored from FILE'. The option's help says 'say what setup would do and change nothing', and the README that the dry run changes nothing. Not seen on a person's computer.",
-   "promise": "setup --from FILE --dry-run makes each stop the restore itself would make, then says step by step what the restore would do, and changes nothing: no file, no folder, no service, no download."
+   "promise": "setup --from FILE --dry-run makes each stop the restore itself would make before its first write, but for the lingering question, which it says as a line, then says step by step what the restore would do, and changes nothing: no file, no folder, no service, no download."
   }
  ],
  "declined": []

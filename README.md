@@ -327,6 +327,10 @@ steps give.
   - where something of your own starts the forge again at the moment uninstall stops it, uninstall could say "Gone now"
     while the forge runs. Read in the code, not met by us outside a test. Take such a thing off first, then run
     uninstall. Due 0.1.3 (row M254, and issue #339);
+  - `backup` ends before the forge it started again answers, so a sync run in the same moment can say that the forge
+    does not answer. Nothing is lost, and the backup is whole. After a backup give the forge a few seconds; if a sync
+    says the forge does not answer, run it again. Seen by us once, on a virtual machine; 0.1.1's code is the same
+    there. Due 0.1.3;
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
