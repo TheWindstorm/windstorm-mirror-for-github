@@ -4060,7 +4060,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen once, 2026-12-13 UTC, in a world steered by hand: a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at 81054d50ce66995502c5d55d3be92e6497cd2e78 (mirror.py sha256 dd0ed0e37004ce3e), this row's build without row M254's; the script that walked (sha256 7fbd2b9c21497539), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 25d2f0c68e3cdf03. A keep-alive unit of the walk's own, made by hand (Upholds= on the forge's unit), started the forge again after a plain stop, and systemd named it in UpheldBy. uninstall ended 3 after 31.6 s. It said that something on this computer started the forge again, 30 s after the stop under another main process (2532; before the stop it was 2113, both as systemd gave them), named the unit, and gave as its step to stop that unit first or take the Upholds= line out of it, never \"in a minute\". Right after it and again 65 s after it the forge ran and the three unit files were there. Not seen on a machine: something that starts the forge again which systemd does not name.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#335",
@@ -4076,7 +4076,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen once, 2026-12-13 UTC, in a world steered by hand: a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at 7baa6e51466d489cf16bb454dbbe6f2108cb5061 (mirror.py sha256 6828a910acc1ac4e), with row M253's build in it too; the script that walked (sha256 7fbd2b9c21497539), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 25d2f0c68e3cdf03. With a keep-alive unit of the walk's own running, made by hand (Upholds= on the forge's unit), uninstall ended 3 after 0.2 s, named that unit, and said that nothing was stopped and nothing was removed. The forge's main process was the same before and after it (2532), both links were there, and the home read before and after it was the same: 68 paths read, all the same. Its printed command showed the unit with that line. With the unit taken off, the printed step ended 0: the three units inactive with their files gone, and no forge process. Not met on a machine, with this build or before it: a read of the forge falling between the stop and the start.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#337",
