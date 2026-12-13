@@ -9065,8 +9065,13 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             with open(p["state"], "w") as f:
                 f.write("{")
             self.assertEqual(json.loads(hook_run()[1]), {"systemMessage": full("its record could not be read")})
-            with mock.patch.object(mirror, "session_line", lambda: int("x")), mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
-                self.assertEqual(quiet(mirror.main, ["session-line"]), (0, ""))
+            # (in a process of its own: the hook's time limit ends the process it runs in)
+            code = ("import importlib.util, sys, time\ns = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+                    "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nm.session_line = lambda: int('x')\n"
+                    "sys.exit(m.main(['session-line']))\n")
+            out = subprocess.run([sys.executable, "-I", "-B", "-c", code, file], capture_output=True, timeout=60,
+                                 env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1"))
+            self.assertEqual((out.returncode, out.stdout, out.stderr), (0, b"", b""))
             # a read that never ends: over at the limit, code 0, nothing said
             code = ("import importlib.util, sys, time\ns = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
                     "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nm.session_line = lambda: time.sleep(60) or 'late'\n"
@@ -15085,8 +15090,16 @@ class G9(unittest.TestCase):
                                                 f"note: whether the plugin holds a newer release for the syncs is not known: {file} is "
                                                 "not there"),
             }
+            # the suite's own folder may lie in one that is closed to other accounts (TMPDIR): there a folder open to all is
+            # reached by nobody, and the tool says so. These worlds are read as if each folder above it lets them pass
+            above, d, may = set(), os.path.dirname(os.path.realpath(w.home.tmp)), mirror.may
+            while d not in above:
+                above.add(d)
+                d = os.path.dirname(d)
+            above = {(s_.st_dev, s_.st_ino) for s_ in map(os.stat, above)}
+            passes = lambda acct, s_, bit: True if bit == 1 and (s_.st_dev, s_.st_ino) in above else may(acct, s_, bit)
             for name, (make, code, want) in worlds.items():
-                with self.subTest(world=name):
+                with self.subTest(world=name), mock.patch.object(mirror, "may", passes):
                     make()
                     rc, out = timed()
                     self.assertEqual(rc, 0, out)
