@@ -343,6 +343,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G9.27 | While an upgrade's way back is owed (G9.1), sync, go, setup and backup stop before they change anything and name the one next step, and status shows it as a problem; once the way back is made, they work as ever (M259). | `test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back` |
 | G9.28 | Before the way back copies the old database, what SQLite left of an unfinished write beside the forge's database (gitea.db-journal, -wal, -shm) is moved aside, kept and said; where one cannot be read or moved, nothing is copied back and the way back stays owed (M260). | `test_G9_28_what_sqlite_left_is_moved_aside_before_the_old_database_comes_back` |
 | G9.29 | After the old forge has stopped for an upgrade, nothing is copied and nothing upgraded while one of SQLite's own files of an unfinished write (gitea.db-journal, -wal, -shm) lies beside its database, or that cannot be read: the old forge is started again, which lets SQLite finish, and the words say to run upgrade-forge again, or that the forge did not start and the one next step. The file is never touched (M261). | `test_G9_29_no_copy_is_taken_of_a_database_sqlite_has_not_finished_with` |
+| G9.30 | On Windows, every folder the tool made that holds a git repository is gone when the tool says it is, or the tool names what stayed, why, and the one next step (M262). | `test_G9_30_on_windows_a_folder_with_a_git_repository_is_gone_when_the_tool_says_so` *(to build)* |
 
 ### G10 The skill an agent follows
 

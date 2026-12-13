@@ -4175,6 +4175,22 @@
    "codon": "G9.29",
    "seen": "2026-12-13 UTC, read in the code and in SQLite's page, not seen: upgrade-forge stops the old forge and copies its database, gitea.db, before the new forge changes it. That copy is what the way back puts in place when the upgrade fails. If the old forge was killed in the middle of a write as it stopped, SQLite leaves a file of its own beside the database (gitea.db-journal, or gitea.db-wal with gitea.db-shm), and without it the copy may be unsound; upgrade-forge does not look for one. SQLite's page \"How To Corrupt An SQLite Database File\" (https://www.sqlite.org/howtocorrupt.html, section 1.4, \"Mispairing database files and hot journals\", read 2026-12-13) names this among the actions \"likely to lead to corruption\": \"Copying a database file without also copying its journal.\" No road reaches it while the pinned Gitea is 28.4.0: upgrade-forge says \"Nothing to do\" before it stops anything.",
    "promise": "After the old forge has stopped for an upgrade, upgrade-forge looks beside its database for gitea.db-journal, gitea.db-wal and gitea.db-shm, by name. Where one is there, or whether it is there cannot be read, nothing is copied and nothing is changed by the new version; the old forge is started again, so that SQLite can finish its own recovery, and the words say which file and to run upgrade-forge again. No such file is ever deleted or moved here. Where the old forge does not start again, the words say that and the one next step."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#347",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "By the maintainer's word, 2026-12-12: a row of its own, due with the release in which the commands first run on Windows.",
+   "id": "M262",
+   "codon": "G9.30",
+   "seen": "2026-12-13 UTC, read in the code, not seen in the tool: git writes its objects as read-only files, and Windows does not remove a read-only file until it is made writable. The tool's work folders and caches hold git repositories, and it removes them with Python's own shutil.rmtree; the work folders' removal passes over an error in silence. On a Windows 11 test computer the test suite's own folder with a git repository stayed after such a removal (2026-12-13; its contents were not read before it was taken away, so the cause is from the code). No one can meet it in the tool yet: every command stops on Windows before it makes a folder.",
+   "promise": "On Windows, every folder the tool made that holds a git repository (a work folder, a cache, a copy in the forge) is gone when the tool says it is, or the tool names what stayed, why, and the one next step. A work folder that could not be removed is named or stays on the record of what the skill made, never passed over."
   }
  ],
  "declined": []
