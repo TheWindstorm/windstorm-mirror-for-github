@@ -5927,12 +5927,12 @@ class G4(unittest.TestCase):
                     rc, out = quiet(mirror.main, ["sync"])
                 self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"a lock names process {pid} as a running sync, and what that process is could not be "
                                                         f"read (no answer), so the lock stays and this one did not start (ps -p {pid} -o args= "
-                                                        f"shows what it is: if it does not name mirror.py, remove {lock}). Then run sync again."))
+                                                        f"shows what it is: if it is not a Python running mirror.py, remove {lock}). Then run sync again."))
                 with mock.patch.object(mirror, "UNINSTALL_WAIT", 0), \
                         mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
                     rc, out = quiet(mirror.main, ["uninstall"])
                 stays = (f"a lock names process {pid} as a running sync, and what that process is could not be read (no answer), "
-                         f"so the lock stays (ps -p {pid} -o args= shows what it is: if it does not name mirror.py, remove {lock})")
+                         f"so the lock stays (ps -p {pid} -o args= shows what it is: if it is not a Python running mirror.py, remove {lock})")
                 # and that step, taken as printed, shows it
                 shown = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, encoding="utf-8", timeout=20)
                 self.assertEqual((shown.returncode, "mirror.py" in shown.stdout, "a program of another kind" in shown.stdout), (0, False, True))
@@ -8359,7 +8359,7 @@ class G6(unittest.TestCase):
                     mirror.lock_process = real
                 self.assertEqual(rc, 3, out)
                 self.assertIn(f"Not now: a lock names process {sleeper.pid} as a running sync, and what that process is could not be "
-                              f"read (no answer), so the lock stays (ps -p {sleeper.pid} -o args= shows what it is: if it does not name mirror.py, remove "
+                              f"read (no answer), so the lock stays (ps -p {sleeper.pid} -o args= shows what it is: if it is not a Python running mirror.py, remove "
                               f"{os.path.join(p['data'], 'sync.lock')}). Setup writes the forge's settings file new and starts the forge", out)
                 self.assertNotIn("a sync is running", out)
                 self.assertFalse(os.path.exists(p["app_ini"]))
@@ -15086,7 +15086,7 @@ class G6Words(unittest.TestCase):
                 self.assertTrue(self.NEXT.search(words(r.value)), words(r.value))
         unread = [words(r.value) for r in ast.walk(funcs["take_lock"]) if isinstance(r, ast.Return)      # M275: lock_unread's
                   and "could not be read" in words(r.value)]
-        self.assertEqual(["shows what it is: if it does not name mirror.py, remove " in x for x in unread], [True], unread)
+        self.assertEqual(["shows what it is: if it is not a Python running mirror.py, remove " in x for x in unread], [True], unread)
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
