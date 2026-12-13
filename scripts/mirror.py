@@ -6896,6 +6896,29 @@ def way_back_owed(p, st):
                   f"upgrade-forge again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
 
 
+def old_copy_stays(p):
+    """M267 (G9.33): the folder an earlier upgrade kept its copy in is taken away and read gone, while the forge still
+    runs: None, or why the upgrade stops. No way back is owed here, so nothing needs that copy."""
+    d, did, rest = rollback_dir(p), "read", ""
+    try:
+        there = os.lstat(d)
+        did = "removed"
+        if stat.S_ISDIR(there.st_mode):
+            rest = "Nothing needs that old copy, and part of it may be gone already. "
+            rmtree_whole_path(d)
+            os.lstat(d)
+            at, why, step = d, "it is still there after the removal", "this computer's administrator finds why"
+        else:
+            at, why, step = d, "it is not a folder, so it is not what the skill made there", "move it away: it is yours"
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        at, why, step = refusal_words(p, e)
+    return (f"The folder an earlier upgrade kept its copy in could not be {did}: {shown_as_is(d)}. Why: "
+            f"{shown_as_is(at)}: {why}. So the forge was not stopped and nothing was upgraded. "
+            f"{rest}The one next step: {step}. Then run upgrade-forge again: {own_command(p, 'upgrade-forge')}")
+
+
 def cmd_upgrade_forge(args):
     """G9.1: only to the version this release pins; a backup first; the binary checksum-checked; started and
     checked; on any failure the old binary and the database as it was are put back (way_back)."""
@@ -6934,6 +6957,10 @@ def cmd_upgrade_forge(args):
         return 3
     rollback = rollback_dir(p)
     try:
+        old_copy = old_copy_stays(p)                # M267: before the backup, whose own stop is the first one
+        if old_copy:
+            say(old_copy)
+            return 1
         say(f"upgrade-forge: Gitea {cur} to {new}. First, a backup.")
         claim(os.path.join(p["data"], "backups"), "tree:other")
         if make_backup(p, st, os.path.join(p["data"], "backups")) != 0:
@@ -6986,8 +7013,7 @@ def cmd_upgrade_forge(args):
                    f"The forge, Gitea {cur}, was told to start again and does not answer yet. The one next step: run "
                    "status."))
             return 1
-        shutil.rmtree(rollback, ignore_errors=True)
-        os.makedirs(rollback, mode=0o700)
+        os.makedirs(rollback, mode=0o700)           # M267: the old one was read gone before the first stop
         claim(rollback, "tree:other")
         shutil.copy2(db, os.path.join(rollback, "gitea.db"))
         shutil.copy2(p["app_ini"], os.path.join(rollback, "app.ini"))

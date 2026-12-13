@@ -4200,7 +4200,7 @@
    "issue": "#352",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G9_33_an_old_way_back_folder_that_stays_stops_the_upgrade_before_the_forge_is_stopped",
    "stand_in": "a removal the system refuses (the suite makes that one call answer so)",
    "moved_why": "By the maintainer's word, 2026-12-12: no road reaches it while the pin is 28.4.0; due beside M261.",
    "id": "M267",

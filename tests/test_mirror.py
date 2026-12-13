@@ -13311,6 +13311,80 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(forge_version(w), "28.4.0")
 
+    def test_G9_33_an_old_way_back_folder_that_stays_stops_the_upgrade_before_the_forge_is_stopped(self):
+        """M267 (read in the code, 2026-12-13): a refusal of the old folder's removal was passed over, and making it
+        anew then ended in a traceback with the forge stopped. A real folder mode, a removal and a read the system
+        refuses, a removal that leaves it, and a file in its place: each is said before any stop, the forge runs on,
+        and the upgrade goes on as ever once the folder can go."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, x.other = x.w, False
+            real_rmtree, real_lstat, inner = shutil.rmtree, os.lstat, os.path.join(x.kept, "held")
+            stack.callback(setattr, shutil, "rmtree", real_rmtree)
+            stack.callback(setattr, os, "lstat", real_lstat)
+            again = mirror.own_command(w.p, "upgrade-forge")
+            old = "Nothing needs that old copy, and part of it may be gone already. "
+
+            def refuses(d, *a, **k):
+                if d == x.kept and not k.get("ignore_errors"):
+                    raise PermissionError(1, "Operation not permitted", os.path.join(x.kept, "gitea.db"))
+                return real_rmtree(d, *a, **k) if d != x.kept else None
+
+            def unread(f, *a, **k):
+                if f == x.kept:
+                    raise PermissionError(13, "Permission denied", f)
+                return real_lstat(f, *a, **k)
+            worlds = [("mode", "removed", inner, "(PermissionError). "), ("refused", "removed", x.kept, "(PermissionError). "),
+                      ("stays", "removed", x.kept, "it is still there after the removal. "),
+                      ("a file", "removed", x.kept, "it is not a folder, so it is not what the skill made there. "),
+                      ("unread", "read", w.p["data"], "(PermissionError). ")]
+            if os.getuid() == 0:
+                worlds = worlds[1:]                         # a folder's mode holds nobody back there
+            for world, did, at, why in worlds:
+                if world == "a file":
+                    with open(x.kept, "w") as f:
+                        f.write("mine")
+                else:
+                    os.makedirs(inner)
+                    for f in (os.path.join(x.kept, "gitea.db"), os.path.join(inner, "app.ini")):
+                        with open(f, "w") as fh:
+                            fh.write("old")
+                if world == "mode":
+                    os.chmod(inner, 0o500)
+                if world == "refused":
+                    shutil.rmtree = refuses
+                if world == "stays":
+                    shutil.rmtree = lambda d, *a, **k: None if d == x.kept else real_rmtree(d, *a, **k)
+                if world == "unread":
+                    os.lstat = unread
+                before, pid = fread_bytes(w.p["state"]), w.home.procs[-1].pid
+                try:
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                finally:
+                    shutil.rmtree, os.lstat = real_rmtree, real_lstat
+                self.assertEqual((rc, x.stops), (1, 0), (world, out))
+                self.assertIn(f"The folder an earlier upgrade kept its copy in could not be {did}: {x.kept}. Why: {at}: ",
+                              out, world)
+                self.assertIn(why + "So the forge was not stopped and nothing was upgraded. "
+                              + (old if world not in ("a file", "unread") else "") + "The one next step: ", out, world)
+                self.assertTrue(out.rstrip().endswith(f". Then run upgrade-forge again: {again}"), (world, out))
+                self.assertNotIn("First, a backup", out, world)
+                self.assertEqual((fread_bytes(w.p["state"]) == before, w.home.procs[-1].pid, w.home.procs[-1].poll()),
+                                 (True, pid, None), world)
+                self.assertEqual(forge_version(w), "28.3.0", world)
+                self.assertTrue(os.path.lexists(x.kept), world)
+                if world == "a file":
+                    self.assertEqual(fread(x.kept), "mine")     # the person's, left as it is
+                    os.remove(x.kept)
+                else:
+                    if world == "mode":
+                        os.chmod(inner, 0o700)
+                    real_rmtree(x.kept)
+            os.makedirs(inner)                              # one that can go goes, and the upgrade goes on as ever
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
+
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:
             src = fread(SCRIPT)
@@ -15525,7 +15599,7 @@ class G6Words(unittest.TestCase):
                     built |= mine
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
                                "HardStop", "<other>",
-                               "door_line", "<bus>", "systemd_not_now"}:
+                               "door_line", "<bus>", "<old_copy>", "systemd_not_now"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
                         lacking.append((a.lineno, words(arg)[:90]))
@@ -15549,7 +15623,8 @@ class G6Words(unittest.TestCase):
         for fn in ("other_install_stop", "home_is_not_ours", "bus_floor",  # G9.12, G1.24: each stop it returns
                    "kept_step", "folders_floor", "root_door",              # the three answers (M151, M154-M159),
                                                                            # M167, M177
-                   "systemd_not_now"):                                     # M107: a Linux "Not now" after systemd calls
+                   "systemd_not_now",                                      # M107: a Linux "Not now" after systemd calls
+                   "old_copy_stays"):                                      # M267: upgrade-forge before its first stop
             for r in ast.walk(funcs[fn]):
                 if isinstance(r, ast.Return) and r.value is not None and words(r.value):
                     self.assertTrue(self.NEXT.search(words(r.value)), (fn, words(r.value)[:90]))
@@ -15566,7 +15641,8 @@ class G6Words(unittest.TestCase):
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
                 "keepers_step",                                                  # (what to take off first: G1.35, G1.36)
                 "untaken",                                                       # (what of the input it could not take, M222)
-                "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
+                "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
+                "<old_copy>"}                                                    # old_copy_stays, read above (M267)
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
                                          "<other>", "door_line", "<bus>", "kept_step", "kept_stop_words",
