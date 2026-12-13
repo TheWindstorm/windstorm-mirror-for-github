@@ -4275,8 +4275,6 @@ def skill_run(args, exe=""):
     python = r"(?is)(?:.*/)?[^/]*(?:python|pypy)[^/]*"
     line = isinstance(args, str)
     if line:
-        if not re.fullmatch(python, exe):
-            return None
         head = exe if args.startswith(exe + " ") else (re.match(r"(?i)(?:.*?/)?[^/ ]*(?:python|pypy)[^/ ]*(?= )", args)
                                                        or re.match(r"\S*", args)).group()
         args = [exe, *args[len(head):].split()]
