@@ -2421,7 +2421,7 @@ class G1(unittest.TestCase):
             "mirror.say('lone: \\udcff')",
             "print('lone print: \\udcff', flush=True)",
             "sys.stderr.write('lone err: \\udcff\\n'); sys.stderr.flush()",
-            "real_say('seen: ' + json.dumps([before, rc, said[0] if said else None]))",
+            "real_say('seen: ' + json.dumps([before, rc, said[0] if said else None, sys.stdin.errors]))",
         ])
         with tempfile.TemporaryDirectory() as home:
             env.update(HOME=home, USERPROFILE=home, WSM_HOME=os.path.join(home, "wsm"))
@@ -2433,7 +2433,8 @@ class G1(unittest.TestCase):
         # The child's streams were not UTF-8 before the first act (the world is the one the row names) ...
         seen = lines[-1].decode("ascii")
         self.assertTrue(seen.startswith("seen: ["), seen)
-        before, rc, first = json.loads(seen[len("seen: "):])
+        before, rc, first, errors = json.loads(seen[len("seen: "):])
+        self.assertEqual(errors, "replace")         # M222: what comes in is read with its errors replaced
         self.assertEqual(before[3], 0, "Python's UTF-8 mode was on")
         self.assertNotIn(before[0].lower().replace("-", ""), ("utf8",), before)
         # ... and were UTF-8, all three, when the first-act stop was said, which ended with its own code.
@@ -3971,6 +3972,70 @@ class AtTerminal(io.StringIO):
         return True
 
 
+def strict_stream(fd):
+    """One end of a pipe or a terminal as Python opens standard input in a UTF-8 language: strict."""
+    return open(fd, "r", encoding="utf-8", errors="strict")
+
+
+def piped(args, data):
+    """A command of the tool's, in this process, with `data` on a real pipe as its standard input."""
+    r, w_ = os.pipe()
+    os.write(w_, data)
+    os.close(w_)
+    saved, sys.stdin = sys.stdin, strict_stream(r)
+    try:
+        return quiet(mirror.main, args)
+    finally:
+        sys.stdin.close()
+        sys.stdin = saved
+
+
+def typed(args, data):
+    """The same, at a real terminal (a pseudo-terminal of the system's own), with `data` typed there."""
+    import pty
+    master, slave = pty.openpty()
+    saved, sys.stdin = sys.stdin, strict_stream(slave)
+    try:
+        os.write(master, data)
+        return quiet(mirror.main, args)
+    finally:
+        sys.stdin.close()
+        os.close(master)
+        sys.stdin = saved
+
+
+def key_typed(script, data):
+    """key set someone as a process of its own, at a terminal of its own, which getpass reads (/dev/tty); `data` is
+    typed once it asks. (its exit code, all that stood on the terminal)."""
+    import fcntl
+    import pty
+    import termios
+    master, slave = pty.openpty()
+    pr = subprocess.Popen([sys.executable, "-I", script, "key", "set", "someone"], stdin=slave,
+                          stdout=slave, stderr=slave, start_new_session=True,
+                          preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+    os.close(slave)
+    out, sent, end = b"", False, time.monotonic() + 60
+    try:
+        while time.monotonic() < end:
+            try:
+                got = os.read(master, 4096)
+            except OSError:                         # Linux: the last process at the terminal has ended
+                break
+            if not got:                             # a Mac says it so
+                break
+            out += got
+            if not sent and b"it is not shown): " in out:
+                os.write(master, data)
+                sent = True
+        return pr.wait(60), out.decode("utf-8", "replace").replace("\r\n", "\n")
+    finally:
+        if pr.poll() is None:
+            pr.kill()
+            pr.wait(10)
+        os.close(master)
+
+
 def disk_holds(where, name):
     """Whether the disk under the folder `where` can hold a file of that name at all (a Mac's refuses bytes that
     are not UTF-8): asked of the disk, never guessed by the system's name."""
@@ -4116,7 +4181,7 @@ class G3(unittest.TestCase):
             self.assertEqual(w.key_set()[0], 0)
             rc, out = w.first_sync()
             self.assertEqual(rc, 0, out)
-            self.assertIn("sync: 5 on GitHub, 5 copied now, 0 unchanged, 0 problem(s), 3 GitHub API call(s)", out)
+            self.assertIn("sync: your keys show 5 on GitHub, 5 copied now, 0 unchanged, 0 problem(s), 3 GitHub API call(s)", out)
             # A page that fails stops that owner's listing: nothing is changed or marked gone for it.
             w.gh.add_repo("someone", "r5")
             w.gh.fail_page = ("/user/repos", 2)
@@ -4666,7 +4731,7 @@ class G3(unittest.TestCase):
                 for n in ("bb", "cc"):
                     self.assertEqual(forge_raw(w, n), gh_raw(w, n), f"{n} ({lang})")
                 rc, said = sync_in(w, lang, "lfs", "status")
-                self.assertIn("\ncopies: 3 on GitHub, 2 copied, 1 behind, 0 unreadable\n", said)
+                self.assertIn("\ncopies: your keys show 3 on GitHub, 2 copied, 1 behind, 0 unreadable\n", said)
                 return None
             self.assertEqual(rc, 0, out)
             self.assertIn("problem: someone/aa: " + mirror.NOT_TEXT.format(n=2, names="a?b, tag t?x; " + mirror.SHOWN_CHANGED), out)
@@ -4686,7 +4751,7 @@ class G3(unittest.TestCase):
                 self.assertEqual(wrote, gh_raw(w, n), f"{n}'s {key} ({lang})")
             rc, said = sync_in(w, lang, "lfs", "status")
             self.assertEqual(rc, 1, said)
-            self.assertIn("\ncopies: 3 on GitHub, 3 copied, 1 behind, 0 unreadable\n", said)
+            self.assertIn("\ncopies: your keys show 3 on GitHub, 3 copied, 1 behind, 0 unreadable\n", said)
             return said
 
         for lang in ("en_US.UTF-8", None):
@@ -4860,7 +4925,7 @@ class G3(unittest.TestCase):
                         self.assertTrue(st.get(k), f"{label} {i}: {k}")
                 rc, out = sync_in(w, "en_US.UTF-8", "lfs", "status")
                 self.assertNotRegex(out, r"not refreshed|cannot refresh|last good sync: none yet", out)
-                self.assertIn(f"\ncopies: 3 on GitHub, 3 copied, {1 if label == 'planted' else 0} behind, 0 unreadable", out)
+                self.assertIn(f"\ncopies: your keys show 3 on GitHub, 3 copied, {1 if label == 'planted' else 0} behind, 0 unreadable", out)
                 self.assertEqual(f"problem: someone/aa: {mirror.NOT_TEXT.format(n=1, names='a?b; ' + mirror.SHOWN_CHANGED)}"
                                  in out, label == "planted", out)
                 for n in ("bb", "cc"):
@@ -4873,7 +4938,7 @@ class G3(unittest.TestCase):
                     self.assertNotIn("not UTF-8 text", out)
                     self.assertEqual(forge_raw(w, "aa"), gh_raw(w, "aa"))
                     rc, out = sync_in(w, "en_US.UTF-8", "lfs", "status")
-                    self.assertIn("\ncopies: 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
+                    self.assertIn("\ncopies: your keys show 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
         # 9. A program's words with a carriage return, shown to a person: cut there too, never handed to the screen.
         out = mirror.run(["sh", "-c", "printf 'fatal: bad\\rsudo id #\\n' >&2; exit 1"])
         self.assertEqual(out.stderr, "fatal: bad\rsudo id #\n")                       # the premise: the CR was read
@@ -4921,7 +4986,7 @@ class G3(unittest.TestCase):
                     self.assertEqual(len(forge_raw(w, n)), 1 if n == "cc" else 3, n)
                 for lang, lp in (("en_US.UTF-8", None), ("en_US.ISO-8859-1", loc)):
                     rc, out = sync_in(w, lang, lfs, "status", locpath=lp)
-                    self.assertIn("\ncopies: 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out, f"{lfs} {lang}")
+                    self.assertIn("\ncopies: your keys show 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out, f"{lfs} {lang}")
                 rc, out = sync_in(w, "en_US.UTF-8", lfs)
                 self.assertEqual(rc, 0, f"{lfs}: {out}")
                 rc, out = sync_in(w, "en_US.ISO-8859-1", lfs, "restore", "--check", locpath=loc)
@@ -5225,7 +5290,7 @@ class G3(unittest.TestCase):
                 not_moved(w, rc, out, None, ls)
             rc, out, _ = run_(w, "status")
             self.assertIn(case_line, out)
-            self.assertIn("\ncopies: 3 on GitHub, 2 copied, 1 behind", out)
+            self.assertIn("\ncopies: your keys show 3 on GitHub, 2 copied, 1 behind", out)
             rc, out, _ = run_(w, "restore", "--check")
             self.assertNotIn("3 whole", out)
             if not folds("Feature", "feature"):
@@ -5388,7 +5453,7 @@ class G2Sync(unittest.TestCase):
             w.gh.commit("someone/alpha", {"b": b"2"})
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
-            self.assertIn("sync: 2 on GitHub, 2 copied now, 0 unchanged, 0 problem(s)", out)
+            self.assertIn("sync: your keys show 2 on GitHub, 2 copied now, 0 unchanged, 0 problem(s)", out)
             self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
 
     def test_G2_7_a_fine_grained_key_for_one_project_of_an_organisation_is_set_copied_and_proved(self):
@@ -5858,7 +5923,7 @@ class G4(unittest.TestCase):
             n = len(git_calls(w.gh))
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
-            self.assertIn("sync: 3 on GitHub, 0 copied now, 3 unchanged, 0 problem(s), 1 GitHub API call(s)", out)
+            self.assertIn("sync: your keys show 3 on GitHub, 0 copied now, 3 unchanged, 0 problem(s), 1 GitHub API call(s)", out)
             self.assertEqual(git_calls(w.gh)[n:], [], "a quiet sync fetched")
             w.gh.commit("someone/r1", {"b": b"2"})
             rc, out = w.sync()
@@ -6376,7 +6441,7 @@ class G5(unittest.TestCase):
                 said = f"someone/alpha: tags/t1 was deleted on GitHub; its old commit is kept as kept/{day}/tags/t1"
                 (self.assertIn if step == "after the delete" else self.assertNotIn)(said, out)
             rc, out = status()
-            self.assertIn("\ncopies: 1 on GitHub, 1 copied, 0 behind", out)
+            self.assertIn("\ncopies: your keys show 1 on GitHub, 1 copied, 0 behind", out)
             rc, out = quiet(mirror.main, ["restore", "--check"])
             self.assertEqual(rc, 0, out)
             self.assertIn("1 copies, 1 whole, 0 difference(s)", out)
@@ -6425,7 +6490,7 @@ class G5(unittest.TestCase):
                 for line in lines:
                     (self.assertIn if step == "after the change" else self.assertNotIn)(line, out)
             rc, out = status()
-            self.assertIn("\ncopies: 1 on GitHub, 1 copied, 0 behind", out)
+            self.assertIn("\ncopies: your keys show 1 on GitHub, 1 copied, 0 behind", out)
             rc, out = quiet(mirror.main, ["restore", "--check"])
             self.assertEqual(rc, 0, out)
             self.assertIn("1 copies, 1 whole, 0 difference(s)", out)
@@ -6496,6 +6561,138 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_38_a_byte_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
+        """M222 (read in 0.1.0's code, seen 2026-12-12 on Linux: key set with one byte that is not UTF-8 in what was
+        piped in ended with UnicodeDecodeError's traceback, and with UnicodeEncodeError's where the language lets the
+        byte through). Each of the three reads (the key, the Enter of the go, the number uninstall --delete-copies asks
+        for) meets such a byte through a real pipe and at a real terminal
+        (a pseudo-terminal of the system's own): the words say what could not be taken, never what came in, nothing
+        is kept, copied or deleted, and the same read takes a good answer after it. At a terminal the key is read by
+        getpass from /dev/tty, so there the tool runs as a process of its own with that terminal as its own."""
+        byte = "What came in holds a byte that is not text (UTF-8), so it could not be taken. "
+        again = ("Nothing was kept. Run key set someone again in a terminal window of your own, and paste the key when "
+                 "it asks.")
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            kp, good = mirror.key_path(w.p, "someone"), w.gh.key.encode()
+            asked = len(w.gh.log)
+
+            # (1) the key through a pipe, as a process of its own: in a language that reads strictly, and in one that
+            # lets the byte through as a stand-in character
+            for errors in ("strict", "surrogateescape"):
+                for data in (good[:9] + b"\xff" + good[9:] + b"\n", b"\xff\n"):
+                    out = subprocess.run([sys.executable, w.p["script"], "key", "set", "someone"], input=data,
+                                         capture_output=True, timeout=60,
+                                         env=dict(os.environ, PYTHONIOENCODING="utf-8:" + errors))
+                    said = out.stdout.decode("utf-8")
+                    self.assertEqual((out.returncode, out.stderr), (2, b""), (errors, data, said))
+                    self.assertTrue(said.endswith(f"\nNo key was read. {byte}{again}\n"), said)
+                    self.assertNotIn(w.gh.key[:9], said)
+            # (2) the key at a terminal, read by getpass
+            rc, said = key_typed(w.p["script"], good[:9] + b"\xff" + good[9:] + b"\n")
+            self.assertEqual(rc, 2, said)
+            self.assertTrue(said.endswith(f"\nNo key was read. {byte}{again}\n"), said)
+            self.assertNotIn(w.gh.key[:9], said)
+            self.assertFalse(os.path.lexists(kp), "a key was kept")
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked with a key that was not read")
+            rc, said = key_typed(w.p["script"], good + b"\n")                  # the same road takes the key
+            self.assertEqual(rc, 0, said)
+            self.assertEqual(fread(kp), w.gh.key + "\n")
+
+            # (3) the go: a pipe is refused before anything is read; at a terminal the byte is no Enter
+            rc, out = w.sync("--announce")
+            self.assertEqual(rc, 0, out)
+            rc, out = piped(["go"], b"\xff\n")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("No go was given, and nothing was changed.", out)
+            rc, out = typed(["go"], b"\xff\n")
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(out.splitlines()[-1], f"No go was given. {byte}Nothing was copied or changed. To give it "
+                             f"later, run this again: {mirror.own_command(w.p, 'go')}")
+            self.assertNotIn("person_go", jload(w.p["state"]))
+            rc, out = typed(["go"], b"x\n")                      # another answer: no word of a byte
+            self.assertIn("No go was given. Nothing was copied or changed. ", out)
+            rc, out = typed(["go"], b"\n")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(w.sync()[0], 0)
+
+            # (4) the number: a pipe is refused; at a terminal a number with the byte in it is not that number
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            repos = os.path.join(w.p["forge"], "data", "gitea-repositories", "mirror")
+            rc, out = piped(["uninstall", "--delete-copies"], b"1\xff\n")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("Nothing was changed.", out)
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\xff\n")
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"That is not 1. {byte}The copies were not deleted. If you mean to delete them, run "
+                          "uninstall --delete-copies again and type 1.\n", out)
+            self.assertEqual(os.listdir(repos), ["someone--a.git"])
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\n")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(w.p["data"]), out)
+
+    def test_G6_43_every_answer_at_a_question_ends_with_words_and_a_code(self):
+        """M255 (seen 2026-12-12 on Linux in 0.1.1's code: the end of input at the number's question ended uninstall
+        --delete-copies with EOFError's traceback after the service, the program, the settings and the keys were gone,
+        and nothing said what was gone or kept; at the key's question, and for a key with an arrow pasted along with
+        it, a traceback with nothing changed). Each answer is given at a real terminal (a pseudo-terminal of the
+        system's own), the key's through a real pipe too: it ends with the tool's words and code, what came in is
+        never shown, and no key is kept; at the number the whole account follows, and the copies stay until the number
+        is right."""
+        none = "No key was read (or it was not one line). "
+        char = "No key was read. What came in holds a character no GitHub key has. "
+        again = ("Nothing was kept. Run key set someone again in a terminal window of your own, and paste the key when "
+                 "it asks.")
+        with World(self) as w:
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            kp, asked = mirror.key_path(w.p, "someone"), len(w.gh.log)
+            a, b = w.gh.key[:9].encode(), w.gh.key[9:].encode()
+            for data, said in ((b"", none), (b"\n", none), (a + b" " + b + b"\n", none),
+                               (a + "\u2192".encode() + b + b"\n", char), (a + "\u00e9".encode() + b + b"\n", char),
+                               (a + "\u200b".encode() + b + b"\n", char), (a + b"\x07" + b + b"\n", char)):
+                out = subprocess.run([sys.executable, "-I", w.p["script"], "key", "set", "someone"], input=data,
+                                     capture_output=True, timeout=60)
+                got = out.stdout.decode("utf-8")
+                self.assertEqual((out.returncode, out.stderr), (2, b""), (data, got))
+                self.assertTrue(got.endswith(f"\n{said}{again}\n"), (data, got))
+                self.assertNotIn(w.gh.key[:9], got)
+                # at a terminal: Ctrl+D is the end of input there; a control character is the terminal's own matter
+                if data != a + b"\x07" + b + b"\n":
+                    rc, got = key_typed(w.p["script"], data or b"\x04")
+                    self.assertEqual(rc, 2, (data, got))
+                    self.assertTrue(got.endswith(f"\n{said}{again}\n"), (data, got))
+                    self.assertNotIn(w.gh.key[:9], got)
+            self.assertFalse(os.path.lexists(kp), "a key was kept")
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked with an answer that is no key")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            # the number: the end of input first, in the run that takes the rest away, where it was half done
+            copies = os.path.join(w.p["forge"], "data", "gitea-repositories", "mirror")
+            unit = mirror.paths()["plist" if mirror.system()[0] == "darwin" else "unit"]
+            self.assertTrue(os.path.exists(unit))
+            rc, out = typed(["uninstall", "--delete-copies"], b"\x04")
+            self.assertEqual(rc, 1, out)
+            self.assertIn("\n> That is not 1. The copies were not deleted. If you mean to delete them, run uninstall "
+                          "--delete-copies again and type 1.\n", out)
+            for words in ("\nuninstall: what is gone, and what is kept.\n", "\nGone now:\n",
+                          f"\nKept: the folder of copies, {w.p['data']} (1 copies, "):
+                self.assertIn(words, out)
+            self.assertFalse(os.path.exists(unit) or os.path.exists(w.p["script"]) or os.path.exists(kp), out)
+            self.assertEqual(os.listdir(copies), ["someone--a.git"])
+            for data in (b"\n", b"one\n", "\u0661\n".encode(), b"1 1\n"):      # an Arabic one is not the digit 1 here
+                rc, out = typed(["uninstall", "--delete-copies"], data)
+                self.assertEqual(rc, 1, (data, out))
+                self.assertIn("\n> That is not 1. The copies were not deleted. ", out)
+                self.assertIn(f"\nKept: the folder of copies, {w.p['data']} (1 copies, ", out)
+                self.assertEqual(os.listdir(copies), ["someone--a.git"])
+            rc, out = typed(["uninstall", "--delete-copies"], b"1\n")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(w.p["data"]), out)
+
     def test_G6_41_a_setup_that_stops_says_what_it_left_and_an_unanswered_manager_is_unread(self):
         """M94 (seen 2026-11-24 on a stock virtual machine): a setup whose forge service did not start gave the service
         manager's last line and no list of what it left on disk; status then said "the sync timer is not running"
@@ -6538,16 +6735,103 @@ class G6(unittest.TestCase):
             self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
                           "(Failed to connect to bus: No medium found)", why)
 
+    def test_G6_44_the_count_in_sync_and_in_status_is_what_the_keys_show(self):
+        """M257 (seen on 0.1.1's code): with 3 projects at GitHub and 1 in the include list, sync said "3 on GitHub"
+        and status, right after it, "1 on GitHub". Now both give the one count the sync read, said as what the keys
+        show; status says beside it how many the person's own lists left out; and no count stands before a sync has
+        read a list, nor for an owner whose list was not read."""
+        def count(out, start):
+            line = next(x for x in out.splitlines() if x.startswith(start))
+            return line[len(start):].split(" copied")[0].rsplit(", ", 1)[0]
+        none_yet = "no count from GitHub yet (a sync makes it)"
+        left = " ({} of them left out by your lists, at the last count)"
+        with World(self) as w:
+            for n in ("alpha", "beta", "gamma"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.gh.add_repo("acme", "delta", owner_type="Organization")
+            w.gh.commit("acme/delta", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(quiet(mirror.main, ["config", "include", "someone/alpha"])[0], 0)
+            self.assertEqual(count(status()[1], "copies: "), none_yet)      # nothing was read yet, and it is said
+            rc, out = w.first_sync()
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(count(out, "sync: "), "your keys show 3 on GitHub")
+            rc, said = status()
+            self.assertEqual(rc, 0, said)
+            self.assertEqual(count(said, "copies: "), "your keys show 3 on GitHub" + left.format(2))
+            self.assertIn(left.format(2) + ", 1 copied, 0 behind, 0 unreadable", said)
+            self.assertNotRegex(said, r"copies: \d+ on GitHub")
+            # A state kept by a release before this one has no such count: none is made up from the copies.
+            st = mirror.load_json(w.p["state"], {})
+            del st["github_list"]
+            mirror.save_state(w.p, st)
+            self.assertIn("\ncopies: " + none_yet + ", 1 copied, 0 behind, 0 unreadable\n", status()[1])
+            # A second owner, its key kept since: the count stands for the one owner read, in both, until it is read.
+            self.assertEqual(w.sync()[0], 0)
+            self.assertEqual(w.key_set("acme")[0], 0)
+            self.assertEqual(count(status()[1], "copies: "), "your keys show 3 on GitHub for 1 of 2 owners" + left.format(2))
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(count(out, "sync: "), "your keys show 4 on GitHub")
+            self.assertEqual(count(status()[1], "copies: "), "your keys show 4 on GitHub" + left.format(3))
+            # One owner's list not read: how many of how many owners, the same in both.
+            os.remove(mirror.key_path(w.p, "acme"))
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(count(out, "sync: "), "your keys show 3 on GitHub for 1 of 2 owners")
+            self.assertEqual(count(status()[1], "copies: "), "your keys show 3 on GitHub for 1 of 2 owners" + left.format(2))
+            # No list read at all: no number stands, in either.
+            os.remove(mirror.key_path(w.p, "someone"))
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(count(out, "sync: "), "nothing read from GitHub")
+            self.assertEqual(count(status()[1], "copies: "), "nothing read from GitHub")
+
+    def test_G6_45_status_says_of_a_missing_project_what_sync_says(self):
+        """M258 (seen on 0.1.1's code): sync said "gone from GitHub (or no longer visible to its key)" and status,
+        right after it, "is gone from GitHub": a list that no longer holds a project does not say which it is. Here
+        the key no longer shows one that is still on GitHub, and one is gone: both commands give both causes."""
+        with World(self) as w:
+            for n in ("alpha", "beta", "gamma"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            w.gh.delete("someone/alpha")
+            real = mirror.list_owner
+
+            def narrower(*a, **k):                      # the key changed on GitHub: beta is there, and not shown
+                repos, why, n = real(*a, **k)
+                return [r for r in repos if r["full_name"] != "someone/beta"], why, n
+            mirror.list_owner = narrower
+            try:
+                rc, out = w.sync()
+            finally:
+                mirror.list_owner = real
+            self.assertEqual(rc, 0, out)
+            rc, said = status()
+            self.assertEqual(rc, 0, said)
+            st = mirror.load_json(w.p["state"], {})
+            words = "gone from GitHub (or no longer visible to its key)"
+            for n in ("alpha", "beta"):
+                self.assertIn(f"\nsomeone/{n}: {words}; its copy is kept\n", "\n" + out)
+                since = next(r["gone_since"] for r in st["repos"].values() if r["full_name"] == f"someone/{n}")
+                self.assertTrue(since)
+                self.assertIn(f"\nnote: someone/{n}: {words} since {since}; its copy is kept\n", said)
+            self.assertEqual(said.count("gone from GitHub"), said.count(words), said)      # never one cause alone
+            self.assertIn("\ncopies: your keys show 1 on GitHub, 1 copied, 0 behind, 0 unreadable\n", said)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
         "sync: 0 on GitHub" for an owner it never asked. Now status names each owner with no key kept, with its one
         step; restore's sentence says that; and the sync line's number stands only for the owners whose list was read."""
-        self.assertEqual(mirror.github_count_words(3, 2, 2), "3 on GitHub")
-        self.assertEqual(mirror.github_count_words(0, 1, 1), "0 on GitHub")          # read, and GitHub holds none
+        self.assertEqual(mirror.github_count_words(3, 2, 2), "your keys show 3 on GitHub")
+        self.assertEqual(mirror.github_count_words(0, 1, 1), "your keys show 0 on GitHub")          # read, and the keys show none
         self.assertEqual(mirror.github_count_words(0, 0, 1), "nothing read from GitHub")
         self.assertEqual(mirror.github_count_words(0, 0, 3), "nothing read from GitHub")
-        self.assertEqual(mirror.github_count_words(4, 1, 2), "4 on GitHub for 1 of 2 owners")
+        self.assertEqual(mirror.github_count_words(4, 1, 2), "your keys show 4 on GitHub for 1 of 2 owners")
         self.assertIn("status names each owner with no key as a problem, with its step", mirror.RESTORED_NO_KEYS)
         self.assertNotIn("behind", mirror.RESTORED_NO_KEYS)
         with World(self) as w:
@@ -6574,7 +6858,7 @@ class G6(unittest.TestCase):
             self.assertEqual(w.first_sync()[0], 0)
             rc, out = status()
             self.assertEqual(rc, 0, out)
-            self.assertIn("copies: 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
+            self.assertIn("copies: your keys show 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
             self.assertNotIn("problem:", out)
             # b cannot be fetched any more; c's copy is changed behind the skill's back; a's last refresh is old.
             shutil.rmtree(os.path.join(w.gh_root, "someone", "b.git"))
@@ -6590,7 +6874,7 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 1)
             lines = out.splitlines()
             at = next(i for i, x in enumerate(lines) if x.startswith("copies:"))
-            self.assertEqual(lines[at], "copies: 3 on GitHub, 3 copied, 3 behind, 0 unreadable")
+            self.assertEqual(lines[at], "copies: your keys show 3 on GitHub, 3 copied, 3 behind, 0 unreadable")
             problems = [x for x in lines[:at] if x.startswith("problem:")]
             self.assertTrue(any("someone/a: last good refresh" in x and "older than twice the sync interval" in x for x in problems))
             b_good = next(r for r in st["repos"].values() if r["full_name"] == "someone/b")["last_good"]
@@ -6615,7 +6899,7 @@ class G6(unittest.TestCase):
                 self.assertEqual(w.first_sync()[0], 0, why)
                 rc, out = status()
                 self.assertEqual(rc, 0, out)
-                self.assertIn("copies: 1 on GitHub, 1 copied, 0 behind, 0 unreadable", out)
+                self.assertIn("copies: your keys show 1 on GitHub, 1 copied, 0 behind, 0 unreadable", out)
                 st = mirror.load_json(w.p["state"], {})
                 good, good_sync = next(iter(st["repos"].values()))["last_good"], st["last_good_sync"]
                 time.sleep(1.1)
@@ -6634,7 +6918,7 @@ class G6(unittest.TestCase):
                 finally:
                     mirror.gh_get = real
                 self.assertEqual(rc, 1, (why, out))
-                self.assertIn("copies: 1 on GitHub, 1 copied, 1 behind, 0 unreadable", out, why)
+                self.assertIn("copies: nothing read from GitHub, 1 copied, 1 behind, 0 unreadable", out, why)
                 line = [x for x in out.splitlines() if x.startswith("problem: someone/alpha: ")]
                 self.assertEqual(len(line), 1, (why, out))
                 self.assertTrue(line[0].startswith(f"problem: someone/alpha: not refreshed since {good}; cannot refresh: "),
@@ -6705,14 +6989,14 @@ class G6(unittest.TestCase):
             self.assertEqual(w.sync()[0], 1)
             rc, out = status()
             self.assertEqual(rc, 1)
-            self.assertIn("copies: 1 on GitHub, 1 copied, 1 behind, 0 unreadable", out)
+            self.assertIn("copies: nothing read from GitHub, 1 copied, 1 behind, 0 unreadable", out)
             for pr in w.home.procs:                    # the forge stops: no copy can be read, none is current
                 pr.terminate()
                 pr.wait(20)
             rc, out = status()
             self.assertEqual(rc, 1)
             self.assertIn("problem: the forge does not answer", out)
-            self.assertIn("copies: 1 on GitHub, 1 copied, 0 behind, 1 unreadable", out)
+            self.assertIn("copies: nothing read from GitHub, 1 copied, 0 behind, 1 unreadable", out)
 
     def test_G6_3_the_key_scan_counts_what_it_read_and_zero_is_a_failure(self):
         with World(self) as w:
@@ -13249,7 +13533,7 @@ class G9(unittest.TestCase):
             self.assertEqual(mirror.set_up_misses(p, mirror.load_json(p["state"], {})), "")
             rc, out = quiet(mirror.main, ["status"])
             self.assertNotIn("Run setup first", out)
-            self.assertIn("copies: 2 on GitHub, 2 copied", out)
+            self.assertIn("copies: your keys show 2 on GitHub, 2 copied", out)
             w.key_set()
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
@@ -14037,6 +14321,7 @@ class G6Words(unittest.TestCase):
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
+                "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
