@@ -8717,6 +8717,7 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             p, now, clean, up = w.p, time.time(), mirror.load_json(w.p["state"], {}), 30 * day
             stamp, local = lambda ago: mirror.stamp_of(now - ago), lambda ago: mirror.local_time(mirror.stamp_of(now - ago))
             self.assertTrue(all(now - mirror.epoch_of(r.get("found_at")) < 600 for r in clean["repos"].values()), clean["repos"])
+            self.assertTrue(0 <= time.monotonic() - clean["last_sync"]["awake"] < 600, clean["last_sync"])
             clean["last_sync"].update(at=stamp(60), awake=up - 60)
             clean.update(go=stamp(40 * day), keys={})
 
@@ -16046,7 +16047,7 @@ class G10(unittest.TestCase):
                       "whose file is not there, it can make Python's install manager install a Python by itself.",
                       " ".join(pages["README.md"].split()).replace("A line on this page", "a line on this page"))
 
-    @plants(1)
+    @plants(5)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
         """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
         hook of a skill may hand the model words meant for a person at a terminal. This plugin ships one hook, whose

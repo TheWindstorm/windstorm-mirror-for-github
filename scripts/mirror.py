@@ -4657,10 +4657,16 @@ def kept_stop_words(p, e, cmd):
             f"nothing was copied, written or taken away. The one next step: {kept_step(p, e)}.")
 
 
+def ended_now():
+    """When a sync ended: the time, and the seconds this computer had been awake since its start (M272: a session's line
+    counts only time it was awake; the count stands still while it sleeps)."""
+    return {"at": now_utc(), "awake": int(time.monotonic())}
+
+
 def door_stopped(p, e):
     """G8.7: the sync's own record says why it stopped, as its line does."""
     st = load_state(p)
-    st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": 0, "copied": 0, "problems": 1,
+    st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1,
                        "stopped": "another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read"}
     save_state(p, st)
@@ -4883,7 +4889,7 @@ def sync(p, args):
     free_mb = shutil.disk_usage(p["data"]).free // (1024 * 1024)
     if free_mb < floor_mb:
         why = f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB"
-        st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
+        st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
         save_state(p, st)
         say(f"The sync did not start: {why}. Every copy is as it was. Free some space on this disk; the next sync "
             "starts by itself once there is enough.")
@@ -4908,7 +4914,7 @@ def sync(p, args):
             # reset, by this process or any later one (the time is kept in the state, so it survives a restart).
             st["github_wait_until"] = stamp_of(max(info["spent_until"], epoch_of(st.get("github_wait_until"))))
             st["github_wait_floor"] = info.get("below_floor")
-            st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": calls + n, "copied": 0, "problems": 0,
+            st["last_sync"] = {**ended_now(), "calls": calls + n, "copied": 0, "problems": 0,
                                "stopped": "under the floor of GitHub's allowance this skill keeps"
                                if info.get("below_floor") else "GitHub's allowance is spent"}
             save_state(p, st)
@@ -4991,7 +4997,7 @@ def sync(p, args):
     # a sync never reads as clean while no copy could be read or moved. Nothing is copied, changed or used up: the
     # go is recorded only by a sync that reached the forge.
     if forge.call("GET", "/version")[0] != 200:
-        st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": calls, "copied": 0, "problems": 1,
+        st["last_sync"] = {**ended_now(), "calls": calls, "copied": 0, "problems": 1,
                            "stopped": "the forge does not answer"}
         save_state(p, st)
         say(f"problem: the forge does not answer on 127.0.0.1:{st['port']}, so no copy was read, copied or changed. It "
@@ -5027,7 +5033,7 @@ def sync(p, args):
         except HardStop as e:
             rec["problem"] = "cannot refresh: the sync stopped"
             rec.pop("copying_since", None)
-            st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "began": began, "calls": calls, "copied": done, "problems": 1,
+            st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "problems": 1,
                                "stopped": str(e)}
             save_state(p, st)
             say(f"STOPPED: {e}")
@@ -5047,7 +5053,7 @@ def sync(p, args):
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
             report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
-    st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
+    st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
         st["last_full_pass"] = now_utc()
