@@ -557,11 +557,22 @@ def sd_standin_unit(text, home):
     return starts, env
 
 
+NO_HOME_HERE = "the suite's stand-in home is for Linux and macOS"
+
+
+def needs_a_home():
+    """T16 (M210): on Windows the tool keeps no mirror yet, so a test that needs the stand-in home, with its account
+    numbers, file modes and service managers, is not run there, for this reason, and never counts as a pass."""
+    if os.name == "nt":
+        raise unittest.SkipTest(NO_HOME_HERE)
+
+
 class Home:
     """A person's home of their own for one test: WSM_HOME, HOME and XDG_CONFIG_HOME all inside a temp folder, and
     the service managers (systemctl, loginctl, launchctl) stood in for, so a test never touches the real ones."""
 
     def __init__(self, linger="no", enable_linger_ok=False, service_ok=True):
+        needs_a_home()
         self.tmp = tempfile.mkdtemp(prefix="wsm-")
         TEMPS.append(self.tmp)
         self.calls = []
@@ -15394,7 +15405,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(macs("test-mac"), [("macos-26", "3.13")])
         self.assertIn("    if: github.event_name != 'pull_request'\n", job["test-mac"])
         self.assertEqual(job["test"].split("steps:", 1)[1], job["test-mac"].split("steps:", 1)[1], "the same steps")
-        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
+        self.assertIn("needs: [test, test-mac, test-windows, test-windows-suite]", job["gate"])
         self.assertIn(f"--expect ${{{{ {pr} && 4 || 5 }}}}", wf)
         self.assertIn(f"group: ${{{{ {pr} && format('pr-{{0}}', github.event.pull_request.number) || "
                       "format('run-{0}', github.run_id) }}", wf)
@@ -15592,11 +15603,94 @@ class Strand(unittest.TestCase):
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
         jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
         job = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
-        for leg in ("test", "test-mac"):
+        for leg in ("test", "test-mac", "test-windows-suite"):
             self.assertIn(f"run: python -I tests/test_mirror.py -v {APART_FLAG}\n", job[leg])
         self.assertIn(f"run: python -I tests/test_mirror.py -v --gate-only {RULE3_GATE}\n", job["rule-3-gate"])
         self.assertNotIn("needs:", job["rule-3-gate"])
-        self.assertEqual(wf.count(APART_FLAG), 2)
+        self.assertEqual(wf.count(APART_FLAG), 3)
+
+    @plants(4)
+    def test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts(self):
+        """M210 (2026-12-03: on GitHub's Windows runner the suite ran to its end with failures and errors from calls
+        that exist only on Linux and macOS). The whole suite runs there as a job of its own. A test that needs the
+        stand-in home says so with one fixed reason, which holds on Windows alone, and is "not run here", never a
+        pass; any other skip, failure or error is refused. The join expects that job's reports by their count."""
+        from unittest import mock
+        windows, linux = mock.patch.object(os, "name", "nt"), mock.patch.object(os, "name", "posix")
+
+        class Planted(unittest.TestCase):
+            def case_home(self):
+                with windows:
+                    Home()
+
+            def case_in_a_part(self):
+                for part in (1, 2):
+                    with self.subTest(part=f"a.{part}"), windows:
+                        Home()
+
+            def case_and_a_failure(self):
+                with self.subTest(part=1), windows:
+                    Home()
+                with self.subTest(part=2):
+                    self.fail("planted")
+
+            def case_another_reason(self):
+                raise unittest.SkipTest("not on Windows")
+
+        names = ["case_home", "case_in_a_part", "case_and_a_failure", "case_another_reason"]
+        saved = list(_now_testing)
+        try:
+            r = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0, resultclass=Recorder).run(
+                unittest.TestSuite([Planted(n) for n in names]))
+        finally:
+            _now_testing[:] = saved
+        away = f"skipped: {NO_HOME_HERE}"
+        self.assertEqual(r.outcome, dict(zip(names, (away, away, "failed", "skipped: not on Windows"))))
+        with windows:
+            refused, not_here = gate(r.outcome, names)
+        self.assertEqual(not_here, ["case_home", "case_in_a_part"])
+        self.assertEqual(refused, ["case_and_a_failure: failed", "case_another_reason: skipped: not on Windows"])
+        planted_refused("a failure beside a part that is not run there, and a skip with another reason", refused)
+        with linux:                                        # the same reason on Linux or a Mac is no reason
+            refused, not_here = gate({"case_home": away}, ["case_home"])
+        self.assertEqual((refused, not_here), ([f"case_home: {away} (but that is not so on this machine)"], []))
+        planted_refused("the same reason on another system", refused)
+        # The join, with planted reports.
+        with tempfile.TemporaryDirectory(prefix="wsm-join-") as d:
+            proofs = sorted((plan_proofs() | row_tests()) - {RULE3_GATE})
+            n = [0]
+            def report(**over):
+                n[0] += 1
+                path = os.path.join(d, f"r{n[0]}.json")
+                with open(path, "w") as f:
+                    json.dump(dict({"system": "linux/x86_64", "python": "3.13.0", "passed": proofs, "refused": [],
+                                    "apart": [RULE3_GATE]}, **over), f)
+                return path
+            there = lambda **o: report(**dict({"system": "windows/amd64", "passed": proofs[:3]}, **o))
+            def joined(*whole):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = join_reports([report(), report(), *whole], 2, 0, 2)
+                return rc, [x for x in out.getvalue().splitlines() if x.startswith("GATE:")]
+            self.assertEqual(joined(there(), there()), (0, []))
+            for case, whole, word in (("one report of the whole suite on Windows where two are named", [there()],
+                                       "GATE: 1 reports of the whole suite on Windows, 2 expected"),
+                                      ("a report from Windows with a test refused there", [there(), there(refused=["x: failed"])],
+                                       "GATE: x: failed")):
+                rc, lines = joined(*whole)
+                self.assertEqual((rc, lines), (1, [word]), case)
+                planted_refused(case, lines)
+        # The workflow: on every event, both Pythons, its reports under names of their own, and the join waits for it.
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
+        job = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
+        mine = job["test-windows-suite"]
+        self.assertEqual(re.findall(r'\{os: (windows-[0-9]+), python: "([0-9.]+)"\}', mine),
+                         [("windows-2025", "3.9"), ("windows-2025", "3.13")])
+        self.assertNotIn("if:", mine.split("steps:")[0])
+        self.assertIn("name: report-suite-${{ matrix.os }}-${{ matrix.python }}", mine)
+        self.assertNotIn("WSM_REQUIRE_GITEA", mine)
+        self.assertIn(" --windows-suite 2 ", job["gate"])
 
     def test_T11_the_gate_limit_ends_the_whole_tree(self):
         """M229: the gate's own limit, on every system the gate runs on. The real gate is started on this same test, which
@@ -15757,8 +15851,8 @@ class Strand(unittest.TestCase):
         self.assertNotIn("if:", job["test-windows"].split("steps:")[0], "the Windows job runs on every event")
         self.assertIn(f"run: python -I tests/test_mirror.py -v {WINDOWS_FLAG}\n", job["test-windows"])
         self.assertIn("name: report-${{ matrix.os }}-${{ matrix.python }}", job["test-windows"])
-        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
-        self.assertIn(f" --windows {len(legs_)} reports/*/report.json", job["gate"])
+        self.assertIn("needs: [test, test-mac, test-windows, test-windows-suite]", job["gate"])
+        self.assertIn(f" --windows {len(legs_)} --windows-suite 2 reports/*/report.json", job["gate"])
 
     def test_T14_status_hands_where_its_time_goes_only_to_the_suites_clock(self):
         """T14 (row M243): status took 35 s a call on GitHub's macOS runner, and the call is not yet named. Status
@@ -15800,6 +15894,7 @@ class Strand(unittest.TestCase):
         In a throwaway copy of the suite with every test timed (its floor at 0 s), one proof is planted to fail: its
         TIMING line is written to the job's log, and the gate refuses it, and so does the join of the report that
         run writes. Left as it is, the same copy passes with its line. The lines go to stderr only."""
+        needs_a_home()                                    # the test it plants in makes one
         name = "test_G1_6_on_a_mac_it_comes_back_by_itself_only_with_the_systems_own_login"
         src = fread(os.path.abspath(__file__))
         head = f"    def {name}(self):\n"
@@ -15936,6 +16031,7 @@ class Strand(unittest.TestCase):
     def test_the_gate_refuses_every_way_a_test_can_hide(self):
         """M19: one real test, hidden each way a sister skill found, in a throwaway copy of the suite. The gate
         (`--gate-only`) must refuse each one, and accept the copy left as it is."""
+        needs_a_home()                                    # the test it hides makes one
         name = "test_G1_6_on_a_mac_it_comes_back_by_itself_only_with_the_systems_own_login"
         src = fread(os.path.abspath(__file__))
         head = f"    def {name}(self):\n"
@@ -16061,7 +16157,12 @@ def _no_lfs_here():
     return not os.environ.get("WSM_REQUIRE_GITEA") and not mirror.has_git_lfs()
 
 
-HONEST_SKIPS = {"no real pinned Gitea for this system": _no_gitea_here, "no git lfs here": _no_lfs_here}
+def _no_home_here():
+    return os.name == "nt"
+
+
+HONEST_SKIPS = {"no real pinned Gitea for this system": _no_gitea_here, "no git lfs here": _no_lfs_here,
+                NO_HOME_HERE: _no_home_here}
 
 
 def collected_tests():
@@ -16128,6 +16229,7 @@ class Recorder(unittest.TextTestResult):
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
+        test = getattr(test, "test_case", test)       # a skip inside a subTest comes as that part of its test
         method = getattr(test, getattr(test, "_testMethodName", ""), None)
         marked = getattr(method, "__unittest_skip__", False) or getattr(type(test), "__unittest_skip__", False)
         self._set(test, "skip-marked: " + reason if marked else "skipped: " + reason)
@@ -16182,6 +16284,7 @@ def row_tests():
 RULE3_GATE = "test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag"
 # M228: the tests that hold a refusal with planted cases (rows M19, M40, M45, M56, M57, M75, M117, M130 and M131)
 PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
+                 "test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts",
                  "test_G10_10_public_text_names_roles_never_our_own_labels",
                  "test_G10_12_a_ruling_says_whose_word_it_was_by_role",
                  "test_G10_13_our_own_catalog_entry_is_pinned_once_a_version_is_released",
@@ -16199,7 +16302,7 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_T7_a_proven_line_that_still_owes_part_is_not_proof")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
-# from every Windows report by name. The rest of the suite does not run on Windows yet.
+# from every Windows report by name. The whole suite runs on Windows in a job of its own (T16).
 WINDOWS_FLAG = "--windows-job"
 WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
                "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
@@ -16207,15 +16310,18 @@ WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there
                "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
                "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers",
                "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python",
-               "test_T11_the_gate_limit_ends_the_whole_tree")
+               "test_T11_the_gate_limit_ends_the_whole_tree",
+               "test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts")
 
 
-def join_reports(paths, expect, windows=0):
+def join_reports(paths, expect, windows=0, windows_suite=0):
     every = [jload(p) for p in paths]
-    reports = [r for r in every if not r.get("windows_job")]
+    on_windows = lambda r: str(r.get("system", "")).startswith("windows/")
     wins = [r for r in every if r.get("windows_job")]
+    whole = [r for r in every if not r.get("windows_job") and on_windows(r)]          # T16: the whole suite there
+    reports = [r for r in every if not r.get("windows_job") and not on_windows(r)]
     proofs = plan_proofs() | row_tests()
-    if reports and all(r.get("apart") == [RULE3_GATE] for r in reports):
+    if reports and all(r.get("apart") == [RULE3_GATE] for r in reports + whole):
         proofs -= {RULE3_GATE}                        # judged in its own job, never by the legs
     passed = set().union(*(set(r["passed"]) for r in every)) if every else set()
     refused = [x for r in every for x in r["refused"]]
@@ -16223,9 +16329,11 @@ def join_reports(paths, expect, windows=0):
         refused.append(f"{len(reports)} job reports, {expect} expected")
     if len(wins) != windows:                          # T12: each Windows job, by name
         refused.append(f"{len(wins)} Windows job reports, {windows} expected")
+    if len(whole) != windows_suite:                   # T16
+        refused.append(f"{len(whole)} reports of the whole suite on Windows, {windows_suite} expected")
     for r in wins:
         where = f"{r.get('system')}, Python {r.get('python')}"
-        if not str(r.get("system", "")).startswith("windows/"):
+        if not on_windows(r):
             refused.append(f"a Windows job report from another system ({where})")
         if sorted(r.get("windows_job") or []) != sorted(WINDOWS_JOB):
             refused.append(f"a Windows job report that ran other tests than the ones named for it ({where})")
@@ -16260,11 +16368,10 @@ def main(argv):
     verbosity = 2 if "-v" in argv else 1
     args = [a for a in argv if a != "-v"]
     if args[:1] == ["--join"]:
-        expect = int(args[args.index("--expect") + 1]) if "--expect" in args else 0
-        windows = int(args[args.index("--windows") + 1]) if "--windows" in args else 0
-        files = [a for i, a in enumerate(args[1:], 1)
-                 if a not in ("--expect", "--windows") and args[i - 1] not in ("--expect", "--windows")]
-        return join_reports(files, expect, windows)
+        counts = ("--expect", "--windows", "--windows-suite")
+        given = [int(args[args.index(c) + 1]) if c in args else 0 for c in counts]
+        files = [a for i, a in enumerate(args[1:], 1) if a not in counts and args[i - 1] not in counts]
+        return join_reports(files, *given)
     me = sys.modules[__name__]
     if WINDOWS_FLAG in args:
         if args != [WINDOWS_FLAG]:
