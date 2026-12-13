@@ -4255,8 +4255,8 @@ def take_lock(p):
                 return False, f"another sync is running (process {pid}); this one did not start"
             if whose == "could not be read":
                 return False, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
-                               f"({why}), so the lock stays and this one did not start. If process {pid} is not a run of "
-                               f"this skill, remove {path}")
+                               f"({why}), so the lock stays and this one did not start (ps -p {pid} -o args= shows what it "
+                               f"is: if it does not name mirror.py, remove {path})")
             note = (f"a lock left by a sync that is gone (process {pid or 'unknown'}"
                     + {"another": ", a number another program has now",
                        "this run's number": ", the number this run itself has now"}.get(whose, "") + ") was taken over")
@@ -4265,6 +4265,41 @@ def take_lock(p):
             except FileNotFoundError:
                 pass
     return False, "the lock could not be taken"
+
+
+def skill_run(args, exe=""):
+    """M275 (G4.14): the words after mirror.py when this command line is a Python interpreter that runs mirror.py, else
+    None: an editor or a pager that was given the file names it too, and runs nothing of it. args: a list (Linux, exact)
+    or the one line ps prints (macOS), with the interpreter's path as ps named it; a path in that line can hold spaces,
+    so the script is read up to the first word that ends in .py."""
+    python = r"(?is)(?:.*/)?[^/]*(?:python|pypy)[^/]*"
+    line = isinstance(args, str)
+    if line:
+        if not re.fullmatch(python, exe):
+            return None
+        head = exe if args.startswith(exe + " ") else (re.match(r"(?i)(?:.*?/)?[^/ ]*(?:python|pypy)[^/ ]*(?= )", args)
+                                                       or re.match(r"\S*", args)).group()
+        args = [exe, *args[len(head):].split()]
+    if not args or not re.fullmatch(python, args[0]):
+        return None
+    i = 1
+    while i < len(args) and args[i].startswith("-"):
+        a = args[i]
+        i += 1
+        if a == "-":                                # a program read from standard input
+            return None
+        if a.startswith("--"):
+            i += a == "--check-hash-based-pycs"
+            continue
+        end = re.search(r"[cmWX]", a)
+        if end and end.group() in "cm":             # a command or a module: no script
+            return None
+        i += bool(end) and end.end() == len(a)      # -W and -X: their value is in the word, or is the next one
+    rest = args[i:]
+    if line and rest:
+        script = (re.match(r".*?\.py(?= |$)", " ".join(rest)) or re.match(r"\S*", rest[0])).group()
+        rest = [script, *" ".join(rest)[len(script):].split()]
+    return rest[1:] if rest and os.path.basename(rest[0]) == "mirror.py" else None
 
 
 def lock_process(pid):
@@ -4281,15 +4316,17 @@ def lock_process(pid):
         return "another", ""                        # it has just ended
     try:
         if system()[0] == "darwin":
-            args = mac_proc(pid)[2].split()
+            _uid, exe, args = mac_proc(pid)
+            if not args:                            # an empty answer is no answer, never "another program"
+                raise DoorUnread(False, "ps gave no command line")
         else:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
-                args = f.read().decode("utf-8", "replace").split("\0")
+                exe, args = "", f.read().decode("utf-8", "replace").split("\0")
     except (OSError, DoorUnread) as e:
         if not pid_alive(pid):
             return "another", ""
         return "could not be read", opened_why(f"/proc/{pid}/cmdline", e) if isinstance(e, OSError) else "ps gave no answer"
-    return ("ours" if any(a.endswith("mirror.py") for a in args) else "another"), ""
+    return ("another" if skill_run(args, exe) is None else "ours"), ""
 
 
 def pid_alive(pid):
@@ -5653,10 +5690,10 @@ def sync_running(p):
         return None
     try:
         since = os.stat(os.path.join(p["data"], "sync.lock")).st_mtime
-        args = mac_proc(pid)[2].split() if system()[0] == "darwin" else linux_proc(pid)[2]
+        _uid, exe, args = mac_proc(pid) if system()[0] == "darwin" else linux_proc(pid)
     except (OSError, DoorUnread):
         return None
-    return (pid, since) if "sync" in args and any(a.endswith("mirror.py") for a in args) else None
+    return (pid, since) if (skill_run(args, exe) or [""])[0] == "sync" else None
 
 
 def sync_still_line(st, running, now):
