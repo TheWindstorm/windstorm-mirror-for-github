@@ -67,6 +67,10 @@ USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWin
 # skill (plan: "How the pin moves").
 GITEA_VERSION = "28.4.0"
 GITEA_BASE = "https://dl.gitea.com/gitea"
+# M271 (G9.35): the form of what setup writes for the services and the forge (the units, the timer, the launch agents,
+# app.ini). It goes up by one in a release that writes any of them otherwise than the release before: a newer copy of
+# this file is put in the syncs' place by itself only where its number is the same, and else it waits for setup.
+SERVICE_FORM = 1
 PINS = {
     ("linux", "x86_64"): ("linux-amd64", "154e775bd6bb589fc14cd93a689d8fbc64090aaa3ec537f0e3af298b13c6d386"),
     ("darwin", "x86_64"): ("darwin-amd64", "c9538783c9df22d3527ba53ce2a14646fe9cd9dfa579829c51a9cf147c1f03fd"),
@@ -4421,6 +4425,10 @@ def cmd_sync(args):
             door_stopped(p, e)
             say(str(e))
             return 1
+        finally:
+            # M271: also after a sync that stopped, since what stopped it may be cured in the newer release
+            if getattr(args, "from_timer", False) and not isinstance(sys.exc_info()[1], KeyboardInterrupt):
+                follow_after_sync(p)
     finally:
         drop_lock(p)
 
@@ -5426,6 +5434,9 @@ def setup_plan(p, st, new_password=False):
                         f"{p['mirror_key']}, readable only by your account and this computer's administrators, in place of the key file there now, which could not "
                         f"be read: {why}; that file is written over")
     plan.append(f"copy this script to {p['script']}")
+    if plugin_place(__file__)[0]:
+        plan.append("let the syncs follow the plugin: once Claude Code holds a newer release of it, the next timed sync "
+                    "puts that release in the copy's place by itself, and status says so")
     if system()[0] == "darwin" and mac_no_screen():                    # M143: a step that works there
         plan.append("install the forge as your own service (a launch agent), which cannot start now: this account is "
                     "not logged in at this Mac's screen, and on a Mac the forge starts only in a login session at the "
@@ -5490,6 +5501,20 @@ def move_forge_port(p, st):
     say(f"The forge's address changed: another program holds 127.0.0.1:{old}, so the forge moves to "
         f"http://127.0.0.1:{port}/. Every copy stays.")
     return 0
+
+
+def record_origin(st, here):
+    """G9.8 (M63): where the skill was downloaded to, so that uninstall can name it as still here. Setup run again from
+    its own copy keeps the record. G9.14 (the family's rule 29 (e)): Claude Code's plugin is kept by Claude Code's own
+    list and the plugin's name alone, never by its version folder, which Claude Code replaces at each update and
+    removes later. M271: a copy put there by hand ends what the follow had said of the one before."""
+    for k in ("setup_from", "setup_from_file", "plugin_registry", "plugin_catalog", "followed", "follow_failed"):
+        st.pop(k, None)
+    if plugin_registry_for(here):
+        st["plugin_registry"], st["plugin_catalog"] = plugin_place(here)
+    else:
+        kind, where = downloaded_from(here)
+        st["setup_from" if kind == "folder" else "setup_from_file"] = where
 
 
 def cmd_setup(args):
@@ -5652,21 +5677,9 @@ def cmd_setup(args):
             f" in {p['mirror_key']}.")
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
-        copy_whole(here, p["script"])
-    if os.path.abspath(p["script"]) != here:
-        # G9.8 (M63): where the skill was downloaded to, so that uninstall can name it as still here. Setup run again
-        # from its own copy keeps the record. G9.14 (the family's rule 29 (e)): Claude Code's plugin is kept by
-        # Claude Code's own list and the plugin's name alone, never by its version folder, which Claude Code
-        # replaces at each update and removes later.
-        st.pop("setup_from", None)
-        st.pop("setup_from_file", None)
-        st.pop("plugin_registry", None)
-        st.pop("plugin_catalog", None)
-        if plugin_registry_for(here):
-            st["plugin_registry"], st["plugin_catalog"] = plugin_place(here)
-        else:
-            kind, where = downloaded_from(here)
-            st["setup_from" if kind == "folder" else "setup_from_file"] = where
+        with made_lock(p):                          # M271: never between the follow's last read and its rename
+            copy_whole(here, p["script"])
+        record_origin(st, here)
     st.update(version=VERSION, gitea=GITEA_VERSION)
     save_state(p, st)
     missing = set_up_misses(p, st)
@@ -5915,11 +5928,270 @@ def cmd_expose(args):
 def installed_version(path):
     """M269 (G6.46): the version of the tool's file at `path`, read in its text and never run: ('read', the version),
     ('not there', None), or ('could not be read', why)."""
+    answer, got = tool_numbers(path)
+    return (answer, got["version"]) if answer == "read" else (answer, got)
+
+
+def numbers_in(data):
+    """The numbers the bytes of this tool's file carry, each None where it is not there."""
+    out = {}
+    for k, form in (("version", rb'^VERSION = "(\d+\.\d+\.\d+)"'), ("gitea", rb'^GITEA_VERSION = "(\d+\.\d+\.\d+)"'),
+                    ("form", rb"^SERVICE_FORM = (\d+)$")):
+        m = re.search(form, data, re.M)
+        out[k] = m.group(1).decode("ascii") if m else None
+    return out
+
+
+def tool_numbers(path):
+    """numbers_in for the file at `path`, read in its text and never run, in open_kept's three answers."""
     answer, data = open_kept(path)
     if answer != "read":
         return answer, data
-    m = re.search(rb'^VERSION = "(\d+\.\d+\.\d+)"', data, re.M)
-    return ("read", m.group(1).decode("ascii")) if m else ("could not be read", "no version is in it")
+    got = numbers_in(data)
+    return ("read", got) if got["version"] else ("could not be read", "no version is in it")
+
+
+# ---------------------------------------------------------------- M271 (G9.35): the copy the syncs run follows the plugin
+
+def plugin_rows(st):
+    """Claude Code's list of installed plugins, the one setup was run from, as ('read', [(the plugin's name there, its
+    row)]); ('none', None) where setup was not run from a plugin; ('could not be read', why)."""
+    reg = plugin_record(st)[0]
+    if not reg:
+        return "none", None
+    answer, got = kept_read(reg)
+    if answer != "read":
+        return "could not be read", f"{reg} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+    rows = got.get("plugins") if isinstance(got, dict) else None
+    if not isinstance(rows, dict):
+        return "could not be read", f"{reg} is not in the form this tool reads"
+    out = []
+    for k, v in sorted(rows.items()):
+        if k.split("@")[0] != PLUGIN:
+            continue
+        if not (isinstance(v, list) and v and all(isinstance(r, dict) and isinstance(r.get("installPath"), str)
+                                                  and r["installPath"] for r in v)):
+            return "could not be read", f"{reg} is not in the form this tool reads"
+        out += [(k, r) for r in v]
+    return "read", out
+
+
+def plugin_enabled(reg, key, row):
+    """Whether Claude Code has this plugin turned on in the scope that installed it: ('yes', None), ('no', the settings
+    file that says so or does not name it), or ('could not be read', why). Only a plain true is a yes: an
+    installed plugin that no settings file names was shown as disabled, seen once, on Claude Code 2.1.346. For a project's
+    install the person's own settings of that project come first, as Claude Code reads them."""
+    scope, where = row.get("scope"), row.get("projectPath")
+    if scope == "user":
+        files = [os.path.join(os.path.dirname(os.path.dirname(reg)), "settings.json")]
+    elif scope in ("project", "local") and isinstance(where, str) and os.path.isabs(where):
+        files = [os.path.join(where, ".claude", "settings.local.json")]
+        if scope == "project":
+            files.append(os.path.join(where, ".claude", "settings.json"))
+    else:
+        return "could not be read", "the scope it was installed in is not one this tool reads"
+    for f in files:
+        answer, got = kept_read(f)
+        if answer == "not there":
+            continue
+        if answer != "read":
+            return "could not be read", f"{f} could not be read: {got}"
+        on = got.get("enabledPlugins") if isinstance(got, dict) else None
+        if isinstance(on, dict) and key in on:
+            return ("yes", None) if on[key] is True else ("no", f)
+    return "no", files[-1]
+
+
+def open_to_others(path, top):
+    """Why another account on this computer could change `path`, the file itself or a folder from it up to `top`; None
+    when none can."""
+    accts, d = accounts(), path
+    while True:
+        why = loose(d, accts)
+        if why:
+            return d, why
+        if d == top or os.path.dirname(d) == d:
+            return None
+        d = os.path.dirname(d)
+
+
+def follow_read(p, st):
+    """What the copy the syncs run is to do about the plugin, read and nothing changed: (word, what), where word is
+    'none' (setup was not run from a plugin, the copy is from before this, or nothing newer is there), 'unread' (what:
+    why), 'ready' or 'held' (what: the version, the file, and for held why, and the kind of step)."""
+    answer, mine = tool_numbers(p["script"])
+    if answer != "read" or mine["form"] is None:
+        return "none", None
+    answer, rows = plugin_rows(st)
+    if answer == "none":
+        return "none", None
+    if answer != "read":
+        return "unread", rows
+    reg = plugin_record(st)[0]
+    held = {}                                       # each folder named once, with the rows that name it
+    for key, row in rows:
+        held.setdefault(os.path.abspath(row["installPath"]), []).append((key, row))
+    newest, unread = None, None
+    for d in held:
+        path = os.path.join(d, "scripts", "mirror.py")
+        answer, got = tool_numbers(path)
+        if answer != "read":
+            unread = f"{path} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+        elif vt(got["version"]) > vt((newest or ({"version": mine["version"]},))[0]["version"]):
+            newest = got, path, held[d]
+    if not newest:
+        return ("unread", unread) if unread else ("none", None)
+    got, path, named = newest
+    what = {"version": got["version"], "gitea": got["gitea"], "form": got["form"], "file": path, "step": "setup"}
+
+    def no(why, step="setup"):
+        return "held", dict(what, why=why, step=step)
+    if len(held) > 1:
+        return no(f"Claude Code's list names {len(held)} folders for this plugin, and which one the syncs are to follow is "
+                  "yours to say")
+    top = os.path.dirname(reg)
+    if not inside(path, top):
+        return no(f"the plugin's folder is not inside Claude Code's own plugin folder, {top}")
+    for key, row in named:
+        on, why = plugin_enabled(reg, key, row)
+        if on == "no":
+            return no(f"this plugin is not marked enabled in that scope's settings ({why})", "off")
+        if on != "yes":
+            return no(f"whether this plugin is marked enabled in that scope's settings is not known: {why}")
+    try:
+        s_ = os.lstat(path)
+        plain = stat.S_ISREG(s_.st_mode) and os.path.realpath(path) == os.path.join(os.path.realpath(top),
+                                                                                   os.path.relpath(path, top))
+    except OSError as e:
+        return "unread", f"{path} could not be read: {opened_why(path, e)}"
+    if not plain:
+        return no("the plugin's file is reached over a link")
+    if s_.st_uid != os.getuid():
+        return no(f"the plugin's file belongs to {owner_words(s_.st_uid)}, not to you")
+    wide = open_to_others(path, os.path.dirname(top))
+    if wide:
+        return no(f"{wide[0]}: {wide[1]}", "close")
+    if got["gitea"] != (st.get("gitea") or GITEA_VERSION):
+        return no(f"it pins Gitea {got['gitea']}, and the forge runs {st.get('gitea')}", "forge")
+    if got["form"] != mine["form"]:
+        return no("it writes the service files otherwise than they stand, which only setup does")
+    return "ready", what
+
+
+def follow_after_sync(p):
+    """At the end of a timed sync, under that sync's lock: where follow_read says ready, the plugin's file is read once
+    into a temporary file beside the copy, checked there, and renamed over it. Whatever goes wrong, the old copy stays
+    whole, the sync's result is its own, and the state keeps why for status."""
+    if os.path.abspath(__file__) != os.path.abspath(p["script"]):
+        return
+    try:
+        st = load_state(p)
+        word, what = follow_read(p, st)
+        if word != "ready":
+            return
+        old = VERSION
+        try:
+            why = follow_put(p, what)
+        except (OSError, subprocess.SubprocessError) as e:
+            why = f"{type(e).__name__}" + (f": {e.strerror}" if getattr(e, "strerror", None) else "")
+        st = load_state(p)
+        if why:
+            st["follow_failed"] = {"to": what["version"], "at": now_utc(), "why": why}
+            say(f"The copy the syncs run stays at {old}: version {what['version']}, which the plugin holds, could not be "
+                f"put in its place ({why}). Nothing was changed.")
+        else:
+            st.pop("follow_failed", None)
+            st["followed"] = {"from": old, "to": what["version"], "at": now_utc()}
+            say(f"The copy the syncs run went from {old} to {what['version']}, after an update of the plugin. The next "
+                "sync runs it.")
+        save_state(p, st)
+    except Exception as e:                          # never the sync's own result
+        say(f"Whether the plugin holds a newer release could not be worked out ({type(e).__name__}); the copy the syncs "
+            "run was left as it is.")
+
+
+FOLLOW_PART = ".follow.tmp"
+
+
+def follow_put(p, what):
+    """"" when the plugin's file is in place, else why it is not. Every check is made on the bytes that are renamed. The
+    part file has one name, in the skill's record before it is made, so setup run meanwhile, or after a run that was cut
+    short here, knows it for the skill's; the next follow takes away what one left."""
+    fd = os.open(what["file"], os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        data = f.read()
+    got = numbers_in(data)
+    if any(got[k] != what[k] for k in got):
+        return "the plugin's file changed while it was read"
+    tmp = p["script"] + FOLLOW_PART
+    if os.path.lexists(tmp):
+        rec, why = read_made(p)
+        if not (rec or {}).get(tmp) == "file":
+            return f"{tmp} is there, and the skill's record does not hold it"
+        os.remove(tmp)
+    claim(tmp)
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        out = run([sys.executable, "-I", tmp, "--version"], timeout=60)
+        if out.returncode != 0 or vt(out.stdout) != vt(what["version"]):
+            return f"it did not run as {what['version']} on this computer"
+        with made_lock(p):                          # setup puts its copy there under the same lock
+            answer, now = installed_version(p["script"])
+            if answer != "read" or vt(now) >= vt(what["version"]):
+                return "the copy was changed meanwhile"
+            os.replace(tmp, p["script"])
+            claim(p["script"])
+        return ""
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(tmp)
+        unclaim(p, [tmp])
+
+
+def follow_lines(p, st, late):
+    """(problems, notes) on the plugin's newer release, for status. `late` is M269's line, or None: it gives way where
+    this one says the same and more."""
+    notes, done = [], st.get("followed") or {}
+    if done.get("to"):
+        notes.append(f"note: the copy the syncs run went from {done.get('from')} to {done['to']} at "
+                     f"{local_time(done.get('at'))}, after an update of the plugin")
+    word, what = follow_read(p, st)
+    if word == "none":
+        return [late] if late else [], notes
+    if word == "unread":
+        notes.append(f"note: whether the plugin holds a newer release for the syncs is not known: {what}")
+        return [late] if late else [], notes
+    mine = installed_version(p["script"])[1]
+    ahead = vt(what["version"]) < vt(VERSION)       # status runs from a copy newer still: its own line stands too
+    failed = st.get("follow_failed") or {}
+    if word == "ready" and failed.get("to") != what["version"]:
+        notes.append(f"note: the plugin holds version {what['version']}, and the syncs run {mine}: the next timed sync "
+                     "puts it in their copy's place by itself")
+        return [late] if late and ahead else [], notes
+    plain = shows_as_is(what["file"])
+    this = f"python3 -I {shlex.quote(what['file'])}"
+    say_line = f": {this} setup" if plain else " (its path is not printed as it is, so no line is given)"
+    if word == "ready":
+        why = f"it could not be put in place at {local_time(failed.get('at'))} ({failed.get('why')})"
+        step = f"run setup with that version, which says what stops it{say_line}"
+    else:
+        why = what["why"]
+        step = {"close": "close it to other accounts (chmod go-w on that path); the next timed sync then takes it",
+                "forge": "move the forge with that version, which makes a backup first"
+                         + (f": {this} upgrade-forge ; then run setup with it: {this} setup" if plain else
+                            ", then run setup with it (its path is not printed as it is, so no line is given)"),
+                }.get(what["step"], f"run setup with that version, which puts it there and keeps every copy{say_line}")
+    if what["step"] == "off":
+        notes.append(f"note: the plugin holds version {what['version']}, and the syncs stay at {mine}, because {why}. The one "
+                     f"next step, to have them run it: run setup with that version{say_line}")
+        return [late] if late else [], notes
+    line = (f"the plugin holds version {what['version']}, and the syncs run {mine}, because {why}. The one next step: "
+            f"{step}")
+    return [line] + ([late] if late and ahead else []), notes
 
 
 def syncs_copy_line(p):
@@ -6119,8 +6391,9 @@ def cmd_status(args):
             notes.append("note: " + warn)
     phase("services read")
     late, ahead = syncs_copy_line(p)                # M269 (G6.46): the version the syncs run, read now
-    if late:
-        problems.append(late)
+    behind_plugin, said_of_it = follow_lines(p, st, late)       # M271 (G9.35): and whether it follows the plugin
+    problems += behind_plugin
+    notes += said_of_it
     if ahead:
         notes.append("note: " + ahead)
     off, unread = linger_since_setup(p, st)         # M270 (G6.47): does the mirror still run while they are logged out
@@ -6734,10 +7007,13 @@ def setup_from(p, args):
     st = dict(old_st, port=port, version=VERSION, gitea=GITEA_VERSION, restored_from=os.path.basename(src),
               restored_at=now_utc(), made_folders=made)
     st.pop("keys", None)
-    save_state(p, st)
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
-        copy_whole(here, p["script"])
+        record_origin(st, here)                     # M271: this computer's, never the one the backup came from
+    save_state(p, st)
+    if os.path.abspath(p["script"]) != here:
+        with made_lock(p):
+            copy_whole(here, p["script"])
     ok, why = install_service(p)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
     # M88 (G7.4, rule 24): what restore says is what it read. The person acts on these lines after losing a

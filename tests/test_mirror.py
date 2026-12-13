@@ -14210,6 +14210,368 @@ class G9(unittest.TestCase):
             self.assertEqual((rc, os.path.isdir(d), os.path.lexists(p["bin"])), (0, True, False), out)
             self.assertNotIn(self.NOT_ALL_OFF, out)
 
+    def test_G9_35_the_copy_the_syncs_run_follows_the_plugin(self):
+        """M271: after an update of the plugin, the copy the syncs run is the plugin's release after the next timed sync,
+        put there whole, or nothing is changed and status says why. Claude Code's list, its settings and its plugin
+        folder are made in the form read on 2026-12-12 with Claude Code 2.1.346; the timer's run is made by the test."""
+        from unittest import mock
+        key, new = mirror.PLUGIN + "@thewindstorm", "9.9.9"
+        src = fread_bytes(SCRIPT)
+        line = lambda v: f'VERSION = "{v}"'.encode()
+        self.assertEqual(src.count(b"\n" + line(mirror.VERSION) + b"\n"), 1)
+        newer = src.replace(line(mirror.VERSION), line(new))
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, conf = w.p, os.path.join(w.home.tmp, "cc")
+            reg = os.path.join(conf, "plugins", "installed_plugins.json")
+            ver = os.path.join(conf, "plugins", "cache", "thewindstorm", mirror.PLUGIN, new)
+            file, settings = os.path.join(ver, "scripts", "mirror.py"), os.path.join(conf, "settings.json")
+            whole, clean = fread_bytes(p["script"]), mirror.load_json(p["state"], {})
+
+            def put(path, what):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(what if isinstance(what, bytes) else json.dumps(what).encode())
+
+            def world(rows=None, on=True, data=newer):
+                """The plugin at the newer release, as after `claude plugin update`, and the older copy in place."""
+                shutil.rmtree(conf, ignore_errors=True)
+                put(file, data)
+                put(reg, {"version": 2, "plugins": {key: rows or [{"scope": "user", "version": new, "installPath": ver}]}})
+                put(settings, {"enabledPlugins": {} if on is None else {key: on}})
+                put(p["script"], whole)
+                st = mirror.load_json(p["state"], {})
+                for k in ("followed", "follow_failed", "setup_from"):
+                    st.pop(k, None)
+                mirror.save_state(p, dict(st, plugin_registry=reg, plugin_catalog="thewindstorm", gitea=clean["gitea"]))
+
+            def run_as_installed(*argv):
+                with mock.patch.object(mirror, "__file__", p["script"]):
+                    return quiet(mirror.main, list(argv))
+
+            def timed():
+                rc, out = run_as_installed("sync", "--from-timer")
+                self.assertEqual([x for x in os.listdir(p["data"]) if x.startswith("mirror.py.")], [], "a part file stays")
+                self.assertFalse(os.path.exists(os.path.join(p["data"], "sync.lock")))
+                return rc, out
+
+            def said():
+                rc, out = run_as_installed("status")
+                return rc, [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x], out
+
+            # the whole road: said before, done at a timed sync's end, whole, and said after
+            world()
+            self.assertEqual(said()[:2], (0, [f"note: the plugin holds version {new}, and the syncs run {mirror.VERSION}: the "
+                                              "next timed sync puts it in their copy's place by itself"]))
+            rc, out = run_as_installed("sync")                                  # a sync run by hand is only a sync
+            self.assertEqual((rc, fread_bytes(p["script"])), (0, whole), out)
+            rc, out = timed()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"The copy the syncs run went from {mirror.VERSION} to {new}, after an update of the plugin.", out)
+            self.assertEqual(fread_bytes(p["script"]), newer)
+            ran = subprocess.run([sys.executable, "-I", p["script"], "--version"], capture_output=True, encoding="utf-8")
+            self.assertIn(new, ran.stdout)
+            self.assertEqual(os.stat(p["script"]).st_mode & 0o777, 0o644)
+            at = mirror.load_json(p["state"], {})["followed"]
+            self.assertEqual((at["from"], at["to"]), (mirror.VERSION, new))
+            after = f"note: the copy the syncs run went from {mirror.VERSION} to {new} at {mirror.local_time(at['at'])}, after an update of the plugin"
+            rc, lines, out = said()
+            self.assertEqual((rc, lines[0]), (0, after), out)
+
+            # a project's install, turned on in the project's own settings; the person's own settings there come first
+            proj = os.path.join(w.home.tmp, "proj")
+            row = {"scope": "project", "projectPath": proj, "version": new, "installPath": ver}
+            world([row], on=None)
+            put(os.path.join(proj, ".claude", "settings.json"), {"enabledPlugins": {key: True}})
+            timed()
+            self.assertEqual(fread_bytes(p["script"]), newer)
+            world([row], on=True)
+            put(os.path.join(proj, ".claude", "settings.local.json"), {"enabledPlugins": {key: False}})
+            timed()
+            self.assertEqual(fread_bytes(p["script"]), whole)
+
+            # each condition failing alone: nothing is changed, the sync's own result stands, and status says why
+            step = f"run setup with that version, which puts it there and keeps every copy: python3 -I {shlex.quote(file)} setup"
+            other = os.path.join(conf, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.1")
+            away = os.path.join(w.home.tmp, "elsewhere")
+            one = {"scope": "user", "version": new, "installPath": ver}
+
+            def two():
+                world([one, dict(one, installPath=other)])
+                put(os.path.join(other, "scripts", "mirror.py"), src.replace(line(mirror.VERSION), line("0.0.1")))
+
+            def outside():
+                world([dict(one, installPath=away)])
+                put(os.path.join(away, "scripts", "mirror.py"), newer)
+
+            def link():
+                world()
+                os.rename(file, file + ".real")
+                os.symlink(file + ".real", file)
+
+            def folder_link():
+                world()
+                os.rename(ver, ver + ".real")
+                os.symlink(ver + ".real", ver)
+
+            def open_file():
+                world()
+                for d in (w.home.tmp, conf, os.path.join(conf, "plugins"), file):
+                    os.chmod(d, 0o777)
+
+            def settings_unread():
+                world()
+                put(settings, b"{not")
+            gitea = src.replace(line(mirror.VERSION), line(new)).replace(f'GITEA_VERSION = "{mirror.GITEA_VERSION}"'.encode(),
+                                                                        b'GITEA_VERSION = "99.1.0"')
+            form = newer.replace(f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\nSERVICE_FORM = 99\n")
+            self.assertNotIn(newer, (gitea, form))
+            this = f"python3 -I {shlex.quote(file)}"
+            behind = f"the plugin holds version {new}, and the syncs run {mirror.VERSION}, because "
+            away_step = step.replace(shlex.quote(file), shlex.quote(os.path.join(away, "scripts", "mirror.py")))
+            off = (f"note: the plugin holds version {new}, and the syncs stay at {mirror.VERSION}, because this plugin is not "
+                   f"marked enabled in that scope's settings ({settings}). The one next step, to have them run it: run setup "
+                   f"with that version: {this} setup")
+            worlds = {
+                "two folders": (two, 1, f"problem: {behind}Claude Code's list names 2 folders for this plugin, and which one "
+                                        f"the syncs are to follow is yours to say. The one next step: {step}"),
+                "outside": (outside, 1, f"problem: {behind}the plugin's folder is not inside Claude Code's own plugin folder, "
+                                        f"{os.path.dirname(reg)}. The one next step: {away_step}"),
+                "turned off": (lambda: world(on=False), 0, off),
+                "not named in its settings": (lambda: world(on=None), 0, off),
+                "not a plain true": (lambda: world(on="true"), 0, off),
+                "settings not read": (settings_unread, 1, None),
+                "a scope not known": (lambda: world([dict(one, scope="managed")]), 1,
+                                      f"problem: {behind}whether this plugin is marked enabled in that scope's settings is not "
+                                      f"known: the scope it was installed in is not one this tool reads. The one next step: {step}"),
+                "a link": (link, 1, f"problem: {behind}the plugin's file is reached over a link. The one next step: {step}"),
+                "a folder that is a link": (folder_link, 1,
+                                            f"problem: {behind}the plugin's file is reached over a link. The one next step: {step}"),
+                "open to other accounts": (open_file, 1, f"problem: {behind}{file}: every account on this computer can write in it. "
+                                           "The one next step: close it to other accounts (chmod go-w on that path); the next timed "
+                                           "sync then takes it"),
+                "another Gitea": (lambda: world(data=gitea), 1,
+                                  f"problem: {behind}it pins Gitea 99.1.0, and the forge runs {mirror.GITEA_VERSION}. The one next "
+                                  f"step: move the forge with that version, which makes a backup first: {this} upgrade-forge ; then "
+                                  f"run setup with it: {this} setup"),
+                "other service files": (lambda: world(data=form), 1, f"problem: {behind}it writes the service files otherwise than "
+                                        f"they stand, which only setup does. The one next step: {step}"),
+                "the list not read": (lambda: (world(), put(reg, b"{not")), 0, None),
+                "the list not there": (lambda: (world(), os.remove(reg)), 0,
+                                       f"note: whether the plugin holds a newer release for the syncs is not known: {reg} is not there"),
+                "the plugin's file not there": (lambda: (world(), os.remove(file)), 0,
+                                                f"note: whether the plugin holds a newer release for the syncs is not known: {file} is "
+                                                "not there"),
+            }
+            for name, (make, code, want) in worlds.items():
+                with self.subTest(world=name):
+                    make()
+                    rc, out = timed()
+                    self.assertEqual(rc, 0, out)
+                    self.assertNotIn("The copy the syncs run", out)
+                    self.assertEqual(fread_bytes(p["script"]), whole)
+                    rc, lines, out = said()
+                    self.assertEqual((rc, len(lines)), (code, 1), out)
+                    if want:
+                        self.assertEqual(lines, [want])
+                    self.assertIn("not known" if name.endswith("not read") else "", lines[0])
+            for d in (w.home.tmp, conf):
+                os.chmod(d, 0o755)
+
+            # nothing newer, or never back: not a word, and no change
+            for v in (mirror.VERSION, "0.0.1"):
+                with self.subTest(version=v):
+                    world(data=src.replace(line(mirror.VERSION), line(v)))
+                    timed()
+                    self.assertEqual((fread_bytes(p["script"]), said()[:2]), (whole, (0, [])))
+
+            # what fails only when it is done: the old copy whole, the reason kept, and one step
+            def refused(src_, dst):
+                raise PermissionError(13, "Permission denied")
+            broken = newer.replace(b"\nimport json\n", b"\nimport json_is_not_there\n", 1)
+            self.assertNotEqual(broken, newer)
+            for name, data, over, why in (
+                    ("the rename refused", newer, refused, "PermissionError: Permission denied"),
+                    ("it does not run", broken, None, f"it did not run as {new} on this computer")):
+                with self.subTest(world=name):
+                    world(data=data)
+                    real = os.replace
+                    with mock.patch.object(os, "replace", lambda a, b: over(a, b) if over and b == p["script"] else real(a, b)):
+                        rc, out = timed()
+                    self.assertEqual((rc, fread_bytes(p["script"])), (0, whole), out)
+                    self.assertIn(f"The copy the syncs run stays at {mirror.VERSION}: version {new}, which the plugin holds, could "
+                                  f"not be put in its place ({why}). Nothing was changed.", out)
+                    at = mirror.local_time(mirror.load_json(p["state"], {})["follow_failed"]["at"])
+                    self.assertEqual(said()[:2], (1, [
+                        f"problem: {behind}it could not be put in place at {at} ({why}). The one next step: run setup with that "
+                        f"version, which says what stops it: {this} setup"]))
+
+            # the file changed between the read and the rename; and the copy changed by setup meanwhile
+            world()
+            what = mirror.follow_read(p, mirror.load_state(p))[1]
+            put(file, src.replace(line(mirror.VERSION), line("9.9.8")))
+            self.assertEqual(mirror.follow_put(p, what), "the plugin's file changed while it was read")
+            world()
+            put(p["script"], newer)
+            self.assertEqual(mirror.follow_put(p, what), "the copy was changed meanwhile")
+
+            # a sync that stopped still follows at its end, with its own code; one that another sync keeps out does not
+            world()
+            with mock.patch.object(mirror, "sync", lambda p_, a_: 1):
+                self.assertEqual(timed()[0], 1)
+            self.assertEqual(fread_bytes(p["script"]), newer)
+            world()
+            self.assertTrue(mirror.take_lock(p)[0])
+            self.assertEqual(run_as_installed("sync", "--from-timer")[0], 3)
+            mirror.drop_lock(p)
+            self.assertEqual(fread_bytes(p["script"]), whole)
+
+            # not marked enabled, and status run from the plugin: the reason stands beside M269's line, which is the problem
+            world(on=False)
+            put(p["script"], src.replace(line(mirror.VERSION), line("0.0.1")))
+            with mock.patch.object(mirror, "__file__", file):
+                rc, out = quiet(mirror.main, ["status"])
+                late = mirror.syncs_copy_line(p)[0]
+            lines = [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x]
+            self.assertEqual((rc, sorted(lines)), (1, sorted([off.replace(f"stay at {mirror.VERSION}", "stay at 0.0.1"),
+                                                              "problem: " + late])), out)
+
+            # setup's copy and the follow's, in each order: one whole file of a known version, and status names it. Setup
+            # runs from a folder of its own with a release newer still; where it must wait, it is another process
+            mine = os.path.join(w.home.tmp, "clone", "scripts", "mirror.py")
+            newest = src.replace(line(mirror.VERSION), line("9.9.10"))
+            part = p["script"] + mirror.FOLLOW_PART
+            real_run, real_replace, real_copy, seen = mirror.run, os.replace, mirror.copy_whole, []
+
+            def copied(src_, path, *a, **k):
+                if path == p["script"]:
+                    seen.append(mirror._made_held[0])
+                return real_copy(src_, path, *a, **k)
+
+            def setup():
+                with mock.patch.object(mirror, "__file__", mine), mock.patch.object(mirror, "copy_whole", copied):
+                    rc, out = quiet(mirror.main, ["setup", "--linger"])
+                self.assertEqual(rc, 0, out)
+
+            def run_then_setup(argv, *a, **k):
+                out = real_run(argv, *a, **k)
+                if argv[-1] == "--version" and argv[-2] == part:
+                    setup()
+                return out
+            waits = []
+
+            def replace_while_setup_waits(a, b):
+                if b == p["script"] and not waits:
+                    code = ("import importlib.util, sys\n"
+                            "s = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                            "s.loader.exec_module(m); p = {'data': sys.argv[2], 'script': sys.argv[3]}\n"
+                            "print('there', flush=True)\n"
+                            "with m.made_lock(p):\n    m.copy_whole(sys.argv[1], p['script'])\n")
+                    c = subprocess.Popen([sys.executable, "-I", "-B", "-c", code, mine, p["data"], p["script"]],
+                                         stdout=subprocess.PIPE)
+                    waits.append(c)
+                    self.assertEqual(c.stdout.readline(), b"there\n")
+                    with self.assertRaises(subprocess.TimeoutExpired):     # it waits for the follow's rename
+                        c.wait(1)
+                    self.assertEqual(fread_bytes(p["script"]), whole)
+                return real_replace(a, b)
+
+            for name, over, said_ in (
+                    ("before the last read", mock.patch.object(mirror, "run", run_then_setup), "the copy was changed meanwhile"),
+                    ("between the read and the rename", mock.patch.object(os, "replace", replace_while_setup_waits), ""),
+                    ("after the rename", contextlib.nullcontext(), "")):
+                with self.subTest(setup=name):
+                    world()
+                    put(mine, newest)
+                    what = mirror.follow_read(p, mirror.load_state(p))[1]
+                    with open(p["script"], "rb") as running:            # a sync that has the old file open keeps it whole
+                        with over:
+                            self.assertEqual(mirror.follow_put(p, what), said_)
+                        if name == "after the rename":
+                            self.assertEqual(fread_bytes(p["script"]), newer)
+                            setup()
+                        for c in waits:
+                            with c:
+                                self.assertEqual(c.wait(30), 0)
+                        waits.clear()
+                        self.assertEqual(running.read(), whole)
+                    self.assertEqual(fread_bytes(p["script"]), newest)
+                    self.assertIn("the syncs run version 9.9.10 of this skill", quiet(mirror.main, ["status"])[1])
+            self.assertEqual(seen, [1, 1])                              # setup's own copy, each time under that lock
+            lines = src.decode("utf-8").splitlines()                    # and so is the one `setup --from` makes
+            at = [i for i, x in enumerate(lines) if 'copy_whole(here, p["script"])' in x]
+            self.assertEqual([lines[i - 1].split("#")[0].strip() for i in at], ["with made_lock(p):"] * 2)
+
+            # cut short with the part file there: setup and status know it for the skill's, and the next follow takes it
+            # away; one the record does not hold is left as it is, and said
+            class Cut(BaseException):
+                pass
+
+            def cut(argv, *a, **k):
+                if argv[-1] == "--version" and argv[-2] == part:
+                    put(part, b"half")
+                    raise Cut()
+                return real_run(argv, *a, **k)
+            world()
+            what = mirror.follow_read(p, mirror.load_state(p))[1]
+            with mock.patch.object(mirror, "run", cut), mock.patch.object(mirror, "unclaim", lambda *a: None), \
+                    mock.patch.object(os, "remove", lambda x: None), self.assertRaises(Cut):
+                mirror.follow_put(p, what)
+            self.assertEqual(fread_bytes(part), b"half")
+            self.assertEqual(mirror.not_ours(p), [])
+            timed()
+            self.assertEqual((fread_bytes(p["script"]), os.path.lexists(part)), (newer, False))
+            self.assertNotIn(part, mirror.read_made(p)[0])
+            world()
+            put(part, b"a person's own")
+            out = run_as_installed("sync", "--from-timer")[1]
+            self.assertIn(f"({part} is there, and the skill's record does not hold it). Nothing was changed.", out)
+            self.assertEqual((fread_bytes(p["script"]), fread_bytes(part)), (whole, b"a person's own"))
+            os.remove(part)
+
+            # a timed sync run by another file than the copy leaves the copy alone
+            world()
+            self.assertEqual(quiet(mirror.main, ["sync", "--from-timer"])[0], 0)
+            self.assertEqual(fread_bytes(p["script"]), whole)
+
+            # a copy from before the follow: the syncs it runs will not follow, so status says only what M269 says
+            world()
+            before = src.replace(line(mirror.VERSION), line("0.0.1")).replace(
+                f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\n")
+            self.assertNotIn(b"\nSERVICE_FORM = ", before)
+            put(p["script"], before)
+            rc, out = quiet(mirror.main, ["status"])
+            lines = [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x]
+            self.assertEqual((rc, lines), (1, ["problem: " + mirror.syncs_copy_line(p)[0]]), out)
+            self.assertNotIn(new, lines[0])
+
+            # setup run from the plugin's folder: the dry run says that the syncs follow it, and the record is this one,
+            # with nothing left of what the follow had said of the copy before
+            world(data=src)
+            old = {"from": "0.0.1", "to": "0.0.2", "at": mirror.now_utc(), "why": "x"}
+            mirror.save_state(p, dict(mirror.load_state(p), followed=old, follow_failed=old))
+            with mock.patch.object(mirror, "__file__", file):
+                self.assertIn("let the syncs follow the plugin", quiet(mirror.main, ["setup", "--dry-run", "--linger"])[1])
+                self.assertEqual(quiet(mirror.main, ["setup", "--linger"])[0], 0)
+            st = mirror.load_json(p["state"], {})
+            self.assertEqual((st["plugin_registry"], "followed" in st, "follow_failed" in st), (reg, False, False))
+            self.assertNotIn("let the syncs follow the plugin", quiet(mirror.main, ["setup", "--dry-run", "--linger"])[1])
+
+        # what setup writes for the services and the forge, for a fixed home, by its form's number: a change of it goes
+        # out only with the number raised (then a line is added here, and the released ones stay)
+        forms = {1: "7b73fc34190cb77e"}
+        with mock.patch.object(mirror, "GITEA_VERSION", "0"), mock.patch.object(sys, "executable", "/usr/bin/python3"), \
+                mock.patch.dict(os.environ, {"WSM_HOME": "/fixed/home"}):
+            q = mirror.paths()
+            texts = [mirror.unit_text(q), mirror.sync_unit_text(q), mirror.sync_timer_text(15), mirror.plist_text(q),
+                     mirror.sync_plist_text(q, 15), mirror.app_ini(q, 33001)]
+        self.assertEqual(hashlib.sha256("\0".join(texts).encode()).hexdigest()[:16], forms.get(mirror.SERVICE_FORM),
+                         "setup writes a service file or the forge's settings otherwise than the release before: raise SERVICE_FORM")
+
     def test_G9_6_after_claude_codes_own_uninstall_the_mirror_says_so_and_nothing_runs_from_a_set_aside_folder(self):
         """M55 (the family's rule 8, 2026-11-23): a person may leave by Claude Code's own `plugin uninstall` and never run
         ours. Claude Code takes the plugin's key out of its list of installed plugins and marks the plugin's folders

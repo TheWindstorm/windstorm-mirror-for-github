@@ -35,8 +35,12 @@ git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-mirror-for-g
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
 Claude Code again after installing the plugin (seen by us); by Claude Code's documentation, `/reload-plugins`
 typed in a running session also loads it (not tried by us). The same holds after a plugin update.
-After a plugin update, run `setup` once more as well: the syncs run a copy of the tool that setup made, and a plugin
-update does not change that copy. Until then `status` says which version the syncs run, as a problem.
+The syncs run a copy of the tool that setup made. After a plugin update, the next timed sync puts the newer release in
+that copy's place by itself, with nobody asked again, as long as the plugin is marked enabled in the settings of the
+scope it was installed in; `status` says when it did, or why it did not and the one step. It never goes back to an
+older release. Two copies do not follow: one that 0.1.2 or an older release set up, and one set up from a folder you
+cloned. For those, run `setup` with the newer version once; until then `status` says which version the syncs run, as a
+problem.
 
 ```bash
 claude plugin marketplace add https://github.com/TheWindstorm/windstorm-mirror-for-github.git

@@ -138,9 +138,10 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   say so. On a new computer: `M setup --from <that file>`, then new keys.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
   a project back on GitHub, the person pushes it themselves (the skill prints how).
-- After an update of the plugin, `M status` says as a problem when the syncs still run the older version: setup made a
-  copy of the tool for them, and the update does not change it. Run the one step that line prints; it keeps every
-  copy.
+- After an update of the plugin, the next timed sync puts the newer version in place of the copy of the tool that the
+  syncs run, by itself. `M status` says when it did, or as a problem when the syncs stay at the older version, with
+  why. Run the one step that line prints; it keeps every copy. Where the plugin is not marked enabled in its scope's
+  settings, the syncs stay as they are: that is the person's choice, so never turn the plugin on to change it.
 - `M status` says when a newer release pins a newer Gitea. `M self-update`, then `M upgrade-forge`, is the
   person's choice; ask first. Upgrade-forge makes a backup before it changes anything.
 - `M expose` says what opening the forge to other computers would mean. The skill never does it.
