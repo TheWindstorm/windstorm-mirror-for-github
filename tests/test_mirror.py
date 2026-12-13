@@ -11944,8 +11944,8 @@ class G7(unittest.TestCase):
                 rc, out = backup()
                 mirror.gitea = gitea
                 self.assertEqual(rc, 1, out)
-                self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the disk is full. Make room for "
-                              "every copy once more free there, then run backup again.", out)
+                self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the disk is full. Free enough "
+                              "room there for a second copy of everything, then run backup again.", out)
                 if os.geteuid() != 0:                              # 6. a folder that cannot be written
                     shut = os.path.join(folder, "shut")
                     os.mkdir(shut, 0o500)

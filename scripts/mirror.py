@@ -7370,8 +7370,8 @@ def not_written(e, folder, need=0):
     shown, note = shown_one(folder)
     if e.errno in (errno.ENOSPC, errno.EDQUOT):
         why = disk_full_why(e)
-        room = f"at least {need // 1048576 + 1} MB" if need else "room for every copy once more"
-        step = f"Make {room} free there, then run backup again."
+        step = (f"Make at least {need // 1048576 + 1} MB free there, then run backup again." if need else
+                "Free enough room there for a second copy of everything, then run backup again.")
     else:
         why = f"the system said: {e.strerror or e}"
         step = "Once that is mended, or with another folder named, run backup again."
