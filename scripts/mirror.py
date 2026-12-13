@@ -59,8 +59,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWindstorm/windstorm-mirror-for-github)"
 
 # G1.1: the forge is stock Gitea at one pinned version. The checksums were read on 2026-11-22 from Gitea's own
@@ -1079,15 +1080,101 @@ USE_FOLDER_STEP = "If this folder is your mirror and you want to go on with it, 
 
 def lost_record_stop(p, lost):
     """M158 (G6.25): setup's stop on a folder that holds a mirror whose record is lost: the record named with why,
-    then the need-you block, printed last, with the one step that is the person's own."""
+    then the need-you block, printed last, with the one step that is the person's own. M277 (G7.11): that step never
+    holds --from, which would write the backup over this mirror; where --from was given, the block says it is left
+    out, why, and how to have the backup instead."""
+    instead = backup_instead(p) if "--from" in _SETUP_HELD else []
+    n = 2 + len(instead)
     return (f"Stopped: {lost}, and {p['data']} holds a mirror (the forge's own files, and the copies in them). So "
             "setup cannot tell which files there are the skill's own, and changes nothing: nothing was copied, written "
             "or taken away, and the copies, the forge's settings and your keys are still there as they were.\n"
             "Needs you: going on with this folder is the person's own word.\n"
-            f"tell the person 1 of 2: {USE_FOLDER_STEP}{setup_again(p, '--use-this-folder')}\n"
-            "tell the person 2 of 2: It keeps that record, set aside under a name of its own, and makes a new one of "
+            f"tell the person 1 of {n}: {USE_FOLDER_STEP}{setup_again(p, '--use-this-folder', drop=('--from',))}\n"
+            f"tell the person 2 of {n}: It keeps that record, set aside under a name of its own, and makes a new one of "
             "what setup can show by its place and its form to be the skill's own; anything else in these folders "
-            "stays where it is, off that record, and is named. Nothing is deleted or written over.")
+            "stays where it is, off that record, and is named. Nothing is deleted or written over."
+            + (" That step leaves --from out, which would write the backup over this mirror." if instead else "")
+            + "".join(f"\ntell the person {i} of {n}: {x}" for i, x in enumerate(instead, 3)))
+
+
+def backup_instead(p):
+    """M277 (G7.11): the way to a backup's copies on a computer whose folder holds a mirror already, walked to a restored
+    forge: uninstall first (another home's service stops a setup), with what it takes said before it; then the restore,
+    into a folder of its own. Uninstall may take the skill's own copy away, so the second line names the copy that
+    runs now, and where that is the skill's own one, words say from where to run it."""
+    here = os.path.abspath(__file__)
+    again = (f"run: {setup_again(dict(p, script=here), drop=('--use-this-folder',))}"
+             if os.path.realpath(here) != os.path.realpath(p["script"]) else
+             "run this same command from the skill's plugin or downloaded folder.")
+    return ["To have the backup instead, uninstall comes first. It takes this mirror's service off this computer, and the "
+            "GitHub keys, the forge's password and the copy of the skill kept here may go with it; the copies stay in this "
+            f"folder. Run: {own_command(p, 'uninstall')}",
+            "Then set WSM_HOME to a folder of your own that does not exist yet (it stays set for every later command), and "
+            + again]
+
+
+def restore_over_stop(p, st):
+    """M277 (G7.11): setup --from never writes a backup over a mirror that is there: None, or the sentence that stops it,
+    before its first write. Three answers: where it could not be read whether one is there, it stops too. Only a folder
+    that a restore of this tool began on, and did not finish, goes on: its mark ("restoring") stands in the state."""
+    there = [entry_there(f) for f in (p["app_ini"], os.path.join(p["forge"], "data"))]
+    if None in there:
+        return (f"Stopped: whether {p['forge']} holds a mirror could not be read, and setup --from would write the backup "
+                "over one. Nothing was changed. The one next step: make that folder one this account can read, then run "
+                f"{setup_again(p)}")
+    if True not in there or isinstance(st.get("restoring"), dict):
+        return None
+    use = ("--use-this-folder",) if read_made(p)[1] else ()
+    return (f"Stopped: {p['data']} holds a mirror already (the forge's own files, and the copies in them), and setup "
+            "--from would write the backup over it. Nothing was changed: nothing was copied, written or taken away.\n"
+            "Needs you: which of the two to have is the person's own choice.\n"
+            "tell the person 1 of 3: To go on with the mirror that is there: its address and both Gitea accounts are found "
+            "again, and nothing is deleted. Its record of the copies is gone, so each project is copied again from GitHub "
+            "on your go, beside its old copy, which stays under a new name; the disk the copies take doubles. Run: "
+            f"{setup_again(p, *use, drop=('--from', '--use-this-folder'))}\n"
+            + "\n".join(f"tell the person {i} of 3: {x}" for i, x in enumerate(backup_instead(p), 2)))
+
+
+def cut_restore_words(p, st):
+    """M280 (G7.14): while the mark of a restore that was cut off stands, the words that name it and its next step,
+    setup --from with the same file; "" where no mark stands. The file is shown as a step only where it is read there
+    and can be shown as it is; a mark made by 0.1.2 holds the file's name alone."""
+    mark = st.get("restoring")
+    if not isinstance(mark, dict):
+        return ""
+    path = mark.get("path") if isinstance(mark.get("path"), str) else ""
+    shown, note = shown_one(path or str(mark.get("file") or "a file whose name was not kept"))
+    head = (f"A restore was cut off here: setup --from began at {mark.get('at') or 'a time not recorded'} to put back the "
+            f"backup {shown}{note}, and did not end. ")
+    there = entry_there(path) if path else None
+    if there and shows_as_is(path):
+        return head + ("Run it again before anything else; it goes on with that file: "
+                       + setup_again(p, "--from", path, drop=("--use-this-folder",)))
+    if there:
+        return head + "Run setup --from again before anything else, with that file."
+    if there is False:
+        return head + ("That file is not there any more. Find it, or another backup of the same mirror, and run setup "
+                       "--from with it before anything else.")
+    return head + (("Whether that file is still there could not be read. " if path else "Where that file lay was not kept. ")
+                   + "Run setup --from again before anything else, with it.")
+
+
+def set_up_first(p, st):
+    """What a command says where setup has not ended: M280's words where a restore was cut off, else the one step."""
+    return cut_restore_words(p, st) or "Run setup first."
+
+
+def cut_restore_stop(p, st):
+    """M280 (G7.14): plain setup never takes the half of a restore for a whole mirror on its own: None, or the sentence
+    that stops it before its first write. Going on is the person's choice, said with --use-this-folder."""
+    words = cut_restore_words(p, st)
+    if not words:
+        return None
+    return (f"Stopped: nothing was changed. {words}\n"
+            "Needs you: to go on without the backup is the person's own choice.\n"
+            "tell the person: Without it, setup keeps what lies in this folder as it is, and that is the half a cut-off "
+            "restore left: what the backup holds and this half lacks then stays in the backup file alone, and setup --from "
+            f"does not run here again. Run: {setup_again(p, '--use-this-folder')}")
 
 
 def home_is_not_ours(p, use=False, dry=False):
@@ -1122,7 +1209,7 @@ def home_is_not_ours(p, use=False, dry=False):
         if not use:
             return lost_record_stop(p, lost)
         rec = made_by_place(p)        # written only once every check below has passed
-        if dry:
+        if dry and "--from" not in _SETUP_HELD:         # with --from, setup stops next (M277)
             say(f"With --use-this-folder, setup would set {os.path.join(p['data'], MADE_RECORD)} aside (kept, as it "
                 f"is) and make a new record of {len(rec)} entries, of what it can show by its place and its form to "
                 "be the skill's own; nothing would be deleted or written over.")
@@ -2412,7 +2499,8 @@ def setup_again(p, *extra, drop=()):
     """M246 (G1.32): setup again, as a step to run: this run's own arguments kept (none outside a run of setup), the
     options in `drop` left off, and `extra` added: a linger answer in it replaces the one held, --download-minutes in
     it replaces the held one, an option already held is not named twice. A held argument that cannot be shown as it
-    is (a backup's path) is never printed: the line then says the options are the ones given, and gives no command."""
+    is (a backup's path) is never printed: the words then name what `extra` adds, say the others are the ones given,
+    and give no command."""
     held, i = [], 0
     while i < len(_SETUP_HELD):
         x = _SETUP_HELD[i]
@@ -2425,7 +2513,8 @@ def setup_again(p, *extra, drop=()):
         held += part
     args = held + list(extra)
     if not all(shows_as_is(a) for a in args):
-        return f"setup again with the options you gave it ({SHOWN_CHANGED} in them, so no line is given)"
+        own = f"{' '.join(extra)} and the other options" if extra else "the options"     # what this stop adds itself is said
+        return f"setup, with {own} you gave it ({SHOWN_CHANGED} in them, so no line is given)"
     return own_command(p, "setup", *[shlex.quote(a) for a in args])
 
 
@@ -3695,14 +3784,14 @@ def free_port():
     hi = short_lived_start()
     if hi - PORT_FLOOR < 200:
         raise SystemExit(f"This computer hands out every port from {hi} up to any program that asks, which leaves "
-                         f"too little room between {PORT_FLOOR} and {hi} for the forge's own. Nothing was changed. "
-                         "Open an issue with this line.")
+                         f"too little room between {PORT_FLOOR} and {hi} for the forge's own, so the forge was given "
+                         "none. Open an issue with this line.")
     for _ in range(200):
         port = random.randrange(PORT_FLOOR, hi)
         if port_is_free(port):
             return port
-    raise SystemExit(f"No free port was found between {PORT_FLOOR} and {hi} in 200 tries. Nothing was changed. Run "
-                     "setup again.")
+    raise SystemExit(f"No free port was found between {PORT_FLOOR} and {hi} in 200 tries, so the forge was "
+                     "given none. Run setup again.")
 
 
 class Forge:
@@ -4329,10 +4418,16 @@ def take_lock(p):
     for _ in (1, 2):
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(str(os.getpid()))
-            _locks_taken.add(path)
-            claim(path)
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(str(os.getpid()))
+                _locks_taken.add(path)
+                claim(path)
+            except OSError:                         # M282: a full disk: no half lock stays
+                _locks_taken.discard(path)
+                with contextlib.suppress(OSError):
+                    os.remove(path)
+                raise
             return True, note
         except FileExistsError:
             try:
@@ -4499,8 +4594,9 @@ def cmd_sync(args):
         try:
             return sync(p, args)
         except DoorShut as e:
-            door_stopped(p, e)
+            unsaved = door_stopped(p, e)
             say(str(e))
+            say_unsaved(unsaved)
             return 1
         finally:
             # M271: also after a sync that stopped, since what stopped it may be cured in the newer release
@@ -4745,11 +4841,32 @@ def door_stopped(p, e):
     st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1,
                        "stopped": "another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read"}
-    save_state(p, st)
+    return state_kept(p, st)
 
 
 def save_state(p, st):
     write_file(p["state"], json.dumps(st, indent=1) + "\n", 0o600)
+
+
+def state_kept(p, st):
+    """M283 (G6.52): for a command that has something to say after it saves. '' when the state was saved; else the one
+    line that says why not, so what the command read or did is said all the same."""
+    try:
+        save_state(p, st)
+        return ""
+    except OSError as e:
+        shown, note = shown_one(p["data"])
+        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+            return (f"{disk_full_why(e)}, so nothing could be written in {shown}{note}: until there is room, no sync and "
+                    "no backup can run there, and the forge may not answer. The one next step: make room on that disk, "
+                    "then run status again")
+        return (f"what this command read could not be written in {shown}{note}: the system said: {e.strerror or e}. The "
+                "one next step: make that folder one this account can write to, then run status again")
+
+
+def say_unsaved(line):
+    if line:
+        say(f"problem: {line}.")
 
 
 def local_time(stamp):
@@ -4942,7 +5059,7 @@ def sync(p, args):
             "a sync is run")
         return 0
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     door(p, st["port"], fresh=True, again="sync")    # G8.7: before GitHub is asked anything
     wait = epoch_of(st.get("github_wait_until"))
@@ -4966,9 +5083,10 @@ def sync(p, args):
     if free_mb < floor_mb:
         why = f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB"
         st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
-        save_state(p, st)
+        unsaved = state_kept(p, st)
         say(f"The sync did not start: {why}. Every copy is as it was. Free some space on this disk; the next sync "
             "starts by itself once there is enough.")
+        say_unsaved(unsaved)
         return 1
     state = st.setdefault("repos", {})
     began = now_utc()
@@ -4993,9 +5111,10 @@ def sync(p, args):
             st["last_sync"] = {**ended_now(), "calls": calls + n, "copied": 0, "problems": 0,
                                "stopped": "under the floor of GitHub's allowance this skill keeps"
                                if info.get("below_floor") else "GitHub's allowance is spent"}
-            save_state(p, st)
+            unsaved = state_kept(p, st)
             say(spent_line(st))
-            return 0
+            say_unsaved(unsaved)
+            return 1 if unsaved else 0
         if repos is not None:
             st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc()}
         calls += n
@@ -5075,10 +5194,11 @@ def sync(p, args):
     if forge.call("GET", "/version")[0] != 200:
         st["last_sync"] = {**ended_now(), "calls": calls, "copied": 0, "problems": 1,
                            "stopped": "the forge does not answer"}
-        save_state(p, st)
+        unsaved = state_kept(p, st)
         say(f"problem: the forge does not answer on 127.0.0.1:{st['port']}, so no copy was read, copied or changed. It "
             "is your own service on this computer: run status; if it still does not answer, run setup, which starts "
             "it again and keeps every copy.")
+        say_unsaved(unsaved)
         return 1
     st["go"] = st.get("go") or now_utc()
     done, unchanged, started = 0, 0, time.time()
@@ -5136,7 +5256,7 @@ def sync(p, args):
     if not problems:
         st["first_copy_done"] = st.get("first_copy_done") or now_utc()
         st["last_good_sync"] = now_utc()
-    save_state(p, st)
+    unsaved = state_kept(p, st)
     for line in report + [f"problem: {x}" for x in problems]:
         say(line)
     if skipped:
@@ -5158,7 +5278,8 @@ def sync(p, args):
     if plugin_removed(st):
         gone = PLUGIN_GONE.format(command=own_command(p, "uninstall"))
         say(gone)
-    return 0 if not problems else 1
+    say_unsaved(unsaved)
+    return 0 if not problems and not unsaved else 1
 
 
 # ---------------------------------------------------------------- Claude Code's own uninstall (rule 8)
@@ -5482,7 +5603,8 @@ def no_password_line(p, name):
             f"{setup_again(p, '--new-password')} (a password you set for it yourself then stops working).")
 
 
-def setup_plan(p, st, new_password=False):
+def setup_plan(p, st, new_password=False, backup=None):
+    """What setup would do, step by step; with `backup` (the file's name as shown), what setup --from would (M278)."""
     plan = []
     made = folders_setup_makes(p)
     if made:
@@ -5491,6 +5613,12 @@ def setup_plan(p, st, new_password=False):
     if not (os.path.exists(p["bin"]) and sha256_of(p["bin"]) == pin_for_this_system()[1]):
         plan.append(f"download Gitea {GITEA_VERSION} for {'/'.join(system())} from {GITEA_BASE} and check its "
                     "pinned SHA-256 before running it")
+    if backup:
+        return plan + [f"bring back the forge, its copies and its settings from {backup} into {p['forge']}, reachable at "
+                       "127.0.0.1 only, on a free port",
+                       f"give the account that owns the copies a new key of its own in {p['mirror_key']}, readable only "
+                       "by your account and this computer's administrators (your GitHub keys are not in a backup)"
+                       ] + service_plan(p)
     if not os.path.exists(p["app_ini"]):
         plan.append("write the forge's settings: 127.0.0.1 only, a free port, SSH off, sign-up closed, sign-in "
                     "needed to see anything, Actions off, Gitea's own mirrors and migrations off, no update check")
@@ -5519,7 +5647,12 @@ def setup_plan(p, st, new_password=False):
             plan.append(f"give the '{st['mirror_user']}' account that owns the copies a new key of its own in "
                         f"{p['mirror_key']}, readable only by your account and this computer's administrators, in place of the key file there now, which could not "
                         f"be read: {why}; that file is written over")
-    plan.append(f"copy this script to {p['script']}")
+    return plan + service_plan(p)
+
+
+def service_plan(p):
+    """The plan's last steps, setup's and setup --from's alike."""
+    plan = [f"copy this script to {p['script']}"]
     if plugin_place(__file__)[0]:
         plan.append("let the syncs follow the plugin: once Claude Code holds a newer release of it, the next timed sync "
                     "puts that release in the copy's place by itself, and status says so")
@@ -5639,8 +5772,11 @@ def cmd_setup(args):
         say(other)
         return 2
     if getattr(args, "from_file", None):
-        take_on_now()
         return setup_from(p, args)
+    cut = None if getattr(args, "use_this_folder", False) else cut_restore_stop(p, load_state(p))
+    if cut:
+        say(cut)
+        return 2
     have = load_state(p).get("gitea")
     if have and have != GITEA_VERSION:
         say(f"This forge runs Gitea {have}, and this release of the skill pins {GITEA_VERSION}. Setup does not move "
@@ -5687,6 +5823,7 @@ def cmd_setup(args):
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
+    st.pop("restoring", None)                  # M277: what stands here from now on is this setup's, not a restore's half
     record_made_folders(p, st, made)
     if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
@@ -6632,7 +6769,7 @@ def cmd_status(args):
         say(f"problem: {e.path} {e.said}. The one next step: {kept_step(p, e)}.")
         return 1
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     try:
         answer, why = forge_ini_read(p)
@@ -6798,7 +6935,9 @@ def cmd_status(args):
     phase("key scan")
     rel = release_check(st, force=getattr(args, "check_release", False))
     phase("release asked")
-    save_state(p, st)
+    unsaved = state_kept(p, st)                     # M283: what status read is said all the same
+    if unsaved:
+        problems.insert(0, unsaved)
     if epoch_of(st.get("github_wait_until")) > time.time():
         notes.append(f"github: {spent_line(st)}")
     if plugin_removed(st):
@@ -6858,7 +6997,12 @@ ONLY_THIS_COMPUTER = {"http_proxy": "http://127.0.0.1:9", "https_proxy": "http:/
 def scratch(p, what):
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     d = tempfile.mkdtemp(prefix=f"{what}-", dir=p["data"])
-    claim(d, "tree:other")
+    try:
+        claim(d, "tree:other")
+    except BaseException:                          # M281: not on the record (a full disk, say), so it goes again
+        with contextlib.suppress(OSError):
+            os.rmdir(d)
+        raise
     return d
 
 
@@ -6897,7 +7041,7 @@ def cmd_restore(args):
     p = paths()
     st = load_state(p)
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     try:
         door(p, st["port"], fresh=True, again="restore --check" if args.check else "status")
@@ -7158,6 +7302,10 @@ def safe_extract(archive, into):
             if not dest.startswith(root + os.sep) or m.issym() or m.islnk() or m.isdev():
                 raise SystemExit(f"The backup holds an entry that points outside it ({m.name}); nothing was restored. "
                                  "Name a backup made by this skill's own backup command.")
+            if m.isreg():
+                # M277 (G7.11): as the filter above does, or a restore that broke off could not go on: git keeps its
+                # objects read-only. Apple's python3 3.9.6, read 2026-12-13, has none
+                m.mode |= 0o600
         tf.extractall(into)
 
 
@@ -7167,9 +7315,13 @@ def cmd_backup(args):
     p = paths()
     st = load_state(p)
     if not st.get("port"):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
-    lock_ok, why = take_lock(p)
+    try:
+        lock_ok, why = take_lock(p)
+    except OSError as e:                           # M282: not one byte free
+        say(not_written(e, p["data"]))
+        return 1
     if not lock_ok:
         say(f"No backup was made: {why}. Run backup again when it has ended.")
         return 3
@@ -7179,59 +7331,199 @@ def cmd_backup(args):
         drop_lock(p)
 
 
+PART = ".part"                                     # M282: the end of a backup's name until the file is whole
+
+
 def make_backup(p, st, folder):
+    """The backup, in a work folder that goes whatever the end is: one that failed held what the dump had written by
+    then, up to the size of every copy, and nothing took it away (M281). Only this run's own folder goes: one that an
+    earlier run left is named with its size, and stays."""
     folder = os.path.abspath(os.path.expanduser(folder))
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    work = scratch(p, "backup")
+    work, at = None, folder
+    try:
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            at = p["data"]
+            work = scratch(p, "backup")
+        except OSError as e:                       # M282: a full disk, a limit, a folder that cannot be written
+            say(not_written(e, at))
+            return 1
+        return backup_by_way_of(p, st, folder, work)
+    finally:
+        left = None
+        try:
+            if work:
+                drop_scratch(p, work)
+        except OSError as e:                       # the folder is gone; its entry in the record could not be
+            left = e
+        for d in backup_left(p):
+            shown, note = shown_one(d)
+            whose = "this backup's" if d == work else "an earlier backup's"
+            say(f"problem: {whose} work folder {shown}{note} is still there ({folder_mb(d)}). It is not a backup, and it "
+                "may hold a part of every copy. The one next step: remove that folder by hand.")
+        if left and not os.path.lexists(work):
+            say(f"note: the work folder is gone, but the skill's record of it could not be written ({left.strerror}).")
+
+
+def not_written(e, folder, need=0):
+    """M282: what a backup that could not be written says: why, the room it needs where that is known, the step."""
+    shown, note = shown_one(folder)
+    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        why = disk_full_why(e)
+        room = f"at least {need // 1048576 + 1} MB" if need else "room for every copy once more"
+        step = f"Make {room} free there, then run backup again."
+    else:
+        why = f"the system said: {e.strerror or e}"
+        step = "Once that is mended, or with another folder named, run backup again."
+    return f"No backup was made: {shown}{note} could not be written to: {why}. {step} Keep every older backup."
+
+
+def full_stop_words(p, e, cmd):
+    """M283 (G6.52): a command met a full disk where it has no words of its own. The disk is named by the file the
+    system named, or by the skill's folder of copies when that disk has no room; else it is said as not known."""
+    at = e.filename if isinstance(e.filename, str) else ""
+    if not at:
+        with contextlib.suppress(OSError):
+            if shutil.disk_usage(p["data"]).free < 1048576:
+                at = p["data"]
+    where = "a disk this command writes to" if not at else "the disk that holds {}{}".format(*shown_one(at))
+    then = ("run status, which says what stands" if cmd == "upgrade-forge" else
+            f"run {cmd} again")
+    why = "is full" if e.errno == errno.ENOSPC else "has no room left for this account"
+    return f"Stopped: {where} {why}, so {cmd} did not go to its end. The one next step: make room on that disk, then {then}."
+
+
+def disk_full_why(e):
+    return "the disk is full" if e.errno == errno.ENOSPC else "this account's share of the disk is used up"
+
+
+def backup_left(p):
+    """Work folders of a backup in the skill's folder of copies, by the form of their name; read under the skill's
+    lock, so no other backup is running."""
+    try:
+        names = os.listdir(p["data"])
+    except OSError:
+        return []
+    return [os.path.join(p["data"], n) for n in sorted(names) if re.fullmatch(r"backup-[a-z0-9_]{8}", n)
+            and os.path.isdir(os.path.join(p["data"], n)) and not os.path.islink(os.path.join(p["data"], n))]
+
+
+def folder_mb(d):
+    total = 0
+    for at, _, files in os.walk(d):
+        for f in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(at, f)).st_size
+    return f"{total / 1048576:.1f} MB"
+
+
+def put_backup(name, parts):
+    """M282: the file is written as NAME.part, read to have reached the disk, and only then takes a backup's name. On
+    any error, Ctrl-C too, the part this run made goes, or is named as not a backup."""
+    part = name + PART
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            with tarfile.open(fileobj=f, mode="w:gz") as tf:
+                for path, inner in parts:
+                    tf.add(path, arcname=inner)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(part, 0o600)
+        if os.path.lexists(name):
+            raise FileExistsError(errno.EEXIST, "a file of that name is there already", name)
+        os.rename(part, name)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        if os.path.lexists(part):
+            shown, note = shown_one(part)
+            say(f"problem: {shown}{note} is not a backup, only a part of one, and it could not be removed. The one next "
+                "step: remove that file by hand.")
+        raise
+
+
+def backup_by_way_of(p, st, folder, work):
+    none_made, dump, dumped = None, None, False
     try:
         service(p, "stop")
         # G8.7: "stopped" is read by the door: another program that takes the port meanwhile is not our forge
         # running, and a door that stays unread is not said as either.
         gone = wait_stopped(p, st["port"])
         if gone == "running":
-            say("The forge did not stop, so no backup was made (a backup of a running forge can be torn). Run "
-                "backup again; if the forge still does not stop, run status.")
-            return 1
-        if gone == "unread":
-            say(f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told to "
-                "stop, so no backup was made (a backup of a running forge can be torn). Run backup again.")
-            return 1
-        dump = os.path.join(work, "gitea-dump.tar.gz")
-        out = gitea(p, "dump", "--type", "tar.gz", "--file", dump, "--tempdir", work)
-        if out.returncode != 0 or not os.path.exists(dump):
-            say(f"Gitea's dump failed: {last_line(out.stderr)}. No backup was made. Run backup again; if it fails "
-                "the same way, Gitea's words are the reason.")
-            return 1
+            none_made = ("The forge did not stop, so no backup was made (a backup of a running forge can be torn). Run "
+                         "backup again; if the forge still does not stop, run status.")
+        elif gone == "unread":
+            none_made = (f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told "
+                         "to stop, so no backup was made (a backup of a running forge can be torn). Run backup again.")
+        else:
+            dump = os.path.join(work, "gitea-dump.tar.gz")
+            out = gitea(p, "dump", "--type", "tar.gz", "--file", dump, "--tempdir", work)
+            full = out.returncode != 0 and [n for n in (errno.ENOSPC, errno.EDQUOT)
+                                            if os.strerror(n).lower() in (out.stderr or "").lower()]
+            if full:                               # M282: "run backup again" alone would end the same way
+                none_made = not_written(OSError(full[0], os.strerror(full[0])), p["data"])
+            elif out.returncode != 0 or not os.path.exists(dump):
+                none_made = (f"Gitea's dump failed: {last_line(out.stderr)}. No backup was made. Run backup again; if it "
+                             "fails the same way, Gitea's words are the reason.")
+            else:
+                dumped = True
     finally:
+        if not dumped:                             # M281: before the forge starts: on a full disk it needs that room
+            with contextlib.suppress(OSError):
+                drop_scratch(p, work)
         started = service(p, "start")
+    if none_made:
+        say(none_made)
+        away = forge_not_back(p, st["port"], started)
+        if away:
+            say(away)
+        return 1
+    name = os.path.join(folder, f"windstorm-mirror-backup-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.gz")
+    need, at = 0, p["data"]
     try:
+        need = os.path.getsize(dump)
         skill = os.path.join(work, "skill")
         os.makedirs(skill)
         shutil.copyfile(p["state"], os.path.join(skill, "state.json"))
         if os.path.exists(p["settings"]):
             shutil.copyfile(p["settings"], os.path.join(skill, "settings.json"))
         write_file(os.path.join(skill, "VERSION"), VERSION + "\n")
-        name = os.path.join(folder, f"windstorm-mirror-backup-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.gz")
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as f, tarfile.open(fileobj=f, mode="w:gz") as tf:
-            tf.add(dump, arcname="gitea-dump.tar.gz")
-            tf.add(skill, arcname="skill")
-        os.chmod(name, 0o600)
-    finally:
-        drop_scratch(p, work)
+        at = folder
+        put_backup(name, ((dump, "gitea-dump.tar.gz"), (skill, "skill")))
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            drop_scratch(p, work)                  # before the wait for the forge, as above
+        say(not_written(e, at, need if at == folder else 0))
+        away = forge_not_back(p, st["port"], started)
+        if away:
+            say(away)
+        return 1
+    with contextlib.suppress(OSError):             # make_backup tries once more, and says what stays
+        drop_scratch(p, work)                      # before the wait for the forge: it is as large as the backup
     n = sum(1 for r in (st.get("repos") or {}).values() if r.get("forge_id"))
     say(f"backup: {name} ({os.path.getsize(name) // 1024} KB, {n} copies), readable only by your account and this computer's administrators.")
     say("It holds the forge's own secrets, so keep it as private as the forge. Your GitHub keys are not in it.")
-    if not started:
-        say("problem: the forge's service did not start again after the backup; run setup to start it")
-        return 1
     st["last_backup"] = name
-    try:
-        door(p, st["port"], fresh=True)          # G8.7: another program took the port while the forge was stopped
-    except DoorShut as e:
-        say(str(e))
+    away = forge_not_back(p, st["port"], started)
+    if away:
+        say("That backup is made and whole: do not make it again for this.")
+        say(away)
         return 1
     return 0
+
+
+def forge_not_back(p, port, started):
+    """M279 (G7.13): after the forge was stopped for a moment and its service told to start: "" once the forge answers,
+    else what is so, with the one next step. The service manager's "started" is not an answer: it says so before the
+    forge listens. G8.7: another program that took the port meanwhile is said as that."""
+    if not started:
+        return ("problem: the forge's service did not start again, so the mirror stands still. The one next step: run "
+                "setup, which starts it and keeps every copy.")
+    try:
+        return "" if wait_forge(p, port, seconds=FIRST_START_WAIT) else "problem: " + not_answering_yet(p, port, FIRST_START_WAIT)
+    except DoorShut as e:
+        return str(e)
 
 
 def stopped_left_line(p):
@@ -7284,8 +7576,9 @@ def status_count_words(st, s):
 
 def backup_wrong(path):
     """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
-    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of three
-    answers with why: "not there", "could not be read" (with the system's words) or "not a backup"."""
+    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of four
+    answers with why: "not there", "cut short" (M282: it ends before its end, or is damaged), "could not be read"
+    (with the system's words) or "not a backup"."""
     try:
         with tarfile.open(path) as tf:
             files = {m.name for m in tf.getmembers() if m.isfile()}
@@ -7293,7 +7586,9 @@ def backup_wrong(path):
         return "not there", ""
     except tarfile.TarError:
         return "not a backup", ""
-    except (OSError, EOFError) as e:
+    except (EOFError, zlib.error) as e:
+        return "cut short", str(e) or type(e).__name__
+    except OSError as e:
         return "could not be read", getattr(e, "strerror", None) or str(e) or type(e).__name__
     if {"gitea-dump.tar.gz", "skill/state.json"} <= files:
         return None, ""
@@ -7315,7 +7610,12 @@ def setup_from(p, args):
         say("This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed. "
             "Run setup --from on the new computer; this one keeps its own forge.")
         return 2
-    if linger_unchosen(args, {}):
+    over = restore_over_stop(p, had)
+    if over:
+        say(over)
+        return 2
+    dry = getattr(args, "dry_run", False)
+    if not dry and linger_unchosen(args, {}):
         tell([f"After a restart: {linger_step(None, dry=True)[1]}"])
         say(linger_choice(p))
         return 2
@@ -7327,6 +7627,10 @@ def setup_from(p, args):
         say(f"There is no file at {shown}{note}. Nothing was changed. Name the file this skill's own backup command "
             "made.")
         return 2
+    if wrong == "cut short":
+        say(f"{shown}{note} is only a part of a file, or is damaged ({why}), so nothing can be restored from it. Nothing "
+            "was changed. Name another backup: an older one, say.")
+        return 2
     if wrong == "could not be read":
         say(f"{shown}{note} could not be read ({why}). Nothing was changed. Make it readable by this account (or copy "
             f"it to a folder of yours), then run setup --from again with it{setup_with(drop=('--from',), lead=', and with')}.")
@@ -7335,20 +7639,41 @@ def setup_from(p, args):
         say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
             "command made.")
         return 2
+    pin_for_this_system()                      # M95: a system with no pinned Gitea stops here, before the first write
+    if dry:                                    # M278 (G7.12): the same stops, then what it would do, and no write
+        say("setup --from --dry-run: nothing is changed.")
+        back, note_ = (comes_back_by_itself(dry=True) if system()[0] == "darwin"
+                       else linger_step(None, dry=True, allow=not getattr(args, "no_linger", False)))
+        tell([f"Setup would {step}." for step in setup_plan(p, {}, backup=shown + note)]
+             + [f"After a restart: {note_}" if note_ else "After a restart it starts by itself."])
+        return 0
+    take_on_now()                              # M158: the folder is taken on after the last stop before the first write
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
-    record_made_folders(p, {}, made)
+    # M277 (G7.11): the mark that a restore began here, kept whole before the first write into the forge's folder and
+    # dropped by the save that ends it, the one that puts the port in. While it stands, --from may run again.
+    begun = {"made_folders": had.get("made_folders") or [],
+             "restoring": {"file": os.path.basename(src), "path": src, "at": now_utc()}}
+    record_made_folders(p, begun, made)
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
     try:
         safe_extract(src, work)
         old_st = load_json(os.path.join(work, "skill", "state.json"), None)
         if not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
-            say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own "
-                "backup command made.")
-            return 2
+            # M95: this is after the first writes, so what stays is said, never "Nothing was changed"
+            # M280: this run restored nothing and says so: its mark goes, and one that stood before it stands again
+            begun.pop("restoring")
+            if isinstance(had.get("restoring"), dict):
+                begun["restoring"] = had["restoring"]
+            save_state(p, begun)
+            say("The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
+                "this skill and nothing was restored from it. Name another file this skill's own backup command made. "
+                "What setup made here by then, its folders and the forge's program, stays and is used by the next "
+                "setup; uninstall takes it off.")
+            return 1
         dump = os.path.join(work, "dump")
         os.makedirs(dump)
         safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
@@ -7391,8 +7716,9 @@ def setup_from(p, args):
                          "is in place, and the sync cannot reach it: open an issue with this line.")
     write_private(p["mirror_key"], secret(out.stdout.strip()) + "\n")
     st = dict(old_st, port=port, version=VERSION, gitea=GITEA_VERSION, restored_from=os.path.basename(src),
-              restored_at=now_utc(), made_folders=made)
+              restored_at=now_utc(), made_folders=begun["made_folders"])
     st.pop("keys", None)
+    st.pop("restoring", None)
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
         record_origin(st, here)                     # M271: this computer's, never the one the backup came from
@@ -7657,7 +7983,7 @@ def cmd_upgrade_forge(args):
     p = paths()
     st = load_state(p)
     if not st.get("port"):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     if st.get("way_back"):                          # M103: an upgrade's way back comes before anything else
         ok, why = take_lock(p)
@@ -7683,7 +8009,11 @@ def cmd_upgrade_forge(args):
     except DoorShut as e:
         say(str(e) + " Nothing was upgraded.")
         return 1
-    ok, why = take_lock(p)
+    try:
+        ok, why = take_lock(p)
+    except OSError as e:                           # M282: not one byte free
+        say(not_written(e, p["data"]) + " Nothing was upgraded.")
+        return 1
     if not ok:
         say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
         return 3
@@ -7694,10 +8024,14 @@ def cmd_upgrade_forge(args):
             say(old_copy)
             return 1
         say(f"upgrade-forge: Gitea {cur} to {new}. First, a backup.")
-        claim(os.path.join(p["data"], "backups"), "tree:other")
+        try:
+            claim(os.path.join(p["data"], "backups"), "tree:other")
+        except OSError as e:
+            say(not_written(e, p["data"]) + " Nothing was upgraded.")
+            return 1
         if make_backup(p, st, os.path.join(p["data"], "backups")) != 0:
-            say("The backup failed, so the forge was not touched. Run upgrade-forge again once the backup's "
-                "reason above is dealt with; it makes the backup first.")
+            say("So the forge was not upgraded: its program and its data are as they were. Run upgrade-forge again once "
+                "what is said above is dealt with; it makes a backup of its own first.")
             return 1
         save_state(p, st)
         try:
@@ -7718,11 +8052,14 @@ def cmd_upgrade_forge(args):
                 "upgrade-forge again.")
             return 1
         if gone != "stopped":
-            service(p, "start")
+            started = service(p, "start")
             say("The forge did not stop, so it was not upgraded. Run upgrade-forge again; if the forge still does "
                 "not stop, run status." if gone == "running" else
                 f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told to "
                 "stop, so it was not upgraded. Run upgrade-forge again.")
+            away = forge_not_back(p, st["port"], started)
+            if away:
+                say(away)
             return 1
         db = os.path.join(p["forge"], "data", "gitea.db")
         left = sqlite_left(db)
@@ -7888,7 +8225,13 @@ def cmd_uninstall(args):
     # Rule 8: a sync that is running is a wait, said with what holds it, never a refusal of a person who wants to
     # leave. With no folder of the skill's left, nothing can be running, and no folder is made again.
     if os.path.exists(p["data"]):
-        ok, why = take_lock(p)
+        try:
+            ok, why = take_lock(p)
+        except OSError as e:                        # M283: a full disk holds no lock either; nothing was taken away yet
+            if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            say(full_stop_words(p, e, "uninstall") + " Nothing was taken away.")
+            return 1
         if ok is False:
             holder = lock_holder(p)
             say(f"Waiting: a sync is running (process {holder}); uninstall goes on as soon as it ends, for up to "
@@ -8960,6 +9303,11 @@ def main(argv=None):
         return a.fn(a)
     except DoorShut as e:
         say(str(e))
+        return 1
+    except OSError as e:             # M283: a full disk, wherever a command met it, ends in words, not in a raw error
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        say(full_stop_words(paths(), e, a.cmd))
         return 1
     except KeptUnread as e:          # a kept file that could not be read stops the command before any change
         say(kept_stop_words(paths(), e, a.cmd))

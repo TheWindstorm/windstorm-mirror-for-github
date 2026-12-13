@@ -16,6 +16,7 @@ import random
 import re
 import shutil
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -615,6 +616,11 @@ class Home:
         self.linger, self.enable_ok, self.service_ok = linger, enable_linger_ok, service_ok
         self.timer_next = "Sun 2026-11-22 19:15:00 UTC"     # what the system says of the sync timer's next run
         self.forge_follows = False      # when True, stopping and starting the service stops and starts the forge
+        # M279: seconds after the service manager's "started" at which the forge's process begins, with no wait for its
+        # answer, as systemd's start of a Type=simple service returns (seen 2026-12-13 on a stock Ubuntu 24.04 guest: the
+        # service active, the connection refused, the first answer within about a second). None: the start below waits
+        # for the answer itself, which no service manager does.
+        self.forge_slow = None
         self.auto_login, self.filevault = None, False      # a Mac's automatic login after a restart, and FileVault
         self.pkcheck = 1             # polkit's exit for "may this person switch on their own lingering"; None: no pkcheck
         self.timer_mono = ""         # the timer's next run on the boot clock (systemd's NextElapseUSecMonotonic)
@@ -1003,6 +1009,11 @@ class Home:
                     self.forge_ends()
                 if cmd == ["systemctl", "--user", "start", mirror.SERVICE] or (
                         cmd[:2] == ["launchctl", "bootstrap"] and cmd[-1] == mirror.paths()["plist"]):
+                    if self.forge_slow == "fails":       # code and words MADE UP for the test
+                        return subprocess.CompletedProcess(cmd, 1, "", "Job failed: made up for this test")
+                    if self.forge_slow is not None:
+                        self.start_forge_later(self.forge_slow)
+                        return subprocess.CompletedProcess(cmd, 0, "", "")
                     self.start_forge()
                     return subprocess.CompletedProcess(cmd, 0, "", "")
                 # setup's own start (M105): `enable --now` starts a service that is not running, as systemd does
@@ -1103,6 +1114,18 @@ class Home:
         if choose and not {"--dry-run", "--linger", "--no-linger"} & set(args):
             args = (*args, "--linger")
         return quiet(mirror.main, ["setup", *args])
+
+    def start_forge_later(self, seconds):
+        """M279: the forge's process, begun `seconds` from now; this returns at once."""
+        p = mirror.paths()
+        script = p["script"] if os.path.exists(p["script"]) else SCRIPT
+        pr = subprocess.Popen([sys.executable, "-I", "-c", "import os,sys,time; time.sleep(float(sys.argv[1])); "
+                               "os.execv(sys.executable, [sys.executable, '-I', sys.argv[2], 'run-forge'])",
+                               str(seconds), script], env=dict(os.environ), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(pr)
+        STARTED.append(pr)
+        return pr
 
     def start_forge(self, seconds=None):
         """Start the forge and wait for its first answer, as long as setup itself waits (G1.9). If it stops or does
@@ -1546,6 +1569,47 @@ class G1(unittest.TestCase):
                 mirror.linger_state = saved
             print("\nG1.32 (M246) steps walked:\n  " + "\n  ".join(walked), flush=True)
             self.assertEqual(rc, 0, "\n".join(walked))
+
+        # --from and --new-password, given by the person, at a stop that adds neither itself: the step holds both, the
+        # backup's path quoted, and run as printed it goes on to the end
+        backup = backup_of_one_copy(self)
+        spaced = os.path.join(os.path.dirname(backup), "my backup.tar.gz")
+        os.rename(backup, spaced)
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            os.makedirs(p["mirror_key"])                     # a folder where the mirror account's key file belongs
+            rc, out = h.setup("--from", spaced, "--new-password")
+            self.assertEqual(rc, 2, out)
+            line = out.strip().split("then run setup again: ")[1]
+            self.assertEqual(shlex.split(line)[3:], ["setup", "--from", spaced, "--linger", "--new-password"], out)
+            os.rmdir(p["mirror_key"])                        # the step's first half, the person's own
+            rc, out = restore_with_the_forge_answering(h, spaced, shlex.split(line)[3:])
+            self.assertEqual(rc, 0, out)
+            self.assertTrue(mirror.load_state(p).get("restored_from"), out)
+
+        # A backup whose name this tool does not print: no command is given, and the words name every option the stop
+        # adds itself, so that a person who gives their own again with it gets out
+        unshown = os.path.join(os.path.dirname(spaced), "a`b.tar.gz")
+        note = "(a ? stands for each character this tool does not print as it is in them, so no line is given)"
+        with Home(linger="yes") as h:
+            p = mirror.paths()
+            os.makedirs(p["mirror_key"])
+            rc, out = h.setup("--from", unshown)
+            self.assertEqual(rc, 2, out)
+            self.assertTrue(out.strip().endswith(f"then run setup again: setup, with the options you gave it {note}"), out)
+            self.assertNotIn("a`b", out)
+        with open(unshown, "wb") as f:
+            f.write(b"x")
+        if mirror.system()[0] != "darwin":                       # lingering is systemd's question; a Mac never asks it
+            with Home(linger="no", enable_linger_ok=True) as h:
+                rc, out = h.setup("--from", unshown, choose=False)
+                self.assertEqual(rc, 2, out)
+                for answer in ("--linger", "--no-linger"):
+                    self.assertIn(f": setup, with {answer} and the other options you gave it {note}", out)
+                self.assertNotIn("a`b", out)
+                rc, out = h.setup("--from", unshown, "--no-linger")        # the words, taken: past that stop
+                self.assertIn("That file is not a backup of this skill.", out)
 
     def test_G1_32_setups_own_arguments_last_one_run_only(self):
         """M246 (by the maintainer's ruling of 2026-12-11, on the leak found in the first build of this row): setup's own arguments
@@ -6305,14 +6369,14 @@ class G4(unittest.TestCase):
                 w.gh.add_repo("someone", n)
                 w.gh.commit(f"someone/{n}", {"a": b"1"})
             w.key_set()
-            put_settings(w.p, git_timeout_s=2)
-            w.gh.slow["someone/alpha"] = 5
+            put_settings(w.p, git_timeout_s=15)
+            w.gh.slow["someone/alpha"] = 40
             started = time.time()
             rc, out = w.first_sync()
             self.assertEqual(rc, 1, out)
-            self.assertLess(time.time() - started, 40)
+            self.assertLess(time.time() - started, 100)
             # The first read of GitHub is its list of branches and tags (M123): that is the slow one, said with why.
-            slow = mirror.LISTING_UNREAD.format(why="it took longer than 2 s, and so did the retry")
+            slow = mirror.LISTING_UNREAD.format(why="it took longer than 15 s, and so did the retry")
             self.assertIn("problem: someone/alpha: " + slow, out)
             self.assertIn("2 on GitHub, 1 copied now", out)
             self.assertEqual(len([x for x in git_calls(w.gh, "someone/alpha") if "info/refs" in x[1]]), 2,
@@ -6332,11 +6396,11 @@ class G4(unittest.TestCase):
                 w.gh.add_repo("someone", n)
                 w.gh.commit(f"someone/{n}", {"a": b"1"})
             w.key_set()
-            put_settings(w.p, git_timeout_s=2)
-            w.gh.slow_fetch["someone/alpha"] = 5
+            put_settings(w.p, git_timeout_s=15)
+            w.gh.slow_fetch["someone/alpha"] = 40
             rc, out = w.first_sync()
             self.assertEqual(rc, 1, out)
-            slow = "the fetch from GitHub took longer than 2 s, and so did the retry"
+            slow = "the fetch from GitHub took longer than 15 s, and so did the retry"
             self.assertIn("problem: someone/alpha: " + slow, out)
             self.assertNotIn("could not be read", out)
             self.assertIn("2 on GitHub, 1 copied now", out)
@@ -8017,6 +8081,173 @@ class G6(unittest.TestCase):
                 self.assertTrue(lines[at[0]].startswith(f"problem: someone/alpha: not refreshed since {good}; "), out)
                 self.assertTrue(lines[at[0]].endswith(":"), lines[at[0]])
                 self.assertEqual(lines[at[0] + 1], "    " + cmd, out)
+
+    def test_G6_52_a_command_says_what_it_has_to_say_though_the_disk_is_full(self):
+        """M283 (seen 2026-12-13 on a stock guest whose disk had 4096 bytes free): status saved the state before it
+        printed its first line, so on a full disk it ended in a raw error and said nothing of the disk or the forge."""
+        import errno
+        import resource
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            for r in w.gh.repos.values():                       # last pushed two hours ago, so a sync reads them as unchanged
+                r["pushed_at"] = mirror.stamp_of(time.time() - 7200)
+            self.assertEqual(w.first_sync()[0], 0)
+            p, put = w.p, mirror.put_whole
+            folder = mirror.shown_one(p["data"])[0]
+            full = (f"problem: the disk is full, so nothing could be written in {folder}: until there is room, no sync and "
+                    "no backup can run there, and the forge may not answer. The one next step: make room on that disk")
+            wrote, refuse = [], {"at": 0, "why": errno.ENOSPC}
+
+            def counted(path, text, mode):
+                wrote.append(path)
+                if refuse["at"] and len(wrote) >= refuse["at"]:
+                    raise OSError(refuse["why"], os.strerror(refuse["why"]))
+                put(path, text, mode)
+
+            def run(*argv, at=0, why=errno.ENOSPC):
+                wrote.clear()
+                refuse.update(at=at, why=why)
+                kept = fread_bytes(p["state"])
+                mirror.put_whole = counted
+                try:
+                    rc, out = quiet(mirror.main, list(argv))
+                finally:
+                    mirror.put_whole = put
+                if at:
+                    self.assertEqual(fread_bytes(p["state"]), kept, argv)
+                return rc, said(out)
+
+            def same(out):                                 # the free room moves between two runs on a computer in use
+                return [x for x in out.splitlines() if not x.startswith("disk: ")]
+
+            # status: every one of its writes refused in turn, for a full disk and for a folder that takes no file
+            rc, plain = run("status")
+            self.assertEqual(rc, 0, plain)
+            writes = len(wrote)
+            self.assertGreaterEqual(writes, 1)
+            for at in range(1, writes + 1):
+                with self.subTest(status=at):
+                    rc, out = run("status", at=at)
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(out.startswith(full), out)
+                    self.assertEqual(same(out)[1:], same(plain))
+                    self.assertIn("\ndisk: ", out)
+                    rc, out = run("status", at=at, why=errno.EACCES)
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(out.startswith(f"problem: what this command read could not be written in {folder}: "
+                                                   "the system said: Permission denied. The one next step: "), out)
+                    self.assertEqual(same(out)[1:], same(plain))
+
+            # and the kernel's own limit on what may be written
+            soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+            try:
+                with contextlib.redirect_stdout(io.StringIO()) as got:
+                    rc = mirror.main(["status"])
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+            out = said(got.getvalue())
+            self.assertEqual(rc, 1, out)
+            self.assertIn("the system said: File too large. The one next step: ", out.splitlines()[0])
+            self.assertEqual(same(out)[1:], same(plain))
+            self.assertEqual([x for x in os.listdir(p["data"]) if x.endswith(".tmp")], [])
+
+            # sync: each road on which it saves and then speaks says the same lines as with room, and the disk
+            def refused_sync(line, first=0):
+                rc, with_room = run("sync")
+                self.assertEqual(rc, first, with_room)
+                self.assertIn(line, with_room)
+                last = len(wrote)
+                self.assertGreaterEqual(last, 1)
+                rc, out = run("sync", at=last)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(out.splitlines()[-1].startswith(full), out)
+                digits = lambda x: re.sub(r"[0-9]+", "#", x)
+                self.assertEqual([digits(x) for x in out.splitlines()[:-1]], [digits(x) for x in with_room.splitlines()])
+            refused_sync("0 copied now, 2 unchanged, 0 problem(s)")
+            floor = mirror.load_json(p["settings"], {}).get("disk_floor_mb")
+            put_settings(p, disk_floor_mb=10 ** 9)
+            refused_sync("The sync did not start: only ", 1)
+            put_settings(p, disk_floor_mb=0 if floor is None else floor)
+            call = mirror.Forge.call
+            mirror.Forge.call = lambda f, m, path, *a, **k: (0, None) if path == "/version" else call(f, m, path, *a, **k)
+            try:
+                refused_sync("problem: the forge does not answer on 127.0.0.1:", 1)
+                rc, out = run("status", at=1)                  # the disk is said before the forge, whose cause it can be
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(out.startswith(full), out)
+                self.assertTrue(out.splitlines()[1].startswith("problem: the forge does not answer on 127.0.0.1:"), out)
+            finally:
+                mirror.Forge.call = call
+            door = mirror.door
+
+            def shut(*a, **k):
+                raise mirror.DoorShut("other", "problem: another program answers on the forge's port", False)
+            mirror.door = shut
+            try:
+                refused_sync("problem: another program answers on the forge's port", 1)
+            finally:
+                mirror.door = door
+            lists = mirror.list_owner
+
+            def spent(owner, kind, key, low, info):
+                info["spent_until"] = time.time() + 1800
+                return None, "spent", 1
+            mirror.list_owner = spent
+            try:
+                state = fread_bytes(p["state"])
+                rc, out = run("sync", at=1)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("GitHub's allowance for your keys is spent until ", out.splitlines()[0])
+                self.assertTrue(out.splitlines()[-1].startswith(full), out)
+                self.assertEqual(fread_bytes(p["state"]), state)
+            finally:
+                mirror.list_owner = lists
+
+            # every other command that meets it where it has no words of its own: one line, the disk and the step
+            disk = f"the disk that holds {folder}"
+            for argv, then in ((["config", "include", "someone/*"], "run config again"), (["setup"], "run setup again"),
+                               (["sync"], "run sync again")):
+                with self.subTest(command=argv[0]):
+                    usage, lock = shutil.disk_usage, mirror.take_lock
+                    if argv == ["sync"]:
+                        mirror.take_lock = lambda p: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device"))
+                    for free, where in ((0, disk), (1 << 40, "a disk this command writes to")):
+                        shutil.disk_usage = lambda f, free=free: usage(f)._replace(free=free)
+                        try:
+                            rc, out = run(*argv, at=1)
+                        finally:
+                            shutil.disk_usage = usage
+                        self.assertEqual(rc, 1, out)
+                        self.assertEqual(out.splitlines()[-1], f"Stopped: {where} is full, so {argv[0]} did not go to its end. "
+                                         f"The one next step: make room on that disk, then {then}.")
+                    mirror.take_lock = lock
+            self.assertEqual(mirror.full_stop_words(p, OSError(errno.EDQUOT, "x", p["state"]), "upgrade-forge"),
+                             f"Stopped: the disk that holds {mirror.shown_one(p['state'])[0]} has no room left for this "
+                             "account, so upgrade-forge did not go to its end. The one next step: make room on that disk, "
+                             "then run status, which says what stands.")
+            # uninstall, which needs the lock too, says that it took nothing away, and it did not
+            mirror.take_lock, lock = (lambda p: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device"))), mirror.take_lock
+            before = sorted(os.path.join(a, x) for d in (p["data"], p["conf"]) for a, _, c in os.walk(d) for x in c)
+            try:
+                rc, out = run("uninstall")
+            finally:
+                mirror.take_lock = lock
+            self.assertEqual(rc, 1, out)
+            self.assertRegex(out, r"Stopped: .* is full, so uninstall did not go to its end\. The one next step: make room on "
+                                  r"that disk, then run uninstall again\. Nothing was taken away\.$")
+            self.assertEqual(sorted(os.path.join(a, x) for d in (p["data"], p["conf"]) for a, _, c in os.walk(d) for x in c), before)
+            # an error that is not a full disk is still a raw one: nothing hides a fault of the skill's own
+            mirror.take_lock, lock = (lambda p: (_ for _ in ()).throw(OSError(errno.EIO, "Input/output error"))), mirror.take_lock
+            try:
+                with self.assertRaises(OSError):
+                    run("sync")
+            finally:
+                mirror.take_lock = lock
+            self.assertEqual(run("status")[0], 0)                 # with room again, nothing is left of it
 
     def test_G6_49_a_quiet_project_is_not_called_behind(self):
         """M273 (found 2026-12-13): a project with no new push is read as unchanged by each sync, and status called its
@@ -11315,6 +11546,13 @@ class G7(unittest.TestCase):
             shut = os.path.join(folder, "shut.tar.gz")
             shutil.copy(other, shut)
             os.chmod(shut, 0)
+            listing = os.path.join(folder, "listing.tar.gz")      # what this skill's backup holds, by its listing
+            os.makedirs(os.path.join(folder, "skill"))
+            with open(os.path.join(folder, "skill", "state.json"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            with tarfile.open(listing, "w:gz") as tf:
+                tf.add(other, arcname="gitea-dump.tar.gz")
+                tf.add(os.path.join(folder, "skill"), arcname="skill")
             fetched = []
             saved = mirror.fetch_forge
             mirror.fetch_forge = lambda *a, **k: fetched.append(a) or saved(*a, **k)
@@ -11341,19 +11579,649 @@ class G7(unittest.TestCase):
                         self.assertNotIn(wrong, out, name)
                     self.assertEqual(fetched, [], f"{name}: Gitea was fetched before the file was read")
                     self.assertEqual(tree(h.tmp), before, f"{name}: setup --from made something before it read the file")
+                # a system this release pins no Gitea for (a Linux computer on ARM, say) stops before the first write too
+                pins, mirror.PINS = mirror.PINS, {}
+                try:
+                    with self.assertRaises(SystemExit) as stop:
+                        h.setup("--from", listing)
+                finally:
+                    mirror.PINS = pins
+                self.assertIn("Nothing was changed.", str(stop.exception))
+                self.assertEqual((fetched, tree(h.tmp)), ([], before))
             finally:
                 mirror.fetch_forge = saved
                 os.chmod(shut, 0o600)
             for path in (text, other):
                 self.assertEqual(mirror.backup_wrong(path)[0], "not a backup", path)
-            listing = os.path.join(folder, "listing.tar.gz")      # what this skill's backup holds, by its listing
-            os.makedirs(os.path.join(folder, "skill"))
-            with open(os.path.join(folder, "skill", "state.json"), "w", encoding="utf-8") as f:
-                f.write("{}\n")
-            with tarfile.open(listing, "w:gz") as tf:
-                tf.add(other, arcname="gitea-dump.tar.gz")
-                tf.add(os.path.join(folder, "skill"), arcname="skill")
             self.assertEqual(mirror.backup_wrong(listing), (None, ""))
+        # A file with a backup's listing whose record cannot be used: found only after setup's first writes, so it is
+        # said as that, with what stays here, never as "Nothing was changed"; uninstall takes what stays off
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            rc, out = h.setup("--from", listing)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The record inside that file (skill/state.json) could not be used", out)
+            self.assertIn("uninstall takes it off.", out)
+            self.assertNotIn("Nothing was changed", out)
+            self.assertTrue(os.path.exists(p["bin"]), out)
+            self.assertFalse(os.path.exists(p["app_ini"]), out)
+            self.assertEqual(quiet(mirror.main, ["uninstall"])[0], 0)
+            self.assertFalse(os.path.exists(p["bin"]))
+        # no port for the forge is found only after setup's first writes: never "Nothing was changed" there
+        start, free = mirror.short_lived_start, mirror.port_is_free
+        try:
+            for hi, is_free in ((mirror.PORT_FLOOR + 100, free), (32768, lambda port: False)):
+                mirror.short_lived_start, mirror.port_is_free = (lambda hi=hi: hi), is_free
+                with self.assertRaises(SystemExit) as stop:
+                    mirror.free_port()
+                self.assertIn("the forge was given none", str(stop.exception))
+                self.assertNotIn("Nothing was changed", str(stop.exception))
+        finally:
+            mirror.short_lived_start, mirror.port_is_free = start, free
+
+    def older_backup_and_a_copy_only_the_mirror_holds(self, w):
+        """A backup made while the mirror held alpha, then beta copied too, and the forge stopped: (the backup, and a
+        read of the forge's database: its bytes' sum and the copies it knows)."""
+        w.gh.add_repo("someone", "alpha")
+        w.gh.commit("someone/alpha", {"a": b"1"})
+        self.assertEqual(w.key_set()[0], 0)
+        self.assertEqual(w.first_sync()[0], 0)
+        folder = tempfile.mkdtemp(prefix="wsm-bk-")
+        TEMPS.append(folder)
+        self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+        w.gh.add_repo("someone", "beta")
+        w.gh.commit("someone/beta", {"b": b"1"})
+        self.assertEqual(w.sync()[0], 0)
+        stop_forge(w.home)
+        db = os.path.join(w.p["forge"], "data", "gitea.db")
+
+        def read():
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                names = [x[0] for x in con.execute("select name from repository order by name")]
+            finally:
+                con.close()
+            return hashlib.sha256(fread_bytes(db)).hexdigest(), names
+        self.assertEqual(read()[1], ["someone--alpha", "someone--beta"])
+        return os.path.join(folder, os.listdir(folder)[0]), read
+
+    def test_G7_11_a_backup_is_never_written_over_a_mirror_that_is_there(self):
+        """M277 (run 2026-12-13 on 0.1.2's code before its tag; 0.1.0 and 0.1.1 have the same): with state.json gone,
+        setup --from wrote an older backup's database over the mirror's, so a copy made since was no longer known to
+        the forge. It stops before its first write, the database's bytes the same; each road it names is taken as
+        printed. A restore that broke off goes on with --from, by its own mark."""
+        def steps(out):
+            return [x.split(": ", 1)[1] for x in out.splitlines() if x.startswith("tell the person ")]
+
+        def argv(step):
+            return shlex.split(step[step.index("python3 -I "):])[3:]
+
+        # 1. both records gone: the step leaves --from out and says so; --from stops with --use-this-folder too
+        with World(self) as w:
+            backup, read = self.older_backup_and_a_copy_only_the_mirror_holds(w)
+            was, made = read(), os.path.join(w.p["data"], mirror.MADE_RECORD)
+            os.remove(w.p["state"])
+            os.remove(made)
+            rc, out = w.home.setup("--from", backup)
+            self.assertEqual((rc, read()), (2, was), out)
+            told = steps(out)
+            self.assertEqual(len(told), 4, out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger", "--use-this-folder"])
+            self.assertIn("leaves --from out, which would write the backup over this mirror", told[1])
+            rc, out = w.home.setup("--from", backup, "--use-this-folder")
+            self.assertEqual((rc, read(), os.path.lexists(made)), (2, was, False), out)
+            self.assertIn("Nothing was changed", out)
+            self.assertNotIn("Taken on again", out)
+            told = steps(out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger", "--use-this-folder"])
+            # road two, as printed: uninstall, then the restore into a home of its own; the old copies stay
+            self.assertEqual(argv(told[1]), ["uninstall"])
+            rc, out = quiet(mirror.main, argv(told[1]))
+            self.assertEqual((rc, read()), (0, was), out)
+            os.environ["WSM_HOME"] = os.path.join(w.home.tmp, "of its own")
+            try:
+                rc, out = restore_with_the_forge_answering(w.home, backup, argv(told[2]))
+                self.assertEqual(rc, 0, out)
+                self.assertIn("1 copies are back", out)
+            finally:
+                os.environ["WSM_HOME"] = w.home.env["WSM_HOME"]
+            self.assertEqual(read(), was)
+
+        # 2. state.json alone gone: the same stop, with no other option given; then road one, as printed
+        with World(self) as w:
+            backup, read = self.older_backup_and_a_copy_only_the_mirror_holds(w)
+            was, port = read(), mirror.load_state(w.p)["port"]
+            os.remove(w.p["state"])
+            rc, out = w.home.setup("--from", backup)
+            self.assertEqual((rc, read()), (2, was), out)
+            self.assertFalse(os.path.exists(w.p["state"]))
+            told = steps(out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger"])
+            for text in ('{"port"', '{"restoring": {}, "port": %d}' % port):     # not whole; and a mark beside a port
+                with open(w.p["state"], "w", encoding="utf-8") as f:
+                    f.write(text)
+                rc, out = w.home.setup("--from", backup)
+                self.assertEqual((rc, read()), (2, was), out)
+                self.assertIn("could not be read" if text.endswith('"') else "already has a forge of this skill", out)
+            os.remove(w.p["state"])
+            rc, out = quiet(mirror.main, argv(told[0]))
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((read()[1], mirror.load_state(w.p)["port"]), (was[1], port))
+
+        # 3. a restore that broke off, at three places: its mark stands, and --from again goes to the end
+        backup = backup_of_one_copy(self)
+        for cut_at, python in (("data", ""), ("repos", ""), ("migrate", ""), ("repos", "older")):
+            with Home(linger="yes") as h, a_python_with_no_tar_filter() if python else contextlib.nullcontext():
+                h.place_gitea()
+                p = mirror.paths()
+                self.cut_restore(h, backup, cut_at)
+                st = mirror.load_state(p)
+                self.assertEqual(st["restoring"]["file"], os.path.basename(backup), cut_at)
+                self.assertNotIn("port", st)
+                self.assertTrue(mirror.holds_mirror(p), cut_at)
+                rc, out = restore_with_the_forge_answering(h, backup)
+                self.assertEqual(rc, 0, f"{cut_at} {python}: {out}")
+                st = mirror.load_state(p)
+                self.assertTrue(st["port"])
+                self.assertNotIn("restoring", st)
+
+        # 4. after a broken-off restore, plain setup drops the mark before it writes: cut right there, --from stops
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            self.cut_restore(h, backup, "migrate")
+            real = mirror.fetch_forge
+
+            def cut(*a, **k):
+                raise KeyboardInterrupt
+            mirror.fetch_forge = cut
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    h.setup("--use-this-folder")      # M280: plain setup stops at the mark; this is the person's word
+            finally:
+                mirror.fetch_forge = real
+            self.assertNotIn("restoring", mirror.load_state(p))
+            db = fread_bytes(os.path.join(p["forge"], "data", "gitea.db"))
+            rc, out = h.setup("--from", backup)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("holds a mirror already", out)
+            self.assertEqual(fread_bytes(os.path.join(p["forge"], "data", "gitea.db")), db)
+
+        # 5. whether a mirror is there could not be read: never taken for "none there"
+        with Home(linger="yes") as h:
+            p = mirror.paths()
+            real = mirror.entry_there
+            mirror.entry_there = lambda f: None if f == p["app_ini"] else real(f)
+            try:
+                said = mirror.restore_over_stop(p, {"restoring": {"file": "x"}})
+            finally:
+                mirror.entry_there = real
+            self.assertIn("could not be read, and setup --from would write the backup over one. Nothing was changed.", said)
+
+    def cut_restore(self, h, backup, at):
+        """setup --from broken off (as by Ctrl-C) after it copied the dump's `at` folder, or before migrate."""
+        copy, gitea = shutil.copytree, mirror.gitea
+
+        def cut_copy(src, *a, **k):
+            r = copy(src, *a, **k)
+            if k.get("dirs_exist_ok") and os.path.basename(src) == at:
+                raise KeyboardInterrupt
+            return r
+
+        def cut_gitea(*a, **k):
+            raise KeyboardInterrupt
+        mirror.shutil.copytree = cut_copy
+        if at == "migrate":
+            mirror.gitea = cut_gitea
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                h.setup("--from", backup)
+        finally:
+            mirror.shutil.copytree, mirror.gitea = copy, gitea
+
+    def test_G7_15_a_backup_that_failed_leaves_no_work_folder(self):
+        """M281 (seen 2026-12-13 in a made home, on 0.1.2's code): each backup whose dump failed left its work folder
+        in the folder of copies, with what the dump had written by then; "Run backup again" made one more, and a good
+        backup later took none of them away."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            w.home.forge_follows = True
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            gitea, wait_stopped, seen = mirror.gitea, mirror.wait_stopped, []
+
+            def left():
+                return [x for x in os.listdir(w.p["data"]) if x.startswith("backup-")]
+
+            def written_then_failed(p, *a, **k):
+                out = gitea(p, *a, **k)
+                seen.append(sum(os.path.getsize(os.path.join(w.p["data"], x, "gitea-dump.tar.gz")) for x in left()))
+                out.returncode = 1
+                return out
+
+            def cut(p, *a, **k):
+                gitea(p, *a, **k)
+                raise KeyboardInterrupt
+            try:
+                mirror.gitea = written_then_failed                 # 1. the dump was written and then failed
+                service, at_start = mirror.service, []
+                mirror.service = lambda p, verb: (at_start.append(left()) if verb == "start" else None, service(p, verb))[1]
+                try:
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                finally:
+                    mirror.service = service
+                self.assertEqual(at_start, [[]], "the forge was started before the work folder was gone")
+                self.assertEqual((rc, left()), (1, []), out)
+                self.assertIn("No backup was made. Run backup again", out)
+                self.assertGreater(seen[0], 1000)                  # there was something to take away
+                mirror.gitea = cut                                 # 2. cut off in the middle (Ctrl-C)
+                with self.assertRaises(KeyboardInterrupt):
+                    quiet(mirror.main, ["backup", folder])
+                self.assertEqual(left(), [])
+                mirror.gitea = gitea
+                for gone in ("running", "unread"):                 # 3. the forge did not stop, or could not be read
+                    mirror.wait_stopped = lambda *a, **k: gone
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                    self.assertEqual((rc, left()), (1, []), out)
+                mirror.wait_stopped = wait_stopped
+                drop, mirror.drop_scratch = mirror.drop_scratch, lambda p, d: None     # 4. one that cannot be removed
+                try:
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                finally:
+                    mirror.drop_scratch = drop
+                mine = os.path.join(w.p["data"], left()[0])
+                step = (" MB). It is not a backup, and it may hold a part of every copy. The one next step: remove that "
+                        "folder by hand.")
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"problem: this backup's work folder {mine} is still there (", out)
+                self.assertIn(step, out)
+                was = sorted(os.listdir(mine))             # 5. one an earlier run left: named with its size, never taken
+                os.makedirs(os.path.join(w.p["data"], "backup-of-mine"))                # another form of name: not named
+                time.sleep(1.1)                            # a backup's name holds the second
+                rc, out = quiet(mirror.main, ["backup", folder])
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"problem: an earlier backup's work folder {mine} is still there ({mirror.folder_mb(mine)})", out)
+                self.assertIn(step, out)
+                self.assertEqual(out.count("work folder"), 1, out)
+                self.assertEqual((sorted(os.listdir(mine)), bool(was)), (was, True))
+            finally:
+                mirror.gitea, mirror.wait_stopped = gitea, wait_stopped
+
+    def test_G7_16_a_backup_takes_its_name_only_when_it_is_whole(self):
+        """M282 (seen 2026-12-13 in a made home, the kernel's own file-size limit cutting the write): backup ended in a
+        raw error and left a part of a file under a good backup's exact name, where a person could take it for one and
+        throw an older, good one away."""
+        import errno
+        import resource
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": random.Random(1).randbytes(400000)})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            w.home.forge_follows = True
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            put, fsync, remove, gitea = mirror.put_backup, os.fsync, os.remove, mirror.gitea
+            soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+            @contextlib.contextmanager
+            def cut_at(n):                                         # the kernel's own short write
+                resource.setrlimit(resource.RLIMIT_FSIZE, (n, hard))
+                try:
+                    yield
+                finally:
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+            def cut_short(*a):
+                with cut_at(100000):
+                    put(*a)
+
+            def left():
+                return [x for x in os.listdir(w.p["data"]) if x.startswith("backup-")]
+
+            def backup():
+                rc, out = quiet(mirror.main, ["backup", folder])
+                self.assertEqual(left(), [], out)
+                self.assertNotIn("Traceback", out)
+                return rc, said(out)
+            try:
+                rc, out = backup()                                 # the control: a whole one, named last
+                self.assertEqual(rc, 0, out)
+                good, = os.listdir(folder)
+                whole = fread_bytes(os.path.join(folder, good))
+                self.assertGreater(len(whole), 400000)
+                at_sync = []
+                os.fsync = lambda fd: (at_sync.append(sorted(os.listdir(folder))), fsync(fd))
+                time.sleep(1.1)                                    # the name holds the second
+                self.assertEqual(backup()[0], 0)
+                os.fsync = fsync
+                second = [x for x in os.listdir(folder) if x != good][0]
+                self.assertEqual(at_sync[-1], sorted([good, second + ".part"]))
+                os.remove(os.path.join(folder, second))
+
+                mirror.put_backup = cut_short                      # 1. the write is cut short
+                rc, out = backup()
+                self.assertEqual((rc, os.listdir(folder)), (1, [good]), out)
+                self.assertIn(f"No backup was made: {folder} could not be written to: the system said: File too large.", out)
+                self.assertIn("Keep every older backup.", out)
+                self.assertNotIn("backup: ", out)
+
+                os.remove = lambda f, **k: None if str(f).endswith(".part") else remove(f, **k)
+                rc, out = backup()                                 # 2. and its part cannot be taken away
+                os.remove = remove
+                part, = [x for x in os.listdir(folder) if x != good]
+                self.assertTrue(part.endswith(".tar.gz.part"), part)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{os.path.join(folder, part)} is not a backup, only a part of one, and it could not be", out)
+                torn = os.path.join(folder, "torn.tar.gz")         # what 0.1.2 left under a backup's name
+                os.rename(os.path.join(folder, part), torn)
+
+                def ctrl_c(fd):
+                    raise KeyboardInterrupt
+
+                def no_room(fd):
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                mirror.put_backup, os.fsync = put, ctrl_c          # 3. cut off by Ctrl-C
+                with self.assertRaises(KeyboardInterrupt):
+                    quiet(mirror.main, ["backup", folder])
+                self.assertEqual((left(), sorted(os.listdir(folder))), ([], sorted([good, "torn.tar.gz"])))
+                os.fsync = no_room                                 # 4. the disk is full, said only at the end
+                rc, out = backup()
+                os.fsync = fsync
+                self.assertEqual((rc, sorted(os.listdir(folder))), (1, sorted([good, "torn.tar.gz"])), out)
+                self.assertRegex(out, r"could not be written to: the disk is full\. Make at least [1-9]\d* MB free there, "
+                                      r"then run backup again\. Keep every older backup\.")
+
+                def dump_no_room(p, *a, **k):
+                    done = gitea(p, *a, **k)
+                    done.returncode, done.stderr = 1, "[F] writing data: write x.tar.gz: no space left on device"
+                    return done
+                mirror.gitea = dump_no_room                        # 5. full while Gitea's dump is written
+                rc, out = backup()
+                mirror.gitea = gitea
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the disk is full. Make room for "
+                              "every copy once more free there, then run backup again.", out)
+                if os.geteuid() != 0:                              # 6. a folder that cannot be written
+                    shut = os.path.join(folder, "shut")
+                    os.mkdir(shut, 0o500)
+                    for f in (shut, os.path.join(shut, "new")):
+                        rc, out = quiet(mirror.main, ["backup", f])
+                        self.assertEqual((rc, left()), (1, []), out)
+                        self.assertIn(f"No backup was made: {f} could not be written to: the system said: Permission", out)
+
+                mirror.put_backup = cut_short                      # 7. the same road in upgrade-forge
+                st = mirror.load_state(w.p)
+                older = os.path.join(os.path.dirname(w.p["bin"]), "gitea-1.0.0")    # the same program, called older
+                shutil.copy(os.path.join(os.path.dirname(w.p["bin"]), "gitea-" + mirror.GITEA_VERSION), older)
+                st["gitea"] = "1.0.0"
+                mirror.save_state(w.p, st)
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                mirror.put_backup = put
+                self.assertEqual(rc, 1, out)
+                self.assertIn("So the forge was not upgraded: its program and its data are as they were.", out)
+                self.assertEqual((left(), os.listdir(os.path.join(w.p["data"], "backups"))), ([], []))
+
+                lock, names = os.path.join(w.p["data"], "sync.lock"), sorted(os.listdir(folder))
+                for what in ("backup", "upgrade-forge"):           # not one byte free: the lock itself cannot be written
+                    with cut_at(0):
+                        rc, out = quiet(mirror.main, [what] + [folder] * (what == "backup"))
+                    self.assertEqual((rc, left(), os.path.exists(lock), sorted(os.listdir(folder))), (1, [], False, names), out)
+                    self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the system said: File too", out)
+                    self.assertEqual("Nothing was upgraded." in out, what == "upgrade-forge", out)
+
+                was = fread_bytes(w.p["state"])                         # 8. the skill's own files: the old one stays, whole
+                names = sorted(os.listdir(os.path.dirname(w.p["state"])))
+                with self.assertRaises(OSError), cut_at(100):
+                    mirror.save_state(w.p, dict(st, more="x" * 5000))
+                self.assertEqual((fread_bytes(w.p["state"]), sorted(os.listdir(os.path.dirname(w.p["state"])))), (was, names))
+            finally:
+                mirror.put_backup, os.fsync, os.remove, mirror.gitea = put, fsync, remove, gitea
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        self.assertEqual(mirror.backup_wrong(os.path.join(folder, good)), (None, ""))
+        hurt = os.path.join(folder, "hurt.tar.gz")                 # 9. restore's own words for a part, or a damaged one
+        with open(hurt, "wb") as f:
+            f.write(whole[:200000] + b"\xff" * 100000 + whole[300000:])
+        with Home(linger="yes") as h:
+            for f in (torn, hurt):
+                rc, out = h.setup("--from", f)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(f"{f} is only a part of a file, or is damaged (", out)
+                self.assertIn("Nothing was changed. Name another backup: an older one, say.", out)
+                self.assertNotIn("Make it readable", out)
+
+    def test_G7_14_a_cut_off_restore_is_named_before_setup(self):
+        """M280 (seen 2026-12-13 in made homes): after a restore that was cut off, status said "Run setup first." alone,
+        and plain setup went on, ended 0 and never said that the data was the half a cut restore left; --from was then
+        refused. While the mark stands, status and plain setup name --from with the file first; plain setup stops
+        before its first write and says what going on without it means, and that step does go on."""
+        backup = backup_of_one_copy(self)
+
+        def home_as_it_is():
+            return {os.path.join(d, f): (os.lstat(os.path.join(d, f)).st_mtime_ns, os.lstat(os.path.join(d, f)).st_size)
+                    for d, _, fs in os.walk(os.environ["WSM_HOME"]) for f in fs}
+
+        def marked(p, **change):
+            st = mirror.load_state(p)
+            st["restoring"].update(change)
+            st["restoring"] = {k: v for k, v in st["restoring"].items() if v is not None}
+            mirror.save_state(p, st)
+
+        for cut_at in ("data", "migrate"):
+            # 1. both places: status, then plain setup (and its dry run); nothing changes
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                p = mirror.paths()
+                self.assertIn("Run setup first.", quiet(mirror.main, ["status"])[1])     # the control: no mark
+                self.cut_restore(h, backup, cut_at)
+                first = mirror.own_command(p, "setup", "--from", shlex.quote(backup))
+                was = home_as_it_is()
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual(rc, 2, out)
+                self.assertNotIn("Run setup first.", out)
+                self.assertTrue(said(out).endswith("Run it again before anything else; it goes on with that file: " + first), out)
+                for args in (("--no-linger",), ("--dry-run",)):
+                    rc, out = h.setup(*args)
+                    self.assertEqual(rc, 2, out)
+                    again = mirror.own_command(p, "setup", *[a for a in args if a != "--dry-run"], "--from", shlex.quote(backup))
+                    self.assertIn("Stopped: nothing was changed. A restore was cut off here: ", out)
+                    self.assertIn("it goes on with that file: " + again, out)
+                    self.assertIn("that is the half a cut-off restore left", out)
+                    self.assertLess(out.index("--from"), out.index("--use-this-folder"))
+                    self.assertEqual(home_as_it_is(), was, args)
+
+                # 2. the file gone, not readable as there or not, a name that cannot be shown, a mark of 0.1.2's: words
+                for change, words in (
+                        ({"path": backup + ".moved"}, "That file is not there any more. Find it, or another backup"),
+                        ({"path": None}, "Where that file lay was not kept. Run setup --from again before anything else"),
+                        ({"path": None, "file": None}, "the backup a file whose name was not kept, and did not end.")):
+                    marked(p, **change)
+                    out = quiet(mirror.main, ["status"])[1]
+                    self.assertIn(words, out)
+                    self.assertNotIn("mirror.py", said(out))
+                    was = home_as_it_is()                   # plain setup there: still a stop, and still a way on
+                    rc, out = h.setup("--no-linger")
+                    self.assertEqual((rc, home_as_it_is()), (2, was), out)
+                    self.assertIn(words, out)
+                    self.assertTrue(said(out).endswith("Run: " + mirror.own_command(
+                        p, "setup", "--no-linger", "--use-this-folder")), out)
+                odd = os.path.join(os.path.dirname(backup), "a`b.tar.gz")
+                shutil.copy(backup, odd)
+                marked(p, path=odd, file=os.path.basename(odd))
+                out = quiet(mirror.main, ["status"])[1]
+                self.assertIn("Run setup --from again before anything else, with that file.", out)
+                self.assertNotIn("`", out)
+                real = mirror.entry_there
+                mirror.entry_there = lambda f: None if f == odd else real(f)
+                try:
+                    self.assertIn("Whether that file is still there could not be read.", quiet(mirror.main, ["status"])[1])
+                finally:
+                    mirror.entry_there = real
+
+                # 3. the first step, taken as printed, finishes the restore
+                marked(p, path=backup, file=os.path.basename(backup))
+                if cut_at == "data":
+                    rc, out = restore_with_the_forge_answering(h, backup)
+                    self.assertEqual(rc, 0, out)
+                # 4. the other step, the person's word, goes on
+                else:
+                    rc, out = h.setup("--use-this-folder")
+                    self.assertEqual(rc, 0, out)
+                self.assertNotIn("restoring", mirror.load_state(p))
+                self.assertEqual(mirror.cut_restore_words(p, mirror.load_state(p)), "")
+
+        # 5. a file that turned out to be no whole backup restored nothing: it leaves no mark, and setup goes on
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            real = mirror.load_json
+            mirror.load_json = lambda f, *a: None if f.endswith(os.path.join("skill", "state.json")) else real(f, *a)
+            try:
+                rc, out = h.setup("--from", backup)
+            finally:
+                mirror.load_json = real
+            self.assertEqual(rc, 1, out)
+            self.assertIn("nothing was restored from it", out)
+            self.assertNotIn("restoring", mirror.load_state(p))
+            self.assertIn("Run setup first.", quiet(mirror.main, ["status"])[1])
+
+    def test_G7_13_backup_ends_only_once_its_forge_answers_again(self):
+        """M279 (seen 2026-12-13 on a stock guest): backup started its forge again and ended before it answered, so a
+        sync run right after it ended 1. Backup waits for the answer. Where none comes in time, or the service did not
+        start, it ends 1 and says first that the backup is made and where; a backup that was not made says what the
+        forge does too, and so does upgrade-forge where it stopped before the upgrade."""
+        def answers(w):
+            try:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                        f"http://127.0.0.1:{mirror.load_state(w.p)['port']}/api/healthz", timeout=2) as a:
+                    return a.status == 200
+            except (urllib.error.URLError, OSError):
+                return False
+
+        def backup():
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            rc, out = quiet(mirror.main, ["backup", folder])
+            return rc, out, [os.path.join(folder, x) for x in os.listdir(folder)]
+
+        wait = mirror.FIRST_START_WAIT
+        with World(self) as w:
+            self.world_with_copies(w)
+            w.home.forge_follows = True
+            try:
+                # 1. the forge begins 3 s after the service's start: backup ends with it answering, and a sync goes on
+                w.home.forge_slow = 3
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made), answers(w)), (0, 1, True), out)
+                rc, out = quiet(mirror.main, ["sync"])
+                self.assertEqual(rc, 0, out)
+                # 2. it does not answer in time: 1, the backup first, then the forge, and not to make it again
+                w.home.forge_slow, mirror.FIRST_START_WAIT = 600, 1
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made)), (1, 1), out)
+                self.assertEqual(mirror.backup_wrong(made[0]), (None, ""))
+                lines = out.splitlines()[1:]                       # past the line that names WSM_HOME
+                self.assertTrue(lines[0].startswith(f"backup: {made[0]} ("), out)
+                self.assertIn("That backup is made and whole: do not make it again for this.", out)
+                self.assertIn("it was not answering yet", lines[-1])
+                self.assertIn("run status in 5 minutes", lines[-1])
+                # 3. the service did not start: the same order, and setup as the step
+                w.home.forge_slow = "fails"
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made)), (1, 1), out)
+                self.assertTrue(out.splitlines()[1].startswith(f"backup: {made[0]} ("), out)
+                self.assertIn("did not start again", out.splitlines()[-1])
+                self.assertIn("run setup", out.splitlines()[-1])
+                # 4. no backup was made, at each of the three early ends: the forge's own state is said there too
+                dump, stopped = mirror.gitea, mirror.wait_stopped
+                for at in ("dump", "running", "unread"):
+                    for slow, said in (("fails", "did not start again"), (600, "it was not answering yet")):
+                        w.home.forge_slow = slow
+                        if at == "dump":
+                            mirror.gitea = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "made up: no dump")
+                        else:
+                            mirror.wait_stopped = lambda *a, **k: at
+                        try:
+                            rc, out, made = backup()
+                        finally:
+                            mirror.gitea, mirror.wait_stopped = dump, stopped
+                        self.assertEqual((rc, made), (1, []), f"{at} {slow}: {out}")
+                        self.assertIn("no backup was made", out.lower(), f"{at} {slow}")
+                        self.assertIn(said, out.splitlines()[-1], f"{at} {slow}: {out}")
+                        self.assertNotIn("That backup is made", out)
+                # 5. upgrade-forge whose own backup is made, and the forge not back: not "the backup failed"
+                w.home.forge_slow = None
+                w.home.start_forge(seconds=wait)          # its own wait, not the 1 s above
+                w.home.forge_slow = "fails"
+                with pinned("28.4.1", mirror.PINS):
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual(rc, 1, out)
+                self.assertIn("That backup is made and whole", out)
+                self.assertIn("did not start again", out)
+                self.assertNotIn("backup failed", out)
+                self.assertIn("So the forge was not upgraded", out.splitlines()[-1])
+                # 6. and upgrade-forge where the forge did not stop or that could not be read
+                real_backup, fetch = mirror.make_backup, mirror.fetch_forge
+                for at in ("running", "unread"):
+                    for slow, said in (("fails", "did not start again"), (600, "it was not answering yet")):
+                        w.home.forge_slow = None
+                        w.home.start_forge(seconds=wait)          # upgrade-forge asks the forge that runs first
+                        w.home.forge_slow = slow
+                        mirror.make_backup, mirror.fetch_forge = (lambda *a: 0), (lambda *a, **k: False)
+                        mirror.wait_stopped = lambda *a, **k: at
+                        try:
+                            with pinned("28.4.1", mirror.PINS):
+                                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                        finally:
+                            mirror.make_backup, mirror.fetch_forge, mirror.wait_stopped = real_backup, fetch, stopped
+                        self.assertEqual(rc, 1, out)
+                        self.assertIn("it was not upgraded", out, f"{at} {slow}")
+                        self.assertIn(said, out.splitlines()[-1], f"{at} {slow}: {out}")
+            finally:
+                mirror.FIRST_START_WAIT = wait
+
+    def test_G7_12_the_dry_run_of_a_restore_changes_nothing(self):
+        """M278 (run 2026-12-13): setup --from FILE --dry-run made the whole restore, the forge's data, its service and
+        the timer. It makes each stop a restore makes, then says what a restore would do, and writes nothing."""
+        def tree(root):
+            return {os.path.relpath(os.path.join(top, x), root): 
+                hashlib.sha256(fread_bytes(os.path.join(top, x))).hexdigest() if x in names else "dir"
+                for top, dirs, names in os.walk(root) for x in dirs + names}
+        backup = backup_of_one_copy(self)
+        with Home(linger="no", enable_linger_ok=True) as h:
+            p, before = mirror.paths(), tree(h.tmp)
+            real = mirror.fetch_forge
+
+            def never(*a, **k):
+                raise AssertionError("the dry run fetched Gitea")
+            mirror.fetch_forge = never
+            try:
+                rc, out = h.setup("--from", backup, "--dry-run", choose=False)
+            finally:
+                mirror.fetch_forge = real
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(tree(h.tmp), before)
+            self.assertIn("nothing is changed", out)
+            for would in ("download Gitea", f"bring back the forge, its copies and its settings from {backup}",
+                          f"copy this script to {p['script']}", "install the forge as your own service"):
+                self.assertIn(f"Setup would {would}", out)
+            self.assertNotIn("Restored from", out)
+            for verb in ("enable", "start", "daemon-reload", "bootstrap", "enable-linger"):
+                self.assertFalse([c for c in h.calls if verb in c], verb)
+            rc, out = h.setup("--from", os.path.join(h.tmp, "gone"), "--dry-run", choose=False)
+            self.assertEqual((rc, tree(h.tmp)), (2, before), out)
+            self.assertIn("There is no file at", out)
+            os.makedirs(os.path.join(p["forge"], "data"))               # a mirror is there: the dry run stops as well
+            before = tree(h.tmp)
+            # past the stop for a folder that is not the skill's, so it is this restore's own stop that is read
+            rc, out = h.setup("--from", backup, "--dry-run", "--use-this-folder", choose=False)
+            self.assertEqual((rc, tree(h.tmp)), (2, before), out)
+            self.assertNotIn("Setup would", out)
+            self.assertIn(f"Stopped: {p['data']} holds a mirror already", out)
 
     def test_G7_4_restore_says_back_and_runs_only_from_what_the_forge_answered(self):
         """M88 (rule 24): restore's lines are read from the forge at that moment. Each thing is taken away in turn
@@ -11414,9 +12282,23 @@ class G7(unittest.TestCase):
                 self.assertNotIn("After a restart it starts by itself.", out)
 
 
-def restore_with_the_forge_answering(home, backup):
-    """setup --from with the stand-in service start followed by the real forge, and restore given time to read it:
-    the road where the forge answers, as on a person's computer."""
+@contextlib.contextmanager
+def a_python_with_no_tar_filter():
+    """mirror.py as under a Python from before tarfile's data_filter (3.9.16, 3.10.11, 3.11.3 and older): it unpacks a
+    backup's files with the modes the backup holds, and git keeps its objects read-only (red in CI on 3.9.13)."""
+    class Older(tarfile.TarFile):
+        extraction_filter = staticmethod(lambda member, path: member)
+    real = mirror.tarfile
+    mirror.tarfile = types.SimpleNamespace(open=Older.open, TarError=tarfile.TarError)
+    try:
+        yield
+    finally:
+        mirror.tarfile = real
+
+
+def restore_with_the_forge_answering(home, backup, argv=None):
+    """setup --from (or `argv`, a printed line's own words) with the stand-in service start followed by the real forge,
+    and restore given time to read it: the road where the forge answers, as on a person's computer."""
     real, wait = mirror.install_service, mirror.SETUP_WAIT
 
     def install_and_start(p, **kw):
@@ -11426,7 +12308,7 @@ def restore_with_the_forge_answering(home, backup):
         return r
     mirror.install_service, mirror.SETUP_WAIT = install_and_start, 30
     try:
-        return home.setup("--from", backup)
+        return quiet(mirror.main, argv) if argv else home.setup("--from", backup)
     finally:
         mirror.install_service, mirror.SETUP_WAIT = real, wait
 
@@ -16978,7 +17860,8 @@ class G6Words(unittest.TestCase):
                         mine.add("HardStop")                  # says a HardStop's words: every raise is checked
                     built |= mine
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
-                               "HardStop", "<other>",
+                               "HardStop", "<other>", "<over>", "<cut>", "set_up_first", "<away>", "not_written",
+                               "full_stop_words",
                                "door_line", "<bus>", "<old_copy>", "systemd_not_now"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
@@ -16994,6 +17877,18 @@ class G6Words(unittest.TestCase):
         self.assertTrue(self.NEXT.search(mirror.LINGER_CHOICE))
         with Home():                                    # M246: the question with its two lines, as setup says it
             self.assertTrue(self.NEXT.search(mirror.linger_choice(mirror.paths())))
+        with Home():                                    # M280: no mark; then the file there, gone, and not kept
+            p = mirror.paths()
+            for mark in (None, {"path": os.path.abspath(__file__)}, {"path": os.path.abspath(__file__) + ".gone"}, {}):
+                st = {} if mark is None else {"restoring": mark}
+                self.assertTrue(self.NEXT.search(mirror.set_up_first(p, st)), mark)
+                self.assertTrue(mark is None or self.NEXT.search(mirror.cut_restore_stop(p, st)), mark)
+            for n in (28, 27):                                                                     # M282
+                self.assertTrue(self.NEXT.search(mirror.not_written(OSError(n, os.strerror(n)), "/x")))
+            for cmd in ("sync", "upgrade-forge"):                                                  # M283
+                self.assertTrue(self.NEXT.search(mirror.full_stop_words(p, OSError(28, os.strerror(28)), cmd)), cmd)
+            self.assertTrue(self.NEXT.search(mirror.forge_not_back(p, 1, False)))                  # M279
+            self.assertTrue(self.NEXT.search(mirror.not_answering_yet(p, 1, 1)))
         self.assertTrue(self.NEXT.search(mirror.git_missing_sentence()))
         self.assertTrue(self.NEXT.search(words(funcs["git_out_of_service_reach"])))
         for kind, never in (("other", False), ("unread", True), ("unread", False)):    # G8.7, each of its three
@@ -17003,6 +17898,7 @@ class G6Words(unittest.TestCase):
         for fn in ("other_install_stop", "home_is_not_ours", "bus_floor",  # G9.12, G1.24: each stop it returns
                    "kept_step", "folders_floor", "root_door",              # the three answers (M151, M154-M159),
                                                                            # M167, M177
+                   "restore_over_stop",                                    # M277: a restore onto a mirror that is there
                    "systemd_not_now",                                      # M107: a Linux "Not now" after systemd calls
                    "old_copy_stays"):                                      # M267: upgrade-forge before its first stop
             for r in ast.walk(funcs[fn]):
@@ -17028,9 +17924,9 @@ class G6Words(unittest.TestCase):
                 "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
-        self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
+        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
-                                         "<other>", "door_line", "<bus>", "kept_step", "kept_stop_words",
+                                         "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now"},
                          set(),
                          "a stop line is built from something this test does not check")
@@ -17163,9 +18059,10 @@ def not_proven_why(r):
     spaces). Else the words why, naming what is still owed. Never decided by words found in the proven line. A
     field that is there and is not text (a list, a number, true) could not be read, and a field that could not be
     read is never taken for "nothing owed": the row is then not proven, and the words say so."""
-    if not r.get("proven"):
-        return "no real machine has proven it yet"
     owed = r.get("proof_owed")
+    if not r.get("proven"):
+        return "no real machine has proven it yet" + (
+            f"; and it owes: {owed.strip()}" if isinstance(owed, str) and owed.strip() else "")
     if owed is None:
         return None
     if not isinstance(owed, str):
@@ -17583,6 +18480,9 @@ def pin_held_wrong(rows, pin):
         elif not r.get("test") and pin != held:
             out.append(f"{k} is not built and the pinned Gitea is {pin}, not {held}: its fault opens with a newer "
                        f"pin. Build {k} first, or pin {held} again.")
+        elif r.get("proof_owed") and pin != held:
+            out.append(f"{k} still owes part ({r['proof_owed']}) and the pinned Gitea is {pin}, not {held}. Settle that "
+                       f"first, or pin {held} again.")
     return out
 
 
@@ -17709,7 +18609,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(named - real - to_build, set(), "the plan names tests that do not exist")
         self.assertEqual(codon_tests - named, set(), "tests with no codon in the plan")
 
-    @plants(1)
+    @plants(2)
     def test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt(self):
         """The maintainer's ruling, 2026-12-11 (row M103): no road reaches upgrade-forge's way back while setup
         installs exactly the pinned Gitea 28.4.0, so the row moved on that condition, and the condition is held
@@ -17719,7 +18619,11 @@ class Strand(unittest.TestCase):
         built = [dict(r, test="test_x") if r["id"] == "M103" else r for r in rows]
         planted_refused("a newer Gitea pin while row M103 is not built", pin_held_wrong(unbuilt, "28.5.0"))
         self.assertEqual(pin_held_wrong(unbuilt, "28.4.0"), [])
-        self.assertEqual(pin_held_wrong(built, "28.5.0"), [], "a built M103 holds no pin")
+        self.assertEqual(pin_held_wrong([{k: x for k, x in r.items() if k != "proof_owed"} for r in built], "28.5.0"), [],
+                         "a built M103 that owes nothing holds no pin")
+        owes = [dict(r, proof_owed="the way back on a full disk") if r["id"] == "M103" else r for r in built]
+        planted_refused("a newer Gitea pin while row M103 still owes part", pin_held_wrong(owes, "28.5.0"))
+        self.assertEqual(pin_held_wrong(owes, "28.4.0"), [])
         self.assertEqual(len(pin_held_wrong([r for r in rows if r["id"] != "M103"], "28.4.0")), 1)
         self.assertEqual(pin_held_wrong(rows, mirror.GITEA_VERSION), [])
 
