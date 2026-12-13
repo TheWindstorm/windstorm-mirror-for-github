@@ -4345,7 +4345,7 @@
    "issue": "#356",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G6_47_status_says_when_lingering_is_off_since_setup",
    "stand_in": "the service manager (the suite's stand-in for loginctl)",
    "moved_why": "",
    "id": "M270",

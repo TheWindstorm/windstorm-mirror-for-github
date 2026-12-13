@@ -5954,6 +5954,24 @@ def syncs_copy_line(p):
             + f". The one next step: {step}"), None
 
 
+def linger_since_setup(p, st):
+    """M270 (G6.47): (a problem, a note), each None or one line, on Linux's lingering where setup's record says that it
+    was on when setup ended ("linger_by_setup" is there: True where setup switched it on, False where it was on before)
+    and the person has not said no since. Read, never switched."""
+    if system()[0] == "darwin" or "linger_by_setup" not in st or st.get("linger_said") == "no":
+        return None, None
+    state, said = linger_read()
+    if state == "yes":
+        return None, None
+    if state == "unknown":
+        return None, (f"whether lingering is still on for your account could not be read (loginctl answered {said}); it was "
+                      "on when setup ended")
+    return ("lingering is off for your account, and it was on when setup ended: the mirror stops when you log out, and "
+            "after a restart it waits until you log in. The one next step, if you want it on again: run setup with your "
+            f"yes to it: {own_command(p, 'setup', '--linger')} (if off is what you want, the same line with --no-linger, "
+            "and status no longer says this)"), None
+
+
 def cmd_status(args):
     """G6: one line per problem, then the count of copies, then the forge, the keys, the disk and the syncs."""
     p = paths()
@@ -6105,6 +6123,11 @@ def cmd_status(args):
         problems.append(late)
     if ahead:
         notes.append("note: " + ahead)
+    off, unread = linger_since_setup(p, st)         # M270 (G6.47): does the mirror still run while they are logged out
+    if off:
+        problems.append(off)
+    if unread:
+        notes.append("note: " + unread)
     when, tproblem = next_sync()
     phase("next sync read")
     if tproblem:

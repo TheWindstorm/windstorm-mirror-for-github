@@ -7616,6 +7616,75 @@ class G6(unittest.TestCase):
             rc, said, out = status()
             self.assertEqual((rc, said), (0, []), out)
 
+    def test_G6_47_status_says_when_lingering_is_off_since_setup(self):
+        """M270: lingering that was on when setup ended, and is off now, was read by no line of status. On a Mac there is
+        no lingering, and status says nothing of it in any of these worlds."""
+        mac = mirror.system()[0] == "darwin"
+        with World(self) as w:
+            h, p = w.home, w.p
+            user = mirror.getpass.getuser()
+
+            def status():
+                before = len(h.calls)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertFalse([c for c in h.calls[before:] if "enable-linger" in c or "disable-linger" in c],
+                                 "status changed lingering")
+                return rc, [x for x in out.splitlines() if "ingering" in x], out
+
+            def recorded(by_setup, said=None):
+                st = mirror.load_json(p["state"], {})
+                for k, v in (("linger_by_setup", by_setup), ("linger_said", said)):
+                    st.pop(k, None)
+                    if v is not None:
+                        st[k] = v
+                mirror.save_state(p, st)
+            line = mirror.own_command(p, "setup", "--linger")
+            off = ("problem: lingering is off for your account, and it was on when setup ended: the mirror stops when you "
+                   "log out, and after a restart it waits until you log in. The one next step, if you want it on again: "
+                   f"run setup with your yes to it: {line} (if off is what you want, the same line with --no-linger, and "
+                   "status no longer says this)")
+            h.linger, h.enable_ok = "no", True
+            if not mac:                                                  # setup's own switch, and its own record of it
+                self.assertEqual(h.setup("--linger")[0], 0)
+                self.assertEqual((h.linger, mirror.load_json(p["state"], {}).get("linger_by_setup")), ("yes", True))
+            for by_setup in (True, False):                               # switched on by setup; on before it
+                with self.subTest(by_setup=by_setup):
+                    recorded(by_setup)
+                    h.linger = "yes"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, []), out)
+                    h.linger = "no"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, []) if mac else (1, [off]), out)
+                    h.linger = "unread"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, [] if mac else [
+                        "note: whether lingering is still on for your account could not be read (loginctl answered code 1: "
+                        "Failed to get user: made up for this test); it was on when setup ended"]), out)
+            h.linger = "no"
+            recorded(None)                                               # never on: setup said so when it ended
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            recorded(True, "no")                                         # the person's own no
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            if mac:
+                return
+            # the line's two roads, as printed: --no-linger ends it, and --linger brings lingering back
+            recorded(True)
+            self.assertEqual(h.setup("--no-linger")[0], 0)
+            rc, said, out = status()
+            self.assertEqual((rc, said, h.linger), (0, [], "no"), out)
+            self.assertEqual(h.setup("--linger")[0], 0)
+            rc, said, out = status()
+            self.assertEqual((rc, said, h.linger), (0, [], "yes"), out)
+            # where this computer refuses the switch, setup names the administrator's line, and status goes on saying it
+            h.linger, h.enable_ok = "no", False
+            rc, out = h.setup("--linger")
+            self.assertIn(f"sudo loginctl enable-linger {user}", out)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (1, [off]), out)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
