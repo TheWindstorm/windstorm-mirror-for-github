@@ -436,6 +436,19 @@ def _no_road_to_github(real):
 urllib.request.urlopen = _no_road_to_github(urllib.request.urlopen)
 
 
+def take_a_repository_away(d):
+    """git writes its objects read-only, and Windows removes no read-only file, so a plain rmtree leaves the folder
+    there (a folder of T6's was left on a real Windows 11, 2026-12-13): each file is made writable first, and a folder
+    that stays all the same fails the test."""
+    for at, _, files in os.walk(d):
+        for f in files:
+            with contextlib.suppress(OSError):
+                os.chmod(os.path.join(at, f), stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.lexists(d):
+        raise AssertionError(f"the suite's own folder {d} is still there: {sum(len(f) for _, _, f in os.walk(d))} files")
+
+
 def _stop_everything(*_):
     for pr in STARTED:
         if pr.poll() is None:
@@ -15804,7 +15817,7 @@ class Strand(unittest.TestCase):
         read = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, encoding="utf-8", text=True)
         self.assertEqual((read.stdout, read.stderr), ("", ""), "git reads a global config that is not the empty one")
         d = tempfile.mkdtemp(prefix="wsm-t6-")
-        self.addCleanup(shutil.rmtree, d, True)
+        self.addCleanup(take_a_repository_away, d)
         subprocess.run(["git", "-C", d, "init", "-q"], check=True)
         subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
                         "--allow-empty", "-m", "one"], check=True)
