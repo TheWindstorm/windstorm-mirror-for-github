@@ -5482,7 +5482,6 @@ def cmd_setup(args):
         say(other)
         return 2
     if getattr(args, "from_file", None):
-        take_on_now()
         return setup_from(p, args)
     have = load_state(p).get("gitea")
     if have and have != GITEA_VERSION:
@@ -6652,6 +6651,7 @@ def setup_from(p, args):
         say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
             "command made.")
         return 2
+    take_on_now()                              # M158: the folder is taken on after the last stop before the first write
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
@@ -6663,9 +6663,12 @@ def setup_from(p, args):
         safe_extract(src, work)
         old_st = load_json(os.path.join(work, "skill", "state.json"), None)
         if not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
-            say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own "
-                "backup command made.")
-            return 2
+            # M95: this is after the first writes, so what stays is said, never "Nothing was changed"
+            say("The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
+                "this skill and nothing was restored from it. Name another file this skill's own backup command made. "
+                "What setup made here by then, its folders and the forge's program, stays and is used by the next "
+                "setup; uninstall takes it off.")
+            return 1
         dump = os.path.join(work, "dump")
         os.makedirs(dump)
         safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)

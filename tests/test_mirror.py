@@ -10238,6 +10238,21 @@ class G7(unittest.TestCase):
                         self.assertNotIn(wrong, out, name)
                     self.assertEqual(fetched, [], f"{name}: Gitea was fetched before the file was read")
                     self.assertEqual(tree(h.tmp), before, f"{name}: setup --from made something before it read the file")
+                # the same with --use-this-folder, on a folder that holds a mirror whose record is lost: the folder is
+                # taken on (M158) only after the file is read, so "Nothing was changed" is true there too
+                p = mirror.paths()
+                os.makedirs(os.path.join(p["forge"], "data"))
+                for f in (os.path.join(p["forge"], "data", "gitea.db"), os.path.join(p["data"], mirror.MADE_RECORD)):
+                    with open(f, "wb"):
+                        pass
+                before = tree(h.tmp)
+                for path in (text, other, os.path.join(folder, "gone.tar.gz")):
+                    rc, out = h.setup("--from", path, "--use-this-folder")
+                    self.assertEqual(rc, 2, out)
+                    self.assertIn("Nothing was changed.", out)
+                    self.assertNotIn("Taken on again", out)
+                    self.assertEqual(tree(h.tmp), before, path)
+                    self.assertEqual(fread_bytes(os.path.join(p["data"], mirror.MADE_RECORD)), b"", path)
             finally:
                 mirror.fetch_forge = saved
                 os.chmod(shut, 0o600)
@@ -10251,6 +10266,20 @@ class G7(unittest.TestCase):
                 tf.add(other, arcname="gitea-dump.tar.gz")
                 tf.add(os.path.join(folder, "skill"), arcname="skill")
             self.assertEqual(mirror.backup_wrong(listing), (None, ""))
+        # A file with a backup's listing whose record cannot be used: found only after setup's first writes, so it is
+        # said as that, with what stays here, never as "Nothing was changed"; uninstall takes what stays off
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            rc, out = h.setup("--from", listing)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The record inside that file (skill/state.json) could not be used", out)
+            self.assertIn("uninstall takes it off.", out)
+            self.assertNotIn("Nothing was changed", out)
+            self.assertTrue(os.path.exists(p["bin"]), out)
+            self.assertFalse(os.path.exists(p["app_ini"]), out)
+            self.assertEqual(quiet(mirror.main, ["uninstall"])[0], 0)
+            self.assertFalse(os.path.exists(p["bin"]))
 
     def test_G7_4_restore_says_back_and_runs_only_from_what_the_forge_answered(self):
         """M88 (rule 24): restore's lines are read from the forge at that moment. Each thing is taken away in turn
