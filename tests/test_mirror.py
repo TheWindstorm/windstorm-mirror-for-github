@@ -6002,6 +6002,7 @@ class G4(unittest.TestCase):
                 ("/usr/bin/python3", f"renamed -X dev {spaced} status", ["status"]),
                 ("/Users/you/python tools/bin/python3", f"/Users/you/python tools/bin/python3 -I {spaced} sync", ["sync"]),
                 (app, f"{app} -c pass {spaced} sync", None),
+                ("/Users/you/python tools/bin/python3", f"/Users/you/python tools/bin/python3 -c pass {spaced} sync", None),
                 (app, f"/Users/you two/venv/bin/python3 -c pass {spaced} sync", None),
                 (app, f"{app} /Users/you/an editor.py {spaced} sync", None),
                 (app, f"{app} /Users/you/not-mirror.py sync", None),
