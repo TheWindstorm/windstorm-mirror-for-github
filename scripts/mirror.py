@@ -2816,10 +2816,11 @@ def systemd_off(p, only=None):
 def forge_off_again():
     """M256 (G1.37, read in the code 2026-12-12, not seen): uninstall has taken the unit files and systemd has read its
     units again; the forge's service is read once more. Something systemd does not name (a script or a timer of the
-    person's own) may have started it between the read that said stopped and this one. Where it runs it is told to
-    stop again: with its file gone, a start by its name finds no unit any more ("Unit windstorm-mirror-forge.service
-    not found.", seen 2026-12-13 on systemd 255, a stock Ubuntu 24.04 guest). Gives (whether it had been started
-    again, "" once it reads stopped, or what stands in the way in words)."""
+    person's own) may have started it between the read that said stopped and the removal of its unit file. Where it
+    runs it is told to stop again: with its file gone, a start by its name finds no unit any more ("Unit
+    windstorm-mirror-forge.service not found.", seen 2026-12-13 on systemd 255, a stock Ubuntu 24.04 guest, about 2 ms
+    after the file went and before systemd read its units again). Gives (whether it had been started again, "" once it
+    reads stopped, or what stands in the way in words)."""
     state, said = unit_state(SERVICE)
     if state in ("inactive", "failed"):
         return False, ""
