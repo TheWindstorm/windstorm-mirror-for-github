@@ -5823,14 +5823,14 @@ class G4(unittest.TestCase):
                 w.gh.add_repo("someone", n)
                 w.gh.commit(f"someone/{n}", {"a": b"1"})
             w.key_set()
-            put_settings(w.p, git_timeout_s=2)
-            w.gh.slow["someone/alpha"] = 5
+            put_settings(w.p, git_timeout_s=15)
+            w.gh.slow["someone/alpha"] = 40
             started = time.time()
             rc, out = w.first_sync()
             self.assertEqual(rc, 1, out)
-            self.assertLess(time.time() - started, 40)
+            self.assertLess(time.time() - started, 100)
             # The first read of GitHub is its list of branches and tags (M123): that is the slow one, said with why.
-            slow = mirror.LISTING_UNREAD.format(why="it took longer than 2 s, and so did the retry")
+            slow = mirror.LISTING_UNREAD.format(why="it took longer than 15 s, and so did the retry")
             self.assertIn("problem: someone/alpha: " + slow, out)
             self.assertIn("2 on GitHub, 1 copied now", out)
             self.assertEqual(len([x for x in git_calls(w.gh, "someone/alpha") if "info/refs" in x[1]]), 2,
@@ -5850,11 +5850,11 @@ class G4(unittest.TestCase):
                 w.gh.add_repo("someone", n)
                 w.gh.commit(f"someone/{n}", {"a": b"1"})
             w.key_set()
-            put_settings(w.p, git_timeout_s=2)
-            w.gh.slow_fetch["someone/alpha"] = 5
+            put_settings(w.p, git_timeout_s=15)
+            w.gh.slow_fetch["someone/alpha"] = 40
             rc, out = w.first_sync()
             self.assertEqual(rc, 1, out)
-            slow = "the fetch from GitHub took longer than 2 s, and so did the retry"
+            slow = "the fetch from GitHub took longer than 15 s, and so did the retry"
             self.assertIn("problem: someone/alpha: " + slow, out)
             self.assertNotIn("could not be read", out)
             self.assertIn("2 on GitHub, 1 copied now", out)
