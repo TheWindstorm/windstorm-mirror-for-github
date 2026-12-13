@@ -4218,6 +4218,22 @@
    "codon": "G9.34",
    "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home, in 0.1.1 with folder modes made by hand: with one project's folder in the cache, or the forge's own folder that holds the copies, at mode 000, uninstall took the service files away and then ended in a traceback (PermissionError), with --delete-copies too. The forge's program, the keys and the copies were still there, and no line said so. 0.1.0 has the same read, read in its code only. Not run on a Mac.",
    "promise": "Uninstall never ends in a traceback on a folder of the skill's that it cannot read. Where the folder that holds the copies cannot be read, it stops before it changes anything, with the path, the reason and the one next step; where one project's folder in the cache cannot be read, the leave goes on to its end, that folder is named with why and the one next step, and uninstall ends 1."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#355",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "",
+   "stand_in": "the installed copy: 0.1.1's version line put into the file by hand, in place of a real update of the plugin",
+   "moved_why": "",
+   "id": "M269",
+   "codon": "G6.46",
+   "seen": "2026-12-13 UTC, on Linux, in the test suite's own made home, in this release's code before its cure: with the copy the syncs run set to 0.1.1's file, as it stays after an update of the plugin, status run from the newer copy ended 0 with no problem line, and said nothing of the two versions. 0.1.0 and 0.1.1 have the same gap, read in their code only: no line of status reads the version of the copy the syncs run. Not seen on a person's computer.",
+   "promise": "Setup puts a copy of the tool in the skill's data folder, and the syncs run that copy; an update of the plugin does not change it. status reads that copy's version: when it is older than the copy status runs from, a problem line names both versions and the one next step (setup with the newer copy), so status ends 1 until it is done; when it is newer, a note says so; when it is not there or could not be read, a problem line says which, with the one next step. It reads the file and never runs it."
   }
  ],
  "declined": []
