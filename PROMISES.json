@@ -4242,7 +4242,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: the refusal was made by hand by the machine's administrator (the immutable attribute, chattr +i) on two files of the skill's, the forge's program and the password file. The control first: 0.1.1 as released ended 0 with both files still there and neither named. Then, after a setup from nothing, this tool's uninstall ended 1 and named both under \"Not removed, and still there, because this computer refused it:\", each with its folder, why and the one next step; its last line was \"The mirror is not all off this computer: what this computer would not let go is named above, with why and the one next step.\", and no line said the mirror is off; the three unit files were gone and no forge process was left. With the attribute taken off, its printed line to run uninstall again, taken as printed, ended 0 and both files read gone. Not walked: a GitHub key's own file (same settings folder, same removal code; its test holds it), one project's cache, --delete-copies, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#348",
@@ -4253,7 +4253,7 @@
    "moved_why": "By the maintainer's word, 2026-12-12: a person who leaves was told the mirror is off the computer with their GitHub key still on the disk; a false word never waits a version, so 0.1.2, and it holds the tag.",
    "id": "M263",
    "codon": "G9.31",
-   "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home. Seen in 0.1.1 with folder modes made by hand: with the folder of the forge's program at mode 500, uninstall ended 0, the program stayed, and no line named it. Steered: where the removal of the GitHub key's file was made to answer \"Operation not permitted\", uninstall ended 0 with the key still on the disk and no line naming it; with --delete-copies it ended 0 as well, and its last line said the folder of copies stays \"because it holds what is not the skill's\", which was not so. With a file of the person's beside what stayed, the last line is \"The mirror is off this computer. What stayed, and why, is named above\". 0.1.0 has the same lines, read only. Not run on a Mac.",
+   "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home. Seen in 0.1.1 with folder modes made by hand: with the folder of the forge's program at mode 500, uninstall ended 0, the program stayed, and no line named it. Steered: where the removal of the GitHub key's file was made to answer \"Operation not permitted\", uninstall ended 0 with the key still on the disk and no line naming it; with --delete-copies it ended 0 as well, and its last line said the folder of copies stays \"because it holds what is not the skill's\", which was not so. With a file of the person's beside what stayed, the last line is \"The mirror is off this computer. What stayed, and why, is named above\". 0.1.0 has the same lines, read only. Not run on a Mac. Seen on a real machine 2026-12-13 03:31Z, in 0.1.1 as released, on a fresh stock Ubuntu 24.04.5 virtual machine: with the forge's program and the password file made immutable by the machine's administrator, uninstall ended 0, both were still there, and no line named either (walk23-20261213T0331Z.log, sha256 212c28c4e24bd7a8; the rest of that walk did not run whole, and nothing else is taken from it).",
    "promise": "Uninstall names every thing of the skill's that the system would not let it remove: its path, the system's reason, and the one next step, and it ends 1. While one such thing is there, no line says that the mirror is off this computer, that nothing was kept, or that the folder of copies stays for what is not the skill's. The rest of the leave still goes on to its end, and uninstall run again takes what it can take then."
   },
   {
@@ -4274,7 +4274,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: steered: a marked home and a download site of the walk's own on the same machine, which sent a file that is not Gitea. setup ended 1, said that the file does not match its pinned checksum and \"It was deleted and not run.\", and the file read gone. Then, with the folder it downloads into made append-only by the machine's administrator (chattr +a), setup ended 1 and said \"It was not run, and it could not be deleted (Operation not permitted): it is at\" the file's path, with the one next step, to delete that file and run the same command again; the file read there, no line said it was deleted, and no process of it was found after. Not walked: that next step, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#350",
@@ -4302,11 +4302,12 @@
    "id": "M266",
    "codon": "G3.20",
    "seen": "2026-12-13 UTC, read in the code, not seen; the same in 0.1.1, as released. When the forge makes a copy and answers that it is not private, the sync deletes it and stops. Where the forge does not answer the delete with a yes, the line says: \"it was deleted at once (delete answered 500: delete it by hand)\".",
-   "promise": "When the forge made a copy that is not private, the sync's stop says that the copy was deleted only when the forge answered that it was; with any other answer, or none, it says that the copy may still be in the forge, not private, with its name and the one next step."
+   "promise": "When the forge made a copy that is not private, the sync's stop says that the copy was deleted only when the forge answered that it was; with any other answer, or none, it says that the copy may still be in the forge, not private, with its name and the one next step.",
+   "filed": "By the maintainer's word, 2026-12-13: waits for a real report. Built and tested; not seen by us on a real machine: stock Gitea makes the copy private when it is asked, and no road to a copy made without it is known."
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: the folder that holds the copies (forge) put at mode 000 by hand, with the forge stopped first: uninstall ended 2 with \"Stopped:\", that folder's path, the reason (its mode does not let this account read it) and the one next step, with no traceback; the administrator's read of the 66 paths under the home was the same before and after it, the service files among them. Its printed step (chmod u+rwx on that folder), taken as printed, ended 0, and uninstall run again ended 0 with the three unit files gone and no forge process left. Not walked: one project's folder in the cache (its test holds it, with a real mode), --delete-copies, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#353",
@@ -4319,6 +4320,22 @@
    "codon": "G9.34",
    "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home, in 0.1.1 with folder modes made by hand: with one project's folder in the cache, or the forge's own folder that holds the copies, at mode 000, uninstall took the service files away and then ended in a traceback (PermissionError), with --delete-copies too. The forge's program, the keys and the copies were still there, and no line said so. 0.1.0 has the same read, read in its code only. Not run on a Mac.",
    "promise": "Uninstall never ends in a traceback on a folder of the skill's that it cannot read. Where the folder that holds the copies cannot be read, it stops before it changes anything, with the path, the reason and the one next step; where one project's folder in the cache cannot be read, the leave goes on to its end, that folder is named with why and the one next step, and uninstall ends 1."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#355",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G6_46_status_names_the_version_the_syncs_run_when_it_is_not_its_own",
+   "stand_in": "the installed copy: 0.1.1's version line put into the file by hand, in place of a real update of the plugin",
+   "moved_why": "",
+   "id": "M269",
+   "codon": "G6.46",
+   "seen": "2026-12-13 UTC, on Linux, in the test suite's own made home, in this release's code before its cure: with the copy the syncs run set to 0.1.1's file, as it stays after an update of the plugin, status run from the newer copy ended 0 with no problem line, and said nothing of the two versions. 0.1.0 and 0.1.1 have the same gap, read in their code only: no line of status reads the version of the copy the syncs run. Not seen on a person's computer.",
+   "promise": "Setup puts a copy of the tool in the skill's data folder, and the syncs run that copy; an update of the plugin does not change it. status reads that copy's version: when it is older than the copy status runs from, a problem line names both versions and the one next step (setup with the newer copy), so status ends 1 until it is done; when it is newer, a note says so; when it is not there or could not be read, a problem line says which, with the one next step. It reads the file and never runs it."
   }
  ],
  "declined": []
