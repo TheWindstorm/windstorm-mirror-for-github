@@ -16793,6 +16793,9 @@ class G6Words(unittest.TestCase):
             if isinstance(r, ast.Return) and isinstance(r.value, ast.Tuple) and \
                     isinstance(r.value.elts[0], ast.Constant) and r.value.elts[0].value is None:
                 self.assertTrue(self.NEXT.search(words(r.value)), words(r.value))
+        unread = [words(r.value) for r in ast.walk(funcs["take_lock"]) if isinstance(r, ast.Return)      # M209, M275
+                  and "could not be read" in words(r.value)]
+        self.assertEqual([", remove " in x for x in unread], [True, True], unread)
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
