@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.1 (2026-12-07)
+Status: 0.1.2 (2026-12-14)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -31,7 +31,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.2 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -171,8 +171,9 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.1 says a key is ending only in `status`, two
-  weeks before, and only when it could read the end date; before your go it says, for each key, whether it could. A
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.2 says a key is ending only in `status`, two
+  weeks before, and only when it could read the end date; before your go it says, for each key, whether it could, and
+  says so there when a key ends sooner than two weeks. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
 - **Give the go for the first copy, yourself, in a terminal window of your own**: run `go` there (the agent
   gives you the line). It shows you which projects they are (by name, the first 20, with the whole list in a
@@ -222,6 +223,16 @@ earlier setup, the same stop was seen for a number sign and a backslash, and a f
 quote was read whole through setup, a sync, status and uninstall. On a Mac, the release branch's tool at 9ff4dc7 is
 seen only through the test suite on GitHub's hosted macOS runners, not on a person's Mac.
 
+As of 2026-12-12, on the Ubuntu guest below, with no GitHub key, each time with the tool of 0.1.2's branch on that day:
+setup, on a road to Gitea's download site slowed by us, stopped at its limit (1 minute when given, and the 30 minutes
+it has by itself) with no part file left, and its printed next step, typed as printed, went on to a running forge; and
+uninstall, while a keep-alive unit made by us started the forge again after each stop, ended 3, said the forge still
+ran and removed no file of the mirror. `self-update` from 0.1.0 to 0.1.1 was seen there on 2026-12-08. On 2026-12-13,
+there, with the tool of 0.1.2's branch that day, against GitHub itself, one project nobody had pushed to, and the sync
+interval set to 1 minute to shorten the sitting: `status` counted its copy as current after a sync had read it as
+unchanged, and as behind once the timer was stopped. The key was a broader one of ours, not the read-only one the
+steps give.
+
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
   - setup;
@@ -234,8 +245,9 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
   - a restore onto a second computer.
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13. These runs use a stand-in for GitHub. A person's setup has not been
-  seen on either.
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 243 tests in each run. These runs use a stand-in for
+  GitHub. A person's setup has not been seen on either. On GitHub's Windows runner (windows-2025, Python 3.9 and 3.13),
+  4 of those tests are run: the ones for what the tool says there, each passed; the other 239 are not run on Windows.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
   login on and FileVault off. The skill itself was not run there.
@@ -293,25 +305,28 @@ seen only through the test suite on GitHub's hosted macOS runners, not on a pers
   - a Mac that logs the person in by itself, and a Mac without Apple's developer tools;
   - a Mac whose disk keeps upper and lower case apart, and GitHub itself holding two branch or tag names that
     differ only in case or in how an accented letter is written;
+  - an agent that takes the mirror off at your word: the skill tells it never to delete, and never to offer to delete,
+    the copies and the record that uninstall keeps. That text is built and tested; an agent following it was not seen
+    by us;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (not supported in 0.1): as of 2026-12-07, 0.1.1 has no Windows work. On Windows, mirror.py ends at
-    import with a Python error (no module named fcntl) and makes nothing, as 0.1.0 did, seen on a Windows 11 computer
-    on an earlier commit whose import is the same; 0.1.1 was not run on Windows, and its imports are unchanged. The
-    lines the skill prints are not read on Windows. Windows' first act, every command saying in the tool's own words
-    what is not there yet and making nothing, is due 0.1.2;
-  - updating from 0.1.0 with `self-update`: not seen by us at this release's tag. The road that always works:
+  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.2 prints one line there,
+    in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, with
+    the same words but the version: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
+    page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
+    reach by us for that session. This release's own code: on GitHub's Windows runner, as above. Not seen: Windows 11
+    Home, and the plugin installed by Claude Code on Windows. On Windows, 0.1.0 and 0.1.1 end with Python's own error
+    instead (no module named fcntl);
+  - updating from 0.1.1 with `self-update`: not seen by us at this release's tag. The road that always works:
     Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
-  - uninstall keeps the forge's own data in the folder of copies: its database, its settings file with Gitea's own
-    secrets, and a signing key file. "Taking it off", below, names them, where they are, and the one step that
-    removes them. Due 0.1.2 (row M216);
-  - if the folder of copies existed before you ran setup (you made it, or brought it back from a copy), give that
-    folder mode 700 (chmod 700 on it), so that it is open to your account and this computer's administrators and to
-    no other account. Setup does not check it yet. Due 0.1.2 (row M218);
-  - a line printed to a program that has stopped reading, or that was started with its output closed, can end with
-    another code than its own (`--version`, `--help`, the Python floor). Due 0.1.2 (row M232);
+  - uninstall, where something of your own on the computer starts the forge again after each stop (a keep-alive, say),
+    rightly says the forge still runs and takes nothing away, but its step, to run uninstall again in a minute, comes
+    back to the same answer. Take that off first, then run uninstall again. Due 0.1.3 (row M253);
+  - where something of your own starts the forge again at the moment uninstall stops it, uninstall could say "Gone now"
+    while the forge runs. Read in the code, not met by us outside a test. Take such a thing off first, then run
+    uninstall. Due 0.1.3 (row M254, and issue #339);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -467,7 +482,7 @@ If setup has not run, on Linux or a Mac, in the folder you downloaded the skill 
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.1`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.2`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).
