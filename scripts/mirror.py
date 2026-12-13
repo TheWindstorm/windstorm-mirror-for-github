@@ -5903,6 +5903,8 @@ def cmd_status(args):
         return 1
     phase("files read")
     problems, notes = [], []
+    if way_back_owed(p, st):                        # M259: until it is made, no copy refreshes
+        problems.append(way_back_owed(p, st))
     lost = read_made(p)[1]
     if lost:                    # M158 (G6.25): said as that, never as another's files
         problems.append(f"{lost}, so the tool cannot tell which files in its folders it made: setup and uninstall "
@@ -6769,8 +6771,8 @@ def way_back(p, st):
                       "end that program, or give it another port; then "),
         }.get(gone, ("whether the forge has stopped could not be read", ""))
         say(f"{failed}The way back to Gitea {b['from']} is not made yet: {seen}. Nothing was copied back, and the "
-            f"database and the settings file as they were before the upgrade are kept in {rollback}."
-            f"{backup} The one next step: {first}run upgrade-forge "
+            f"database and the settings file as they were before the upgrade are kept in {rollback}. Until the way "
+            f"back is made, sync, go, setup and backup do nothing.{backup} The one next step: {first}run upgrade-forge "
             f"again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
         return False
     shutil.copy2(os.path.join(rollback, "gitea.db"), os.path.join(p["forge"], "data", "gitea.db"))
@@ -6787,6 +6789,14 @@ def way_back(p, st):
                   if back else f"The old forge, Gitea {b['from']}, was put back but does not answer yet; run status.")
         + backup)
     return True
+
+
+def way_back_owed(p, st):
+    """M259 (G9.27): the words while an upgrade's way back is not made yet, or None."""
+    b = st.get("way_back")
+    return b and (f"the upgrade of the forge from Gitea {b['from']} to {b['to']} failed, and the way back is not made "
+                  f"yet; the database as it was before the upgrade is kept in {rollback_dir(p)}. The one next step: run "
+                  f"upgrade-forge again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
 
 
 def cmd_upgrade_forge(args):
@@ -7993,6 +8003,11 @@ def main(argv=None):
             answer, why = forge_ini_read(paths())   # M159: never a new settings file over one in its place
             if answer == "could not be read":
                 raise KeptUnread(paths()["app_ini"], why)
+        if a.cmd in ("setup", "sync", "go", "backup"):      # M259: nothing is written in a forge that is to go back
+            owed = way_back_owed(paths(), load_state(paths()))
+            if owed:
+                say(f"Stopped: {owed}. {a.cmd} changed nothing.")
+                return 2
         return a.fn(a)
     except DoorShut as e:
         say(str(e))

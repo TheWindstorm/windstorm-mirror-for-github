@@ -12926,6 +12926,51 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(forge_version(w), "28.4.0")
 
+    def test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back(self):
+        """M259 (read in the code, 2026-12-13, while M103 was built): with an upgrade's way back owed, the new forge may
+        run on, and a sync would copy into a database the way back then replaces. sync (the timer's too), go, setup
+        and backup stop before they change anything and name the one next step; status shows it as a problem."""
+        def tree(p):
+            """Every file of the skill's and its bytes; the new forge is held still, so it writes none of them."""
+            return {f: fread_bytes(f) for d in (p["data"], p["conf"]) for r, _, names in os.walk(d)
+                    for f in (os.path.join(r, n) for n in names) if os.path.isfile(f) and not os.path.islink(f)}
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w = x.w
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            self.assertIn("Until the way back is made, sync, go, setup and backup do nothing.", out)
+            w.gh.commit("someone/alpha", {"a": b"2"})               # something for a sync to copy
+            asked, before = len(w.gh.log), tree(w.p)
+            out_dir = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(out_dir)
+            words = ("the upgrade of the forge from Gitea 28.3.0 to 28.4.0 failed, and the way back is not made yet; the "
+                     f"database as it was before the upgrade is kept in {x.kept}. The one next step: run upgrade-forge "
+                     f"again, which makes the way back first: {mirror.own_command(w.p, 'upgrade-forge')}")
+            for cmd in (["sync"], ["sync", "--from-timer"], ["sync", "--announce"], ["go"], ["setup"],
+                        ["setup", "--new-password"], ["backup", out_dir]):
+                rc, out = quiet(mirror.main, cmd)
+                self.assertEqual(rc, 2, (cmd, out))
+                self.assertIn(f"Stopped: {words}. {cmd[0]} changed nothing.", out, cmd)
+                now = tree(w.p)
+                self.assertEqual(sorted(now), sorted(before), cmd)
+                self.assertEqual([f for f in now if now[f] != before[f]], [], cmd)
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked while the way back was owed")
+            self.assertEqual(os.listdir(out_dir), [])
+            x.let_go()
+            rc, out = status()
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"\nproblem: {words}\n", out)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])         # the way back is made, and all work as ever
+            self.assertIn("The old forge, Gitea 28.3.0, is back", out)
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("1 copied now", out)
+            self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+            self.assertNotIn("way back", status()[1])
+            rc, out = quiet(mirror.main, ["backup", out_dir])
+            self.assertEqual(rc, 0, out)
+
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:
             src = fread(SCRIPT)
