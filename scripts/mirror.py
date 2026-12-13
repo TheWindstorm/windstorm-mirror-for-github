@@ -2813,6 +2813,35 @@ def systemd_off(p, only=None):
     return seen
 
 
+def forge_off_again():
+    """M256 (G1.37, read in the code 2026-12-12, not seen): uninstall has taken the unit files and systemd has read its
+    units again; the forge's service is read once more. Something systemd does not name (a script or a timer of the
+    person's own) may have started it between the read that said stopped and this one. Where it runs it is told to
+    stop again: with its file gone, a start by its name finds no unit any more ("Unit windstorm-mirror-forge.service
+    not found.", seen 2026-12-13 on systemd 255, a stock Ubuntu 24.04 guest). Gives (whether it had been started
+    again, "" once it reads stopped, or what stands in the way in words)."""
+    state, said = unit_state(SERVICE)
+    if state in ("inactive", "failed"):
+        return False, ""
+    unread = "whether the forge's service runs now could not be read (systemctl --user answered {})"
+    if state is None:
+        return False, unread.format(said)
+    SYSTEMD_STOP_SAID.pop(SERVICE, None)
+    stop_said(SERVICE, run(["systemctl", "--user", "stop", SERVICE]))
+    start = time.monotonic()
+    while True:
+        state, said = unit_state(SERVICE)
+        if state in ("inactive", "failed"):
+            return True, ""
+        if state is None:
+            return True, unread.format(said)
+        if time.monotonic() - start >= SYSTEMD_WAIT:
+            own = SYSTEMD_STOP_SAID.get(SERVICE)
+            return True, (f"systemd still had the forge's service {state} {time.monotonic() - start:.0f} s after it was "
+                          "told to stop it once more" + (f" (systemctl's own words: {own})" if own else ""))
+        time.sleep(0.2)
+
+
 def unit_enabled(unit):
     """Whether systemd starts a unit by itself at a restart, read now (`systemctl --user is-enabled`), three
     answers: 'on' for "enabled", 'off' for "disabled", and None for any other answer, with systemd's own word, said
@@ -7095,6 +7124,23 @@ def cmd_uninstall(args):
                     continue                    # M150: named on its own below, and left byte for byte; M163: named
                 take_service_file(p, f, removed, left_service)
             run(["systemctl", "--user", "daemon-reload"])
+            # M256 (G1.37): read once more before anything else goes; no copy goes under a forge that runs
+            started, stands = forge_off_again() if only is None or None in only else (False, "")
+            if stands:
+                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                say("Not now: " + ("something on this computer started the forge again after it was stopped, and "
+                                   if started else "") + stands + ". "
+                    + (f"Gone: {', '.join(removed)}. Nothing else was removed" if removed else "Nothing was removed")
+                    + ": the forge's program, the settings, the keys and every copy are where they were.\n"
+                    + ("To go on leaving: first find what starts the forge again (a service, a timer or a script on this "
+                       f"computer that is not the skill's) and take that off.\nThen run uninstall again: {again}" if started
+                       else f"To go on leaving: run uninstall again: {again}")
+                    + "\nTo have the mirror running as before instead, run setup again, which keeps every copy: "
+                    + setup_again(p))
+                return 3
+            if started:
+                say("Something on this computer started the forge again while uninstall took its service files. It was "
+                    "stopped again before anything else went.")
             # M163 and M186 (the maintainer's rulings of 11-26): one sentence of lingering for
             # every road, from uninstall_linger; what is left running as another copy's keeps lingering on, and the
             # record of it is kept for a later uninstall

@@ -4114,7 +4114,7 @@
    "issue": "#339",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G1_37_a_forge_started_while_the_unit_files_go_is_stopped_before_anything_else_goes",
    "stand_in": "the service manager (a start, by something it does not name, that falls between the first read after the stop and the removal of the unit files)",
    "moved_why": "",
    "id": "M256",

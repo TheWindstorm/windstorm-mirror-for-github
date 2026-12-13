@@ -601,6 +601,9 @@ class Home:
         # inactive before the forge runs again (M254: the instant between the two; read in the code, not seen).
         self.started_again, self.main_pid, self.upheld_by, self.upheld_late = None, 2162, "", False
         self.stopped_reads, self.gap = 0, 0
+        # M256 (MADE UP, read in the code): at_reload, when set, is called once as `systemctl --user daemon-reload` comes:
+        # a start by something systemd does not name, after the forge read stopped and before its unit is gone.
+        self.at_reload = None
         # G1.24: the user manager's bus (busctl), answering from the unit files on disk as sd_standin_unit reads them.
         # bus_answer: (code, stdout) every busctl call answers instead, when set; bus_starts: the start lines every
         # ExecStart read gives instead, when set (a manager that parsed something other than what was meant).
@@ -893,6 +896,9 @@ class Home:
                     # RECORDED on systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26): after uninstall's
                     # daemon-reload, a unit whose file is of mode 000 is no longer held (load=not-found)
                     self.bus_loaded.clear()
+                    if self.at_reload:              # M256: what happened just before it, once
+                        at, self.at_reload = self.at_reload, None
+                        at()
                 if verb[:1] in (["enable"], ["start"]) and ("--now" in cmd or verb[0] == "start"):
                     self.units_up |= set(verb[1:])
                 elif verb[:1] in (["disable"], ["stop"]) and ("--now" in cmd or verb[0] == "stop"):
@@ -2159,6 +2165,99 @@ class G1(unittest.TestCase):
                 self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
         finally:
             mirror.system = saved
+
+    def test_G1_37_a_forge_started_while_the_unit_files_go_is_stopped_before_anything_else_goes(self):
+        """M256 (read in the code 2026-12-12, not seen): a start that falls between the read that says stopped and the
+        removal of the forge's unit, from something systemd does not name, left a forge running behind "Gone now",
+        and with --delete-copies the copies went under it. The forge is read once more there. (a) it runs: it is
+        stopped again before anything else goes, and uninstall goes on to its end, 0. (b) that stop does not hold, or
+        (c) the read is not answered: nothing else goes, no copy is touched, the number is not asked, "Gone now" is
+        not said, it ends 3, and its step as printed ends 0 once nothing stands in the way."""
+        saved, saved_wait = mirror.system, mirror.SYSTEMD_WAIT
+        mirror.system, mirror.SYSTEMD_WAIT = lambda: ("linux", "x86_64"), 1
+        find = ("first find what starts the forge again (a service, a timer or a script on this computer that is not the "
+                "skill's) and take that off.")
+        try:
+            for case in ("stopped again", "the stop does not hold", "not read"):
+                for flags in ([], ["--delete-copies"]):
+                    with self.subTest(case=case, flags=flags), Home() as h:
+                        p = mirror.paths()
+                        os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                        self.assertTrue(mirror.install_service(p)[0])
+                        self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                        for x in (p["script"], p["bin"], p["settings"], p["state"]):
+                            mirror.write_file(x, "{}\n")
+                            mirror.claim(x)
+                        copy = os.path.join(p["forge"], "data", "gitea-repositories", "mirror", "a.git", "HEAD")
+                        os.makedirs(os.path.dirname(copy))
+                        mirror.write_file(copy, "ref: refs/heads/main\n")
+                        units = [p["unit"]] + [os.path.join(os.path.dirname(p["unit"]), mirror.SYNC_UNIT + x)
+                                               for x in (".service", ".timer")]
+                        h.units_up |= {mirror.SERVICE, mirror.SYNC_UNIT + ".timer"}
+                        there = []
+                        def starts():
+                            self.assertFalse([u for u in units if os.path.lexists(u)], "a unit file stood still")
+                            self.assertNotIn(mirror.SERVICE, h.units_up)
+                            there.extend(x for x in (p["script"], p["bin"], p["settings"], copy) if os.path.exists(x))
+                            if case == "not read":
+                                h.show_answer = (1, "")
+                                return
+                            h.units_up.add(mirror.SERVICE)
+                            h.main_pid += 483
+                            if case == "the stop does not hold":
+                                h.stop_reads = 10 ** 6
+                        h.at_reload = starts
+                        asked = len(h.calls)
+                        step = mirror.own_command(p, "uninstall", *flags)
+                        terminal, sys.stdin = sys.stdin, AtTerminal("no number\n")
+                        try:
+                            rc, out = quiet(mirror.main, ["uninstall", *flags])
+                        finally:
+                            sys.stdin = terminal
+                        self.assertEqual(there, [p["script"], p["bin"], p["settings"], copy])
+                        verbs = [c[2:] for c in h.calls[asked:] if c[:2] == ["systemctl", "--user"]]
+                        after = verbs[verbs.index(["daemon-reload"]) + 1:]
+                        self.assertEqual(after[0], ["show", mirror.SERVICE, "-p", "ActiveState"])
+                        self.assertEqual(["stop", mirror.SERVICE] in after, case != "not read")
+                        if case == "stopped again":
+                            self.assertNotIn(mirror.SERVICE, h.units_up, "the forge runs")
+                            self.assertIn("Something on this computer started the forge again while uninstall took its service "
+                                          "files. It was stopped again before anything else went.\n", out)
+                            self.assertLess(out.index("It was stopped again"), out.index("Gone now"))
+                            self.assertFalse(os.path.exists(p["script"]) or os.path.exists(p["bin"]), out)
+                            if flags:
+                                self.assertLess(out.index("It was stopped again"), out.index("type the number"))
+                            else:
+                                self.assertEqual(rc, 0, out)
+                            self.assertTrue(os.path.exists(copy), out)
+                            continue
+                        self.assertEqual(rc, 3, out)
+                        self.assertNotIn("Gone now", out)
+                        self.assertNotIn("type the number", out)
+                        for x in (p["script"], p["bin"], p["settings"], copy):
+                            self.assertTrue(os.path.exists(x), x)
+                        lines = out.splitlines()
+                        lines = lines[[i for i, l in enumerate(lines) if l.startswith("Not now: ")][0]:]
+                        self.assertEqual(lines[0], "Not now: " + (
+                            "something on this computer started the forge again after it was stopped, and systemd still had the "
+                            "forge's service deactivating 1 s after it was told to stop it once more" if case != "not read" else
+                            "whether the forge's service runs now could not be read (systemctl --user answered code 1)")
+                            + f". Gone: {', '.join(units)}. Nothing else was removed: the forge's program, the settings, the "
+                            "keys and every copy are where they were.")
+                        self.assertEqual(lines[1:-1], [f"To go on leaving: {find}", f"Then run uninstall again: {step}"]
+                                         if case != "not read" else [f"To go on leaving: run uninstall again: {step}"])
+                        self.assertEqual(lines[-1], "To have the mirror running as before instead, run setup again, which keeps "
+                                         f"every copy: {mirror.setup_again(p)}")
+                        h.stopping.clear()
+                        h.stop_reads, h.show_answer = 0, None
+                        h.units_up.discard(mirror.SERVICE)
+                        if not flags:
+                            rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                            self.assertEqual(rc, 0, out)
+                            self.assertFalse(os.path.exists(p["script"]) or os.path.exists(p["bin"]), out)
+                            self.assertTrue(os.path.exists(copy))
+        finally:
+            mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
 
     def test_G1_16_on_a_mac_with_no_login_session_setup_says_so_in_the_persons_words(self):
         """M58 (a Mac test account, 2026-11-23): setup over ssh into an account that is not logged in at the Mac's
