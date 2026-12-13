@@ -16,6 +16,7 @@ import random
 import re
 import shutil
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -1360,19 +1361,17 @@ class G1(unittest.TestCase):
             self.assertEqual(rc, 2, out)
             self.assertTrue(out.strip().endswith(f"then run setup again: setup, with the options you gave it {note}"), out)
             self.assertNotIn("a`b", out)
-        with Home(linger="yes") as h:
-            p = mirror.paths()
-            os.makedirs(os.path.join(p["forge"], "data"))
-            for f in (os.path.join(p["forge"], "data", "gitea.db"), os.path.join(p["data"], mirror.MADE_RECORD)):
-                with open(f, "wb"):
-                    pass                                             # a mirror is there, its record lost: 0 bytes
-            rc, out = h.setup("--from", unshown)
-            self.assertEqual(rc, 2, out)
-            self.assertIn(f"{mirror.USE_FOLDER_STEP}setup, with --use-this-folder and the other options you gave it "
-                          f"{note}\n", out)
-            self.assertNotIn("a`b", out)
-            rc, out = h.setup("--from", unshown, "--use-this-folder")      # the words, taken: past that stop
-            self.assertNotIn(mirror.USE_FOLDER_STEP, out)
+        with open(unshown, "wb") as f:
+            f.write(b"x")
+        if mirror.system()[0] != "darwin":                       # lingering is systemd's question; a Mac never asks it
+            with Home(linger="no", enable_linger_ok=True) as h:
+                rc, out = h.setup("--from", unshown, choose=False)
+                self.assertEqual(rc, 2, out)
+                for answer in ("--linger", "--no-linger"):
+                    self.assertIn(f": setup, with {answer} and the other options you gave it {note}", out)
+                self.assertNotIn("a`b", out)
+                rc, out = h.setup("--from", unshown, "--no-linger")        # the words, taken: past that stop
+                self.assertIn("That file is not a backup of this skill.", out)
 
     def test_G1_32_setups_own_arguments_last_one_run_only(self):
         """M246 (by the maintainer's ruling of 2026-12-11, on the leak found in the first build of this row): setup's own arguments
@@ -10212,6 +10211,13 @@ class G7(unittest.TestCase):
             shut = os.path.join(folder, "shut.tar.gz")
             shutil.copy(other, shut)
             os.chmod(shut, 0)
+            listing = os.path.join(folder, "listing.tar.gz")      # what this skill's backup holds, by its listing
+            os.makedirs(os.path.join(folder, "skill"))
+            with open(os.path.join(folder, "skill", "state.json"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            with tarfile.open(listing, "w:gz") as tf:
+                tf.add(other, arcname="gitea-dump.tar.gz")
+                tf.add(os.path.join(folder, "skill"), arcname="skill")
             fetched = []
             saved = mirror.fetch_forge
             mirror.fetch_forge = lambda *a, **k: fetched.append(a) or saved(*a, **k)
@@ -10238,33 +10244,20 @@ class G7(unittest.TestCase):
                         self.assertNotIn(wrong, out, name)
                     self.assertEqual(fetched, [], f"{name}: Gitea was fetched before the file was read")
                     self.assertEqual(tree(h.tmp), before, f"{name}: setup --from made something before it read the file")
-                # the same with --use-this-folder, on a folder that holds a mirror whose record is lost: the folder is
-                # taken on (M158) only after the file is read, so "Nothing was changed" is true there too
-                p = mirror.paths()
-                os.makedirs(os.path.join(p["forge"], "data"))
-                for f in (os.path.join(p["forge"], "data", "gitea.db"), os.path.join(p["data"], mirror.MADE_RECORD)):
-                    with open(f, "wb"):
-                        pass
-                before = tree(h.tmp)
-                for path in (text, other, os.path.join(folder, "gone.tar.gz")):
-                    rc, out = h.setup("--from", path, "--use-this-folder")
-                    self.assertEqual(rc, 2, out)
-                    self.assertIn("Nothing was changed.", out)
-                    self.assertNotIn("Taken on again", out)
-                    self.assertEqual(tree(h.tmp), before, path)
-                    self.assertEqual(fread_bytes(os.path.join(p["data"], mirror.MADE_RECORD)), b"", path)
+                # a system this release pins no Gitea for (a Linux computer on ARM, say) stops before the first write too
+                pins, mirror.PINS = mirror.PINS, {}
+                try:
+                    with self.assertRaises(SystemExit) as stop:
+                        h.setup("--from", listing)
+                finally:
+                    mirror.PINS = pins
+                self.assertIn("Nothing was changed.", str(stop.exception))
+                self.assertEqual((fetched, tree(h.tmp)), ([], before))
             finally:
                 mirror.fetch_forge = saved
                 os.chmod(shut, 0o600)
             for path in (text, other):
                 self.assertEqual(mirror.backup_wrong(path)[0], "not a backup", path)
-            listing = os.path.join(folder, "listing.tar.gz")      # what this skill's backup holds, by its listing
-            os.makedirs(os.path.join(folder, "skill"))
-            with open(os.path.join(folder, "skill", "state.json"), "w", encoding="utf-8") as f:
-                f.write("{}\n")
-            with tarfile.open(listing, "w:gz") as tf:
-                tf.add(other, arcname="gitea-dump.tar.gz")
-                tf.add(os.path.join(folder, "skill"), arcname="skill")
             self.assertEqual(mirror.backup_wrong(listing), (None, ""))
         # A file with a backup's listing whose record cannot be used: found only after setup's first writes, so it is
         # said as that, with what stays here, never as "Nothing was changed"; uninstall takes what stays off
@@ -10280,6 +10273,213 @@ class G7(unittest.TestCase):
             self.assertFalse(os.path.exists(p["app_ini"]), out)
             self.assertEqual(quiet(mirror.main, ["uninstall"])[0], 0)
             self.assertFalse(os.path.exists(p["bin"]))
+        # no port for the forge is found only after setup's first writes: never "Nothing was changed" there
+        start, free = mirror.short_lived_start, mirror.port_is_free
+        try:
+            for hi, is_free in ((mirror.PORT_FLOOR + 100, free), (32768, lambda port: False)):
+                mirror.short_lived_start, mirror.port_is_free = (lambda hi=hi: hi), is_free
+                with self.assertRaises(SystemExit) as stop:
+                    mirror.free_port()
+                self.assertIn("the forge was given none", str(stop.exception))
+                self.assertNotIn("Nothing was changed", str(stop.exception))
+        finally:
+            mirror.short_lived_start, mirror.port_is_free = start, free
+
+    def older_backup_and_a_copy_only_the_mirror_holds(self, w):
+        """A backup made while the mirror held alpha, then beta copied too, and the forge stopped: (the backup, and a
+        read of the forge's database: its bytes' sum and the copies it knows)."""
+        w.gh.add_repo("someone", "alpha")
+        w.gh.commit("someone/alpha", {"a": b"1"})
+        self.assertEqual(w.key_set()[0], 0)
+        self.assertEqual(w.first_sync()[0], 0)
+        folder = tempfile.mkdtemp(prefix="wsm-bk-")
+        TEMPS.append(folder)
+        self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+        w.gh.add_repo("someone", "beta")
+        w.gh.commit("someone/beta", {"b": b"1"})
+        self.assertEqual(w.sync()[0], 0)
+        stop_forge(w.home)
+        db = os.path.join(w.p["forge"], "data", "gitea.db")
+
+        def read():
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                names = [x[0] for x in con.execute("select name from repository order by name")]
+            finally:
+                con.close()
+            return hashlib.sha256(fread_bytes(db)).hexdigest(), names
+        self.assertEqual(read()[1], ["someone--alpha", "someone--beta"])
+        return os.path.join(folder, os.listdir(folder)[0]), read
+
+    def test_G7_11_a_backup_is_never_written_over_a_mirror_that_is_there(self):
+        """M277 (run 2026-12-13 on 0.1.2's code before its tag; 0.1.0 and 0.1.1 have the same): with state.json gone,
+        setup --from wrote an older backup's database over the mirror's, so a copy made since was no longer known to
+        the forge. It stops before its first write, the database's bytes the same; each road it names is taken as
+        printed. A restore that broke off goes on with --from, by its own mark."""
+        def steps(out):
+            return [x.split(": ", 1)[1] for x in out.splitlines() if x.startswith("tell the person ")]
+
+        def argv(step):
+            return shlex.split(step[step.index("python3 -I "):])[3:]
+
+        # 1. both records gone: the step leaves --from out and says so; --from stops with --use-this-folder too
+        with World(self) as w:
+            backup, read = self.older_backup_and_a_copy_only_the_mirror_holds(w)
+            was, made = read(), os.path.join(w.p["data"], mirror.MADE_RECORD)
+            os.remove(w.p["state"])
+            os.remove(made)
+            rc, out = w.home.setup("--from", backup)
+            self.assertEqual((rc, read()), (2, was), out)
+            told = steps(out)
+            self.assertEqual(len(told), 4, out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger", "--use-this-folder"])
+            self.assertIn("leaves --from out, which would write the backup over this mirror", told[1])
+            rc, out = w.home.setup("--from", backup, "--use-this-folder")
+            self.assertEqual((rc, read(), os.path.lexists(made)), (2, was, False), out)
+            self.assertIn("Nothing was changed", out)
+            self.assertNotIn("Taken on again", out)
+            told = steps(out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger", "--use-this-folder"])
+            # road two, as printed: uninstall, then the restore into a home of its own; the old copies stay
+            self.assertEqual(argv(told[1]), ["uninstall"])
+            rc, out = quiet(mirror.main, argv(told[1]))
+            self.assertEqual((rc, read()), (0, was), out)
+            os.environ["WSM_HOME"] = os.path.join(w.home.tmp, "of its own")
+            try:
+                rc, out = restore_with_the_forge_answering(w.home, backup, argv(told[2]))
+                self.assertEqual(rc, 0, out)
+                self.assertIn("1 copies are back", out)
+            finally:
+                os.environ["WSM_HOME"] = w.home.env["WSM_HOME"]
+            self.assertEqual(read(), was)
+
+        # 2. state.json alone gone: the same stop, with no other option given; then road one, as printed
+        with World(self) as w:
+            backup, read = self.older_backup_and_a_copy_only_the_mirror_holds(w)
+            was, port = read(), mirror.load_state(w.p)["port"]
+            os.remove(w.p["state"])
+            rc, out = w.home.setup("--from", backup)
+            self.assertEqual((rc, read()), (2, was), out)
+            self.assertFalse(os.path.exists(w.p["state"]))
+            told = steps(out)
+            self.assertEqual(argv(told[0]), ["setup", "--linger"])
+            for text in ('{"port"', '{"restoring": {}, "port": %d}' % port):     # not whole; and a mark beside a port
+                with open(w.p["state"], "w", encoding="utf-8") as f:
+                    f.write(text)
+                rc, out = w.home.setup("--from", backup)
+                self.assertEqual((rc, read()), (2, was), out)
+                self.assertIn("could not be read" if text.endswith('"') else "already has a forge of this skill", out)
+            os.remove(w.p["state"])
+            rc, out = quiet(mirror.main, argv(told[0]))
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((read()[1], mirror.load_state(w.p)["port"]), (was[1], port))
+
+        # 3. a restore that broke off, at three places: its mark stands, and --from again goes to the end
+        backup = backup_of_one_copy(self)
+        for cut_at in ("data", "repos", "migrate"):
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                p = mirror.paths()
+                self.cut_restore(h, backup, cut_at)
+                st = mirror.load_state(p)
+                self.assertEqual(st["restoring"]["file"], os.path.basename(backup), cut_at)
+                self.assertNotIn("port", st)
+                self.assertTrue(mirror.holds_mirror(p), cut_at)
+                rc, out = restore_with_the_forge_answering(h, backup)
+                self.assertEqual(rc, 0, f"{cut_at}: {out}")
+                st = mirror.load_state(p)
+                self.assertTrue(st["port"])
+                self.assertNotIn("restoring", st)
+
+        # 4. after a broken-off restore, plain setup drops the mark before it writes: cut right there, --from stops
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            self.cut_restore(h, backup, "migrate")
+            real = mirror.fetch_forge
+
+            def cut(*a, **k):
+                raise KeyboardInterrupt
+            mirror.fetch_forge = cut
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    h.setup()
+            finally:
+                mirror.fetch_forge = real
+            self.assertNotIn("restoring", mirror.load_state(p))
+            db = fread_bytes(os.path.join(p["forge"], "data", "gitea.db"))
+            rc, out = h.setup("--from", backup)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("holds a mirror already", out)
+            self.assertEqual(fread_bytes(os.path.join(p["forge"], "data", "gitea.db")), db)
+
+        # 5. whether a mirror is there could not be read: never taken for "none there"
+        with Home(linger="yes") as h:
+            p = mirror.paths()
+            real = mirror.entry_there
+            mirror.entry_there = lambda f: None if f == p["app_ini"] else real(f)
+            try:
+                said = mirror.restore_over_stop(p, {"restoring": {"file": "x"}})
+            finally:
+                mirror.entry_there = real
+            self.assertIn("could not be read, and setup --from would write the backup over one. Nothing was changed.", said)
+
+    def cut_restore(self, h, backup, at):
+        """setup --from broken off (as by Ctrl-C) after it copied the dump's `at` folder, or before migrate."""
+        copy, gitea = shutil.copytree, mirror.gitea
+
+        def cut_copy(src, *a, **k):
+            r = copy(src, *a, **k)
+            if k.get("dirs_exist_ok") and os.path.basename(src) == at:
+                raise KeyboardInterrupt
+            return r
+
+        def cut_gitea(*a, **k):
+            raise KeyboardInterrupt
+        mirror.shutil.copytree = cut_copy
+        if at == "migrate":
+            mirror.gitea = cut_gitea
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                h.setup("--from", backup)
+        finally:
+            mirror.shutil.copytree, mirror.gitea = copy, gitea
+
+    def test_G7_12_the_dry_run_of_a_restore_changes_nothing(self):
+        """M278 (run 2026-12-13): setup --from FILE --dry-run made the whole restore, the forge's data, its service and
+        the timer. It makes each stop a restore makes, then says what a restore would do, and writes nothing."""
+        def tree(root):
+            return {os.path.relpath(os.path.join(top, x), root): 
+                hashlib.sha256(fread_bytes(os.path.join(top, x))).hexdigest() if x in names else "dir"
+                for top, dirs, names in os.walk(root) for x in dirs + names}
+        backup = backup_of_one_copy(self)
+        with Home(linger="no", enable_linger_ok=True) as h:
+            p, before = mirror.paths(), tree(h.tmp)
+            real = mirror.fetch_forge
+
+            def never(*a, **k):
+                raise AssertionError("the dry run fetched Gitea")
+            mirror.fetch_forge = never
+            try:
+                rc, out = h.setup("--from", backup, "--dry-run", choose=False)
+            finally:
+                mirror.fetch_forge = real
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(tree(h.tmp), before)
+            self.assertIn("nothing is changed", out)
+            for would in ("download Gitea", f"bring back the forge, its copies and its settings from {backup}",
+                          f"copy this script to {p['script']}", "install the forge as your own service"):
+                self.assertIn(f"Setup would {would}", out)
+            self.assertNotIn("Restored from", out)
+            for verb in ("enable", "start", "daemon-reload", "bootstrap", "enable-linger"):
+                self.assertFalse([c for c in h.calls if verb in c], verb)
+            rc, out = h.setup("--from", os.path.join(h.tmp, "gone"), "--dry-run", choose=False)
+            self.assertEqual((rc, tree(h.tmp)), (2, before), out)
+            self.assertIn("There is no file at", out)
+            os.makedirs(os.path.join(p["forge"], "data"))               # a mirror is there: the dry run stops as well
+            before = tree(h.tmp)
+            rc, out = h.setup("--from", backup, "--dry-run", choose=False)
+            self.assertEqual((rc, tree(h.tmp)), (2, before), out)
 
     def test_G7_4_restore_says_back_and_runs_only_from_what_the_forge_answered(self):
         """M88 (rule 24): restore's lines are read from the forge at that moment. Each thing is taken away in turn
