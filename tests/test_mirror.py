@@ -10478,8 +10478,11 @@ class G7(unittest.TestCase):
             self.assertIn("There is no file at", out)
             os.makedirs(os.path.join(p["forge"], "data"))               # a mirror is there: the dry run stops as well
             before = tree(h.tmp)
-            rc, out = h.setup("--from", backup, "--dry-run", choose=False)
+            # past the stop for a folder that is not the skill's, so it is this restore's own stop that is read
+            rc, out = h.setup("--from", backup, "--dry-run", "--use-this-folder", choose=False)
             self.assertEqual((rc, tree(h.tmp)), (2, before), out)
+            self.assertNotIn("Setup would", out)
+            self.assertIn(f"Stopped: {p['data']} holds a mirror already", out)
 
     def test_G7_4_restore_says_back_and_runs_only_from_what_the_forge_answered(self):
         """M88 (rule 24): restore's lines are read from the forge at that moment. Each thing is taken away in turn
@@ -15338,7 +15341,7 @@ class G6Words(unittest.TestCase):
                         mine.add("HardStop")                  # says a HardStop's words: every raise is checked
                     built |= mine
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
-                               "HardStop", "<other>",
+                               "HardStop", "<other>", "<over>",
                                "door_line", "<bus>", "systemd_not_now"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
@@ -15363,6 +15366,7 @@ class G6Words(unittest.TestCase):
         for fn in ("other_install_stop", "home_is_not_ours", "bus_floor",  # G9.12, G1.24: each stop it returns
                    "kept_step", "folders_floor", "root_door",              # the three answers (M151, M154-M159),
                                                                            # M167, M177
+                   "restore_over_stop",                                    # M277: a restore onto a mirror that is there
                    "systemd_not_now"):                                     # M107: a Linux "Not now" after systemd calls
             for r in ast.walk(funcs[fn]):
                 if isinstance(r, ast.Return) and r.value is not None and words(r.value):
@@ -15385,7 +15389,7 @@ class G6Words(unittest.TestCase):
                 "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
-                                         "<other>", "door_line", "<bus>", "kept_step", "kept_stop_words",
+                                         "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "lock_unread"},
                          set(),
                          "a stop line is built from something this test does not check")
