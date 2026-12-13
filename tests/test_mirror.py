@@ -14219,7 +14219,7 @@ class G9(unittest.TestCase):
         src = fread_bytes(SCRIPT)
         line = lambda v: f'VERSION = "{v}"'.encode()
         self.assertEqual(src.count(b"\n" + line(mirror.VERSION) + b"\n"), 1)
-        newer = src.replace(line(mirror.VERSION), line(new))
+        newer, newest = src.replace(line(mirror.VERSION), line(new)), src.replace(line(mirror.VERSION), line("9.9.10"))
 
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
@@ -14231,6 +14231,12 @@ class G9(unittest.TestCase):
             ver = os.path.join(conf, "plugins", "cache", "thewindstorm", mirror.PLUGIN, new)
             file, settings = os.path.join(ver, "scripts", "mirror.py"), os.path.join(conf, "settings.json")
             whole, clean = fread_bytes(p["script"]), mirror.load_json(p["state"], {})
+
+            def held(data=None):
+                """The copy in place by its name here: a failed comparison of two such files, byte by byte, never ends."""
+                data = fread_bytes(p["script"]) if data is None else data
+                return {whole: "the old one", newer: "the new one"}.get(data) or (
+                    "setup's" if data == newest else f"another file, {len(data)} bytes")
 
             def put(path, what):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -14268,11 +14274,11 @@ class G9(unittest.TestCase):
             self.assertEqual(said()[:2], (0, [f"note: the plugin holds version {new}, and the syncs run {mirror.VERSION}: the "
                                               "next timed sync puts it in their copy's place by itself"]))
             rc, out = run_as_installed("sync")                                  # a sync run by hand is only a sync
-            self.assertEqual((rc, fread_bytes(p["script"])), (0, whole), out)
+            self.assertEqual((rc, held()), (0, "the old one"), out)
             rc, out = timed()
             self.assertEqual(rc, 0, out)
             self.assertIn(f"The copy the syncs run went from {mirror.VERSION} to {new}, after an update of the plugin.", out)
-            self.assertEqual(fread_bytes(p["script"]), newer)
+            self.assertEqual(held(), "the new one")
             ran = subprocess.run([sys.executable, "-I", p["script"], "--version"], capture_output=True, encoding="utf-8")
             self.assertIn(new, ran.stdout)
             self.assertEqual(os.stat(p["script"]).st_mode & 0o777, 0o644)
@@ -14288,11 +14294,11 @@ class G9(unittest.TestCase):
             world([row], on=None)
             put(os.path.join(proj, ".claude", "settings.json"), {"enabledPlugins": {key: True}})
             timed()
-            self.assertEqual(fread_bytes(p["script"]), newer)
+            self.assertEqual(held(), "the new one")
             world([row], on=True)
             put(os.path.join(proj, ".claude", "settings.local.json"), {"enabledPlugins": {key: False}})
             timed()
-            self.assertEqual(fread_bytes(p["script"]), whole)
+            self.assertEqual(held(), "the old one")
 
             # each condition failing alone: nothing is changed, the sync's own result stands, and status says why
             step = f"run setup with that version, which puts it there and keeps every copy: python3 -I {shlex.quote(file)} setup"
@@ -14373,7 +14379,7 @@ class G9(unittest.TestCase):
                     rc, out = timed()
                     self.assertEqual(rc, 0, out)
                     self.assertNotIn("The copy the syncs run", out)
-                    self.assertEqual(fread_bytes(p["script"]), whole)
+                    self.assertEqual(held(), "the old one")
                     rc, lines, out = said()
                     self.assertEqual((rc, len(lines)), (code, 1), out)
                     if want:
@@ -14387,7 +14393,7 @@ class G9(unittest.TestCase):
                 with self.subTest(version=v):
                     world(data=src.replace(line(mirror.VERSION), line(v)))
                     timed()
-                    self.assertEqual((fread_bytes(p["script"]), said()[:2]), (whole, (0, [])))
+                    self.assertEqual((held(), said()[:2]), ("the old one", (0, [])))
 
             # what fails only when it is done: the old copy whole, the reason kept, and one step
             def refused(src_, dst):
@@ -14402,7 +14408,7 @@ class G9(unittest.TestCase):
                     real = os.replace
                     with mock.patch.object(os, "replace", lambda a, b: over(a, b) if over and b == p["script"] else real(a, b)):
                         rc, out = timed()
-                    self.assertEqual((rc, fread_bytes(p["script"])), (0, whole), out)
+                    self.assertEqual((rc, held()), (0, "the old one"), out)
                     self.assertIn(f"The copy the syncs run stays at {mirror.VERSION}: version {new}, which the plugin holds, could "
                                   f"not be put in its place ({why}). Nothing was changed.", out)
                     at = mirror.local_time(mirror.load_json(p["state"], {})["follow_failed"]["at"])
@@ -14423,12 +14429,12 @@ class G9(unittest.TestCase):
             world()
             with mock.patch.object(mirror, "sync", lambda p_, a_: 1):
                 self.assertEqual(timed()[0], 1)
-            self.assertEqual(fread_bytes(p["script"]), newer)
+            self.assertEqual(held(), "the new one")
             world()
             self.assertTrue(mirror.take_lock(p)[0])
             self.assertEqual(run_as_installed("sync", "--from-timer")[0], 3)
             mirror.drop_lock(p)
-            self.assertEqual(fread_bytes(p["script"]), whole)
+            self.assertEqual(held(), "the old one")
 
             # not marked enabled, and status run from the plugin: the reason stands beside M269's line, which is the problem
             world(on=False)
@@ -14443,7 +14449,6 @@ class G9(unittest.TestCase):
             # setup's copy and the follow's, in each order: one whole file of a known version, and status names it. Setup
             # runs from a folder of its own with a release newer still; where it must wait, it is another process
             mine = os.path.join(w.home.tmp, "clone", "scripts", "mirror.py")
-            newest = src.replace(line(mirror.VERSION), line("9.9.10"))
             part = p["script"] + mirror.FOLLOW_PART
             real_run, real_replace, real_copy, seen = mirror.run, os.replace, mirror.copy_whole, []
 
@@ -14477,7 +14482,7 @@ class G9(unittest.TestCase):
                     self.assertEqual(c.stdout.readline(), b"there\n")
                     with self.assertRaises(subprocess.TimeoutExpired):     # it waits for the follow's rename
                         c.wait(1)
-                    self.assertEqual(fread_bytes(p["script"]), whole)
+                    self.assertEqual(held(), "the old one")
                 return real_replace(a, b)
 
             for name, over, said_ in (
@@ -14492,14 +14497,14 @@ class G9(unittest.TestCase):
                         with over:
                             self.assertEqual(mirror.follow_put(p, what), said_)
                         if name == "after the rename":
-                            self.assertEqual(fread_bytes(p["script"]), newer)
+                            self.assertEqual(held(), "the new one")
                             setup()
                         for c in waits:
                             with c:
                                 self.assertEqual(c.wait(30), 0)
                         waits.clear()
-                        self.assertEqual(running.read(), whole)
-                    self.assertEqual(fread_bytes(p["script"]), newest)
+                        self.assertEqual(held(running.read()), "the old one")
+                    self.assertEqual(held(), "setup's")
                     self.assertIn("the syncs run version 9.9.10 of this skill", quiet(mirror.main, ["status"])[1])
             self.assertEqual(seen, [1, 1])                              # setup's own copy, each time under that lock
             lines = src.decode("utf-8").splitlines()                    # and so is the one `setup --from` makes
@@ -14524,19 +14529,19 @@ class G9(unittest.TestCase):
             self.assertEqual(fread_bytes(part), b"half")
             self.assertEqual(mirror.not_ours(p), [])
             timed()
-            self.assertEqual((fread_bytes(p["script"]), os.path.lexists(part)), (newer, False))
+            self.assertEqual((held(), os.path.lexists(part)), ("the new one", False))
             self.assertNotIn(part, mirror.read_made(p)[0])
             world()
             put(part, b"a person's own")
             out = run_as_installed("sync", "--from-timer")[1]
             self.assertIn(f"({part} is there, and the skill's record does not hold it). Nothing was changed.", out)
-            self.assertEqual((fread_bytes(p["script"]), fread_bytes(part)), (whole, b"a person's own"))
+            self.assertEqual((held(), fread_bytes(part)), ("the old one", b"a person's own"))
             os.remove(part)
 
             # a timed sync run by another file than the copy leaves the copy alone
             world()
             self.assertEqual(quiet(mirror.main, ["sync", "--from-timer"])[0], 0)
-            self.assertEqual(fread_bytes(p["script"]), whole)
+            self.assertEqual(held(), "the old one")
 
             # a copy from before the follow: the syncs it runs will not follow, so status says only what M269 says
             world()
