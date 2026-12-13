@@ -4259,7 +4259,7 @@
    "issue": "#360",
    "first_ship_in": "0.1.2",
    "ship_in": "0.1.2",
-   "test": "",
+   "test": "test_G6_50_the_project_being_copied_is_not_called_stopped",
    "stand_in": "the running sync (a process that has a sync's command line and holds the lock)",
    "moved_why": "",
    "id": "M274",

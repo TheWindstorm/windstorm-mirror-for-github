@@ -7248,6 +7248,51 @@ class G6(unittest.TestCase):
             rc, out = quiet(mirror.main, ["status"])
             self.assertEqual((rc, out.count(": not refreshed since ")), (1, 2), out)
 
+    def test_G6_50_the_project_being_copied_is_not_called_stopped(self):
+        """M274 (found 2026-12-13): a sync writes when it starts on a project and takes that away when the copy is done;
+        status read it as a copy cut short even while that sync was at work on it."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, lock, held = w.p, os.path.join(w.p["data"], "sync.lock"), []
+            ago = lambda seconds: mirror.stamp_of(time.time() - seconds)
+
+            def at_work(since, **more):
+                """alpha as a sync keeps it that began on it then."""
+                st = mirror.load_json(p["state"], {})
+                next(iter(st["repos"].values())).update(copying_since=ago(since), **more)
+                mirror.save_state(p, st)
+
+            def said():
+                rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if x.startswith("problem: someone/alpha")], out
+            stopped = lambda: [f"problem: someone/alpha: a copy was stopped part-way at "
+                               f"{next(iter(mirror.load_json(p['state'], {})['repos'].values()))['copying_since']}; the next sync "
+                               "does it again"]
+            try:
+                at_work(600)                                                # no sync runs: that one was cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                held.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", p["script"], "sync"]))
+                with open(lock, "w") as f:
+                    f.write(str(held[0].pid))
+                os.utime(lock, (time.time() - 1200, time.time() - 1200))
+                rc, lines, out = said()                                     # the sync that runs began on it 10 minutes ago
+                self.assertEqual((rc, lines), (0, []), out)
+                self.assertIn("2 copied, 0 behind", out)
+                at_work(1800)                                               # begun before that sync: cut short
+                self.assertEqual(said()[:2], (1, stopped()))
+                at_work(600, last_good="")                                  # its first copy: not stopped, and not there yet
+                self.assertEqual(said()[:2], (1, ["problem: someone/alpha: never copied yet"]))
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
     def test_G6_2_a_copy_that_cannot_refresh_is_never_shown_as_current(self):
         fresh = mirror.now_utc()
         good = {"last_good": fresh, "refs": {"refs/heads/main": "1" * 40}}

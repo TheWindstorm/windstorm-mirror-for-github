@@ -287,7 +287,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G6.40 | An owner in the settings with no key kept (as after a restore) is a `status` problem at once, with its one step (`key set OWNER`), and restore's sentence says so; the sync line's count stands only for owners whose list was read: none read is "nothing read from GitHub", some read names how many of how many (M92). | `test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made` |
 | G6.46 | The syncs run the copy of the tool that setup put in the skill's data folder, and an update of the plugin does not change it. status reads that copy's version and never runs it: older than the copy status runs from is a problem line with both versions and the one next step; newer is a note; not there, or not read, is said as that, with the one next step (M269). | `test_G6_46_status_names_the_version_the_syncs_run_when_it_is_not_its_own` |
 | G6.49 | A copy is called behind for its age only when no sync has read its project as unchanged, and none has refreshed it, for twice the sync interval; the time a sync takes is not counted, while it runs or after it ends (M273). | `test_G6_49_a_quiet_project_is_not_called_behind` |
-| G6.50 | While a sync runs, the project it is copying is not called stopped part-way; one begun before that sync, or with no sync at work, still is (M274). | `test_G6_50_the_project_being_copied_is_not_called_stopped` *(to build)* |
+| G6.50 | While a sync runs, the project it is copying is not called stopped part-way; one begun before that sync, or with no sync at work, still is (M274). | `test_G6_50_the_project_being_copied_is_not_called_stopped` |
 
 ### G7 Restore
 

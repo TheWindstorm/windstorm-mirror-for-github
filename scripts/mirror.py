@@ -5639,7 +5639,7 @@ def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None):
     """(current, why): G6.1 and G6.2. A copy is current only when a sync saw it current not long ago (M273), nothing
     stopped it, and the forge holds exactly the branches and tags GitHub last showed. There is no pardon. `as_of`:
     the time its age is counted to: now, or the start of a sync that runs."""
-    if rec.get("copying_since"):
+    if rec.get("copying_since") and not (as_of and epoch_of(rec["copying_since"]) >= int(as_of)):     # not the one at work
         return False, f"a copy was stopped part-way at {rec['copying_since']}; the next sync does it again"
     if rec.get("problem"):              # the reason, and since when the copy stands still (never "current")
         return False, (f"not refreshed since {rec['last_good']}; " if rec.get("last_good") else "") + rec["problem"]
