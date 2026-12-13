@@ -8643,7 +8643,7 @@ def take_data(p, removed, what, copies_line, known=(), keep=(), refused=None):
             if rec_left is not None and not any(entry_there(k) is not False for k in rec_left
                                                 if k != os.path.abspath(p["data"])):
                 os.remove(os.path.join(p["data"], MADE_RECORD))
-            if not os.listdir(p["data"]):
+            if not os.listdir(p["data"]) and not mounted_on(p["data"]):
                 os.rmdir(p["data"])
         except OSError as e:
             failed.append(e)
@@ -8682,6 +8682,9 @@ def folder_stays_line(p, before):
     except OSError as e:
         return (f"{copies} The folder of copies stays at {p['data']}; what is in it could not be read "
                 f"({type(e).__name__}).")
+    if not names:
+        return (f"{copies} The folder of copies stays at {p['data']}, with nothing in it: another folder or disk is mounted "
+                "on it, and only who mounted it takes that off.")
     said, not_theirs, changed, others = [], "what is not the skill's", False, False
     for n in names:
         e = os.path.abspath(os.path.join(p["data"], n))
@@ -8837,6 +8840,13 @@ def mounts_inside(folder):
     except OSError:
         return None
     return None if unread and not found else sorted(found)
+
+
+def mounted_on(folder):
+    """M300: whether another folder or disk is mounted on `folder` itself: the person's own choice for the mirror's
+    place, so what the skill made in it goes, and the place stays. A read that failed is not a yes."""
+    folder = os.path.realpath(folder)
+    return folder in (mounts_inside(os.path.dirname(folder)) or [])
 
 
 def no_mount_inside(path):

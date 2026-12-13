@@ -16070,8 +16070,20 @@ class G9(unittest.TestCase):
             mirror.drop_scratch(p, work)
             mirror.drop_old_copy(p)
             self.assertFalse(os.path.exists(work) or os.path.exists(kept))
-            # (4) nothing mounted any more: the same command takes the folder as before
+            # (4) the mirror's whole folder is itself the mount (a person's big disk): what the skill made goes, the
+            # place stays, and that is said; with nothing mounted any more the folder goes as before
             shutil.rmtree(at)
+            whole = os.path.join(w.home.dir, "kept beside") if hasattr(w.home, "dir") else tempfile.mkdtemp(prefix="wsm-beside-")
+            TEMPS.append(whole)
+            shutil.copytree(p["data"], os.path.join(whole, "data"), symlinks=True)
+            with mock.patch.object(mirror, "mounts_inside", lambda folder: [os.path.realpath(p["data"])] if mirror.inside(
+                    os.path.realpath(p["data"]), os.path.realpath(folder)) else []):
+                rc, out = delete("2\n")
+            self.assertEqual((rc, os.listdir(p["data"])), (0, []), out)
+            self.assertIn(f"The copies are deleted: the 2 on the disk are gone. The folder of copies stays at {p['data']}, with "
+                          "nothing in it: another folder or disk is mounted on it", out)
+            os.rmdir(p["data"])
+            os.rename(os.path.join(whole, "data"), p["data"])
             rc, out = delete("2\n")
             self.assertEqual((rc, os.path.exists(p["data"])), (0, False), out)
 
