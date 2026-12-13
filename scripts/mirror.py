@@ -4316,6 +4316,9 @@ def lock_holder(p):
         return "unknown"
 
 
+_locks_taken = set()     # the lock files this very run made: its own number in one it did not make is an older lock's
+
+
 def take_lock(p):
     """(True, note) when this sync may run; (False, why) when another one is running; (None, why) when whether the
     process the lock names still runs could not be read (M209): then the lock stays, and why ends with the step."""
@@ -4327,6 +4330,7 @@ def take_lock(p):
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as f:
                 f.write(str(os.getpid()))
+            _locks_taken.add(path)
             claim(path)
             return True, note
         except FileExistsError:
@@ -4335,19 +4339,54 @@ def take_lock(p):
                     pid = int(f.read().strip() or 0)
             except (OSError, ValueError):
                 pid = 0
-            answer, said = process_state(pid) if pid > 0 else ("gone", "")
-            if answer == "runs":
+            if pid == os.getpid():                  # no other process has this number while this run lives
+                whose, said = ("ours" if path in _locks_taken else "this run's number"), ""
+            else:
+                whose, said = process_state(pid) if pid > 0 else ("gone", "")
+                if whose == "could not be read":
+                    return None, (f"a lock names process {pid} as a running sync, and whether that process still runs "
+                                  f"could not be read ({said}), so the lock stays and this one did not start. If no "
+                                  f"process {pid} runs on this computer, remove {path}")
+                if whose == "runs":
+                    whose, said = lock_process(pid)
+            if whose == "ours":
                 return False, f"another sync is running (process {pid}); this one did not start"
-            if answer != "gone":
-                return None, (f"a lock names process {pid} as a running sync, and whether that process still runs "
-                              f"could not be read ({said}), so the lock stays and this one did not start. If no process "
-                              f"{pid} runs on this computer, remove {path}")
-            note = f"a lock left by a sync that is gone (process {pid or 'unknown'}) was taken over"
+            if whose == "could not be read":
+                return None, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
+                              f"({said}), so the lock stays and this one did not start. If process {pid} is not a run of "
+                              f"this skill, remove {path}")
+            note = (f"a lock left by a sync that is gone (process {pid or 'unknown'}"
+                    + {"another": ", a number another program has now",
+                       "this run's number": ", the number this run itself has now"}.get(whose, "") + ") was taken over")
             try:
                 os.remove(path)
             except FileNotFoundError:
                 pass
     return False, "the lock could not be taken"
+
+
+OTHERS = "another account's"     # process_state's word beside "runs", on Linux and macOS
+
+
+def lock_process(pid):
+    """M275 (G4.14): what the live process a sync lock names is, by its own command line: ("ours", ""), ("another", "")
+    or ("could not be read", why). A number goes to another program once its process has ended, so the number alone
+    never says that a sync runs. Another account's process is no run of this mirror's."""
+    if sys.platform == "win32":                     # every command stops there before a lock is read (M208)
+        return "ours", ""
+    if process_state(pid) in (("gone", ""), ("runs", OTHERS)):     # it has just ended, or is another account's
+        return "another", ""
+    try:
+        if system()[0] == "darwin":
+            args = mac_proc(pid)[2].split()
+        else:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().decode("utf-8", "replace").split("\0")
+    except (OSError, DoorUnread) as e:
+        if process_state(pid)[0] == "gone":
+            return "another", ""
+        return "could not be read", opened_why(f"/proc/{pid}/cmdline", e) if isinstance(e, OSError) else "ps gave no answer"
+    return ("ours" if any(a.endswith("mirror.py") for a in args) else "another"), ""
 
 
 def process_state(pid):
@@ -4361,8 +4400,8 @@ def process_state(pid):
         os.kill(pid, 0)
     except (ProcessLookupError, OverflowError):         # a number larger than any process's is no process
         return "gone", ""
-    except PermissionError:                             # another account's: it is there
-        return "runs", ""
+    except PermissionError:                             # it is there
+        return "runs", OTHERS
     except OSError as e:
         return "could not be read", e.strerror or str(e)
     return "runs", ""
@@ -4399,6 +4438,7 @@ def windows_process(pid, kernel=None):
 
 def drop_lock(p):
     path = os.path.join(p["data"], "sync.lock")
+    _locks_taken.discard(path)
     try:
         with open(path, encoding="utf-8") as f:
             mine = f.read().strip() == str(os.getpid())
