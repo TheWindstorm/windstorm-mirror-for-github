@@ -4355,7 +4355,7 @@ def take_lock(p):
             if whose == "could not be read":
                 return None, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
                               f"({said}), so the lock stays and this one did not start (ps -p {pid} -o args= shows what it "
-                              f"is: if it does not name mirror.py, remove {path})")
+                              f"is: if it is not a Python running mirror.py, remove {path})")
             note = (f"a lock left by a sync that is gone (process {pid or 'unknown'}"
                     + {"another": ", a number another program has now",
                        "this run's number": ", the number this run itself has now"}.get(whose, "") + ") was taken over")
