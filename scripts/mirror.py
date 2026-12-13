@@ -7908,6 +7908,24 @@ def move_aside_sqlite_left(db):
     return [to for _, to in moved], ""
 
 
+def put_back_whole(kept, home):
+    """M103 with M283: a file kept before the upgrade put back in one rename, so a disk that fills in the middle never
+    leaves half a database in its place. With no room for a second copy the kept file itself is moved there, which
+    needs none; one that was moved by an earlier try is there already."""
+    if not os.path.lexists(kept) and os.path.lexists(home):
+        return
+    part = home + ".way-back"
+    try:
+        shutil.copy2(kept, part)
+        os.replace(part, home)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        os.replace(kept, home)
+
+
 def way_back(p, st):
     """M103 (G9.1): after an upgrade that failed, the old forge, its settings file and its database as it was are put
     back, and only once the stop wait says the forge has stopped (wait_stopped's own rule: no listener on the port and
@@ -7933,14 +7951,21 @@ def way_back(p, st):
             f"back is made, sync, go, setup and backup do nothing.{backup} The one next step: {first}run upgrade-forge "
             f"again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
         return False
-    shutil.copy2(os.path.join(rollback, "gitea.db"), db)
-    shutil.copy2(os.path.join(rollback, "app.ini"), p["app_ini"])
+    for kept, home in ((os.path.join(rollback, "app.ini"), p["app_ini"]), (os.path.join(rollback, "gitea.db"), db)):
+        put_back_whole(kept, home)
     if aside:
         say("The new forge had left a write to its database unfinished. What it left is not the old database's, so it "
             f"was moved aside before that was put back, and is kept: {', '.join(aside)}")
     st["gitea"] = b["from"]
     del st["way_back"]
-    save_state(p, st)
+    unsaved = state_kept(p, st)
+    if unsaved:
+        # M283: the state on the disk names the new forge still, which would change the old database again: no start
+        st["way_back"] = b
+        say(f"{failed}The way back to Gitea {b['from']} is not finished: the database and the settings file as they were "
+            f"before the upgrade are back in their place, and {unsaved}; after that, run upgrade-forge again, which "
+            f"finishes the way back: {own_command(p, 'upgrade-forge')} Until then the forge stays stopped.{backup}")
+        return False
     service(p, "start")
     try:
         back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
@@ -8101,7 +8126,10 @@ def cmd_upgrade_forge(args):
         claim(rollback, "tree:other")
         shutil.copy2(db, os.path.join(rollback, "gitea.db"))
         shutil.copy2(p["app_ini"], os.path.join(rollback, "app.ini"))
+        # M103 with M283: the mark is saved before the new forge touches the database, while there is room for it: an
+        # upgrade cut off here, or a disk that fills, still has its way back, and the old forge's files are kept
         st["gitea"] = new
+        st["way_back"] = {"from": cur, "to": new, "why": "it was cut off before its end", "at": now_utc()}
         save_state(p, st)
         why = ""
         out = gitea(p, "migrate")
@@ -8121,9 +8149,10 @@ def cmd_upgrade_forge(args):
                        "who holds the forge's port could not be read") + ", so nothing was sent to it"
         if why:
             st["way_back"] = {"from": cur, "to": new, "why": why, "at": now_utc()}
-            save_state(p, st)
+            state_kept(p, st)                       # M283: on a full disk the mark saved above stands for it
             way_back(p, st)
             return 1
+        del st["way_back"]
         st["upgraded"] = {"from": cur, "to": new, "at": now_utc(), "backup": st.get("last_backup")}
         save_state(p, st)
         old_bin = os.path.join(os.path.dirname(p["bin"]), f"gitea-{cur}")

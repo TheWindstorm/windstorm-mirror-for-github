@@ -14982,6 +14982,86 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(forge_version(w), "28.4.0")
 
+    def test_G9_1_the_way_back_is_made_on_a_full_disk_too(self):
+        """M103 with M283: the disk is full from the moment the upgrade fails: there is no room for a second copy of the
+        database. The old database is back byte for byte, never half a one. Where its going back made room for the
+        state, its forge is started on it; where it did not, the state still names the new forge, so none is started,
+        the full disk is named with the one next step, and upgrade-forge, run again with room, finishes the way back.
+        A refusal that is not a full disk is not taken for one. The full disk is the suite's stand-in here: each write of the state and
+        each copy back answers as one; a really full disk is the guest's."""
+        import errno
+        for room in ("once the old one is back", "only later"):
+            with self.subTest(room=room), contextlib.ExitStack() as stack:
+                x = self.way_back_held(stack)
+                w, x.stop, real, seen = x.w, "ends", (mirror.put_whole, shutil.copy2), {}
+                x.full = False
+                stack.callback(setattr, mirror, "put_whole", real[0])
+                stack.callback(setattr, shutil, "copy2", real[1])
+
+                def full(path):
+                    raise OSError(errno.ENOSPC, "No space left on device", path)
+
+                def put_whole(path, *a, **k):
+                    held = x.full and (room == "only later" or fread_bytes(x.db) != seen["old"])
+                    return full(path) if held and path == w.p["state"] else real[0](path, *a, **k)
+
+                def copy2(src, dst, *a, **k):
+                    if x.full and str(src).startswith(x.kept + os.sep):
+                        with open(dst, "wb") as f:                  # what a disk that fills leaves: a part
+                            f.write(fread_bytes(src)[:512])
+                        full(dst)
+                    return real[1](src, dst, *a, **k)
+
+                def at_stop():
+                    if x.stops == 3:                                # the way back's own
+                        seen["old"], seen["new"] = fread_bytes(os.path.join(x.kept, "gitea.db")), fread_bytes(x.db)
+                        x.full = True
+
+                def at_start():
+                    if x.stops >= 3:
+                        seen["started on"] = fread_bytes(x.db)
+                x.at_stop, x.at_start, mirror.put_whole, shutil.copy2 = at_stop, at_start, put_whole, copy2
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual((rc, x.stops), (1, 3), out)
+                self.assertNotIn("Traceback", out)
+                self.assertFalse(seen["old"] == seen["new"], "the two databases are one: this shows nothing")
+                if room == "only later":
+                    self.assertNotIn("started on", seen, "a forge was started while the state named the new one")
+                    self.assertTrue(fread_bytes(x.db) == seen["old"], "the old database is not back")
+                    self.assertIn("The way back to Gitea 28.3.0 is not finished: the database and the settings file as they "
+                                  "were before the upgrade are back in their place, and the disk is full, so nothing could be "
+                                  f"written in {w.p['data']}: ", out)
+                    self.assertIn(f"finishes the way back: {mirror.own_command(w.p, 'upgrade-forge')} Until then", out)
+                    self.assertEqual(mirror.load_json(w.p["state"], {})["way_back"]["from"], "28.3.0")
+                    x.full = False
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                    self.assertEqual(rc, 1, out)
+                self.assertTrue(seen["started on"] == seen["old"], "the old database was not back when its forge was started")
+                self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+                self.assertEqual([n for d in (os.path.dirname(x.db), os.path.dirname(w.p["app_ini"])) for n in os.listdir(d)
+                                  if n.endswith(".way-back")], [], "a part was left")
+                self.assertEqual(forge_version(w), "28.3.0")
+                self.assertNotIn("way_back", mirror.load_json(w.p["state"], {}))
+                self.assertFalse(os.path.exists(x.kept))
+        # one that was moved by an earlier try is there already; any other refusal is not a full disk
+        d = tempfile.mkdtemp(prefix="wsm-back-")
+        TEMPS.append(d)
+        kept, home, real = os.path.join(d, "kept"), os.path.join(d, "home"), shutil.copy2
+        with open(home, "w") as f:
+            f.write("back")
+        mirror.put_back_whole(kept, home)
+        with open(kept, "w") as f:
+            f.write("old")
+
+        def refused(*a, **k):
+            raise PermissionError(13, "Permission denied", home)
+        shutil.copy2 = refused
+        try:
+            self.assertRaises(PermissionError, mirror.put_back_whole, kept, home)
+        finally:
+            shutil.copy2 = real
+        self.assertEqual((fread_bytes(kept), fread_bytes(home)), (b"old", b"back"))
+
     def test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back(self):
         """M259 (read in the code, 2026-12-13, while M103 was built): with an upgrade's way back owed, the new forge may
         run on, and a sync would copy into a database the way back then replaces. sync (the timer's too), go, setup
