@@ -28,6 +28,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+try:
+    import pwd
+except ImportError:         # Windows has none
+    pwd = None
+
 # T11 (M229): the gate's own time limit. Every run but the join is a child of a small first process, which reads nothing
 # and makes nothing of its own. At the limit, and when it is told to stop, that process ends the child and everything the
 # child started. The longest whole run seen took 133 minutes (a shared Mac runner); GitHub ends a job at 360.
@@ -170,6 +175,8 @@ def _a_home_of_the_suites_own():
     open(empty, "w").close()
     os.environ.update(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), GIT_CONFIG_GLOBAL=empty,
                       GIT_CONFIG_NOSYSTEM="1")
+    if os.name == "nt":                  # what Python, and so the tool, reads as the home there
+        os.environ["USERPROFILE"] = home
     for k in SESSION_AND_MOVED:          # the account's session, and any setting that would move the tool's folders
         os.environ.pop(k, None)
     try:
@@ -185,6 +192,7 @@ def _a_home_of_the_suites_own():
     return home, empty, knows
 
 
+THE_ACCOUNTS_HOME = os.path.expanduser("~") if os.name == "nt" else pwd.getpwuid(os.getuid()).pw_dir
 SUITE_HOME, SUITE_GITCONFIG, GIT_TRAP_SET = _a_home_of_the_suites_own()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -559,6 +567,8 @@ def sd_standin_unit(text, home):
 
 
 NO_HOME_HERE = "the suite's stand-in home is for Linux and macOS"
+NO_NUMBERS_HERE = "what this test reads goes by account numbers, which are for Linux and macOS"
+STOPS_HERE = "the tool's commands stop on Windows before what this test reads"
 
 
 def needs_a_home():
@@ -566,6 +576,18 @@ def needs_a_home():
     numbers, file modes and service managers, is not run there, for this reason, and never counts as a pass."""
     if os.name == "nt":
         raise unittest.SkipTest(NO_HOME_HERE)
+
+
+def needs_account_numbers():
+    """What Windows has no os.getuid for: the account's number, and the reads of other systems that go by it."""
+    if os.name == "nt":
+        raise unittest.SkipTest(NO_NUMBERS_HERE)
+
+
+def needs_a_command_that_runs():
+    """On Windows every command stops with the tool's own words (G1.28), and these tests read what comes after."""
+    if os.name == "nt":
+        raise unittest.SkipTest(STOPS_HERE)
 
 
 class Home:
@@ -3548,11 +3570,9 @@ class G1(unittest.TestCase):
         link left behind, the chmod line of a folder of the skill's own, a command with the skill's own copy, and a
         command with another home's WSM_HOME in front) is run as printed in this system's own shells, from an empty
         folder: it ends 0 and does what it says, and no canary runs. A path the tool does not print as it is (a
-        backtick, a dollar-parenthesis) gets no line, only words that say so. On Windows the lines are PowerShell's,
-        run only once the Windows job is in the gate (row M210): until then this test is not run there, never a pass."""
-        if sys.platform == "win32":
-            raise unittest.SkipTest("not run here: the printed lines on Windows are run in PowerShell 5.1 and 7 by the "
-                                    "Windows job, which joins the gate with row M210")
+        backtick, a dollar-parenthesis) gets no line, only words that say so. On Windows every command stops before it
+        prints such a line, so this test is not run there, never a pass."""
+        needs_a_command_that_runs()
         shells = ["zsh", "sh"] if sys.platform == "darwin" else ["bash", "sh"]
         here = tempfile.mkdtemp(prefix="wsm-here-")
         TEMPS.append(here)
@@ -4234,6 +4254,7 @@ class G1(unittest.TestCase):
         BUS_WAIT; past it the answer is "could not be read", never a wait without end. Status reads each service once
         and the warning about the person's own entry uses those reads; setup reads that warning once. Setup's own
         record not there is its own answer, "unrecorded", with setup again as the first step and no bus read."""
+        needs_account_numbers()
         seen = []
 
         def slow(cmd, **kw):
@@ -7794,6 +7815,7 @@ class G6(unittest.TestCase):
         does the whole of its work (setup --dry-run reads this computer to its end and changes nothing). Its own
         code is the one the same run gives with a reader: where setup's floors stop it (G8.7, G1.24: a shell with
         no user bus), that is 2 both ways; past them, 0."""
+        needs_a_command_that_runs()
         home = tempfile.mkdtemp(prefix="wsm-pipe-")
         TEMPS.append(home)
         read = subprocess.run([sys.executable, "-I", SCRIPT, "setup", "--dry-run"], capture_output=True, encoding="utf-8", text=True,
@@ -8444,6 +8466,7 @@ class G6(unittest.TestCase):
         written or made (the whole made home, paths and bytes, its service files aside); each kept key named; the
         need-you block printed last. Then the step as printed (setup --use-this-folder): status 0, and one sync
         moves no copy aside and makes none twice; the keys byte for byte; the set-aside record its own kind."""
+        needs_account_numbers()
         forms = [f for f in ("cannot be opened", "0 bytes", "not there", "cut short", "not text", "a JSON list")
                  if f != "cannot be opened" or os.geteuid() != 0]
         for form in forms:
@@ -8718,6 +8741,7 @@ class G6(unittest.TestCase):
         step as printed (a chmod line) is run in a shell, and the command then goes on. The readers' own answers, by
         name. A folder another account owns gives a chown line (only for a folder of the skill's own), the account's number stood
         in for here (NOT SEEN BY US here; seen on a stock Ubuntu 24.04 guest, 2026-11-26)."""
+        needs_account_numbers()
         if os.geteuid() == 0:
             self.skipTest("root enters every folder whatever its mode")
         with World(self) as w:
@@ -8814,6 +8838,7 @@ class G6(unittest.TestCase):
         (4) Uninstall's stop says what of the skill's still runs, or that it could not be read. (5) A record that is
         a link to a file that is not there is "could not be read", handed on as a value: setup's stop in a folder
         with no mirror names it so, never as an absence."""
+        needs_account_numbers()
         if os.geteuid() == 0:
             self.skipTest("root enters every folder whatever its mode")
         saved_sys, saved_env = mirror.system, dict(os.environ)
@@ -9143,6 +9168,7 @@ class G6(unittest.TestCase):
         mirror it is by number, and gives the command as typed, every option kept, to run as that account. Root's
         own mirror runs as before. The
         administrator's number is moved here to stand for root: the suite does not run as root."""
+        needs_account_numbers()
         me = os.getuid()
         saved_root, saved_euid, saved_env = mirror.ROOT_UID, os.geteuid, dict(os.environ)
 
@@ -10902,6 +10928,7 @@ class G8(unittest.TestCase):
     def test_G8_7_the_listener_tables_are_read_by_their_headers(self):
         """The two reads, Linux's tables and the Mac's netstat, each from its header; rows read as the kernel and
         netstat write them (the Mac's as read on a real Mac, 11-24); anything else is unread, never mine."""
+        needs_account_numbers()
         d = tempfile.mkdtemp(prefix="wsm-door-")
         TEMPS.append(d)
         me = os.getuid()
@@ -11242,6 +11269,7 @@ class G8(unittest.TestCase):
         names columns this release does not know: "cannot be read on this computer". A read that did not answer
         this time (a netstat that failed or timed out once, a table that could not be read once): "could not be read
         this time", and the next step is setup again, not that this computer cannot run the mirror."""
+        needs_account_numbers()
         never = (r"^problem: who holds the forge's port 127\.0\.0\.1:\d+ cannot be read on this computer \(%s\), so "
                  r"nothing was sent to it: no key, no copy\. The mirror needs that read to run; the README's section "
                  r"\"What it runs\" says where it can\.$")
@@ -13450,6 +13478,7 @@ class G9(unittest.TestCase):
         set OWNER was printed as key and backup FOLDER as backup, and each, typed as printed, stopped on what it
         lacked. The line is the whole command as typed, each argument quoted to run as printed, and that line runs
         past the tool's own reading of its arguments. An argument that cannot be shown as it is is never printed."""
+        needs_a_command_that_runs()
         cc = tempfile.mkdtemp(prefix="wsm-cc-")
         TEMPS.append(cc)
         ver = os.path.join(cc, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.0")
@@ -13550,6 +13579,7 @@ class G9(unittest.TestCase):
         thing the person set up, so it goes on, and status and each sync say the plugin was removed, with the one
         command that takes the mirror off; a list that could not be read is never 'removed'.
         Nothing runs from a set-aside folder."""
+        needs_a_command_that_runs()
         cc = tempfile.mkdtemp(prefix="wsm-cc-")
         TEMPS.append(cc)
         ver = os.path.join(cc, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.0")
@@ -14557,6 +14587,7 @@ class G10(unittest.TestCase):
                         "the script is not two levels above the skill")
 
     def test_G10_2_skill_md_gives_the_steps_in_the_fixed_order(self):
+        needs_a_command_that_runs()
         _, _, body = skill_front()
         order = section(body, "The order")
         steps = re.findall(r"^(\d+)\. (.+?)(?=^\d+\. |\Z)", order, re.M | re.S)
@@ -15762,10 +15793,9 @@ class Strand(unittest.TestCase):
         test process runs in a home of its own, with git's global config at an empty file and its system config off;
         where git knows GIT_CONFIG_GLOBAL (2.32 and newer), a git call that drops it reads the home's trap and fails,
         and so would the two calls the trap run found."""
-        import pwd
-        own = pwd.getpwuid(os.getuid()).pw_dir
         self.assertEqual(os.environ["HOME"], SUITE_HOME)
-        self.assertNotEqual(os.path.realpath(SUITE_HOME), os.path.realpath(own))
+        self.assertEqual(os.path.expanduser("~"), SUITE_HOME)
+        self.assertNotEqual(os.path.realpath(SUITE_HOME), os.path.realpath(THE_ACCOUNTS_HOME))
         self.assertEqual((os.environ["GIT_CONFIG_GLOBAL"], os.environ["GIT_CONFIG_NOSYSTEM"]), (SUITE_GITCONFIG, "1"))
         self.assertEqual(os.environ["XDG_CONFIG_HOME"], os.path.join(SUITE_HOME, ".config"))
         self.assertEqual(fread(SUITE_GITCONFIG), "")
@@ -15937,9 +15967,9 @@ class Strand(unittest.TestCase):
     @plants(4)
     def test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts(self):
         """M210 (2026-12-03: on GitHub's Windows runner the suite ran to its end with failures and errors from calls
-        that exist only on Linux and macOS). The whole suite runs there as a job of its own. A test that needs the
-        stand-in home says so with one fixed reason, which holds on Windows alone, and is "not run here", never a
-        pass; any other skip, failure or error is refused. The join expects that job's reports by their count."""
+        that exist only on Linux and macOS). The whole suite runs there as a job of its own. A test that needs
+        the stand-in home, account numbers or a command that runs there says so with one of three fixed reasons, which
+        hold on Windows alone, and is "not run here", never a pass; any other skip, failure or error is refused. The join expects that job's reports by their count."""
         from unittest import mock
         windows, linux = mock.patch.object(os, "name", "nt"), mock.patch.object(os, "name", "posix")
 
@@ -15980,6 +16010,16 @@ class Strand(unittest.TestCase):
             refused, not_here = gate({"case_home": away}, ["case_home"])
         self.assertEqual((refused, not_here), ([f"case_home: {away} (but that is not so on this machine)"], []))
         planted_refused("the same reason on another system", refused)
+        for needs, reason in ((needs_account_numbers, NO_NUMBERS_HERE), (needs_a_command_that_runs, STOPS_HERE)):
+            with linux:
+                needs()
+            with windows:
+                with self.assertRaisesRegex(unittest.SkipTest, f"^{re.escape(reason)}$"):
+                    needs()
+                self.assertEqual(gate({"x": f"skipped: {reason}"}, ["x"]), ([], ["x"]))
+            with linux:
+                self.assertEqual(len(gate({"x": f"skipped: {reason}"}, ["x"])[0]), 1)
+        self.assertEqual(skipped_beside({"a": away, "b": away, "c": "passed"}, ["a"]), ["b"])
         # The join, with planted reports.
         with tempfile.TemporaryDirectory(prefix="wsm-join-") as d:
             proofs = sorted((plan_proofs() | row_tests()) - {RULE3_GATE})
@@ -16034,13 +16074,15 @@ class Strand(unittest.TestCase):
         def trial(seconds, stop=None):
             """The gate with that limit, told to stop by `stop` once the plants run. None: the limit came before they did."""
             with tempfile.TemporaryDirectory(prefix="wsm-limit-") as d:
-                said = os.path.join(d, "said")
+                said, own = os.path.join(d, "said"), os.path.join(d, "tmp")
+                os.mkdir(own)       # a suite Windows ends cannot take its own home away (seen 2026-12-13): it lies in here
                 planted = lambda names: {f: int(fread(os.path.join(d, f))) for f in names if os.path.exists(os.path.join(d, f))}
                 began = time.monotonic()
                 try:
                     with open(said, "w") as fh:
                         pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
-                                              env=dict(base, WSM_T11_PLANT=d, **{GATE_LIMIT: repr(seconds / 60)}))
+                                              env=dict(base, WSM_T11_PLANT=d, TMPDIR=own, TEMP=own, TMP=own,
+                                                       **{GATE_LIMIT: repr(seconds / 60)}))
                     while stop and pr.poll() is None and not os.path.exists(os.path.join(d, "ready")):
                         time.sleep(0.1)
                     if stop:
@@ -16487,7 +16529,7 @@ def _no_home_here():
 
 
 HONEST_SKIPS = {"no real pinned Gitea for this system": _no_gitea_here, "no git lfs here": _no_lfs_here,
-                NO_HOME_HERE: _no_home_here}
+                NO_HOME_HERE: _no_home_here, NO_NUMBERS_HERE: _no_home_here, STOPS_HERE: _no_home_here}
 
 
 def collected_tests():
@@ -16596,6 +16638,11 @@ def gate(outcome, proofs):
             o += " (but that is not so on this machine)"
         refused.append(f"{name}: {o or 'never ran'}")
     return refused, not_here
+
+
+def skipped_beside(outcome, proofs):
+    """The tests the runner skipped that no plan or row names: the gate judges only the proofs, so it says these."""
+    return sorted(n for n, o in outcome.items() if n not in proofs and o.startswith("skip"))
 
 
 def row_tests():
@@ -16746,12 +16793,16 @@ def main(argv):
         print("GATE:", x)
     if not_here:
         print(f"Not run here ({len(not_here)}), each must pass on a CI job: " + ", ".join(not_here))
+    beside = [] if gate_only else skipped_beside(result.outcome, plan_proofs() | row_tests())
+    if beside:
+        print(f"Skipped, and no proof the gate counts ({len(beside)}): " + ", ".join(beside))
     report = os.environ.get("WSM_TEST_REPORT")
     if report:
         with open(report, "w", encoding="utf-8") as f:
             json.dump({"system": "/".join(mirror.system()), "python": sys.version.split()[0],
                        "passed": sorted(n for n, o in result.outcome.items() if o == "passed"),
-                       "not_run_here": not_here, "refused": refused, "apart": [RULE3_GATE] if apart else []},
+                       "not_run_here": not_here, "skipped_beside": beside, "refused": refused,
+                       "apart": [RULE3_GATE] if apart else []},
                       f, indent=1)
     return 0 if result.wasSuccessful() and not refused else 1
 
