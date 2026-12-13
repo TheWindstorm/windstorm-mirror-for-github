@@ -4221,7 +4221,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 04:17-04:18Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at 9c9a8c9c4a3d275747c9ca07a23d2780600ddc07 (mirror.py sha256 abd24618289c1e44, which still calls itself 0.1.1); the script that walked (sha256 bfbbad08956a3b0c) and the helper that takes a printed step (bc51fb27d6bc04c5); log sha256 2600a04bbf8445a9. The older copy was a real older release: setup by 0.1.0 as released put it there. 0.1.1's status, as released, ended 0 beside it and named neither version. This tool's status ended 1 with one problem line: 0.1.0, 0.1.1, the copy's path and the one next step; the copy's bytes were the same after it. The step, taken as printed, ended 0, the copy was then this tool's file by its checksum, the forge and the timer were active, and status ended 0 with no word of it. With the copy removed by hand, status ended 1 and said that it is not there, and its printed step put it back. Claude Code and its own plugin update were not walked: a newer file in a folder of its own stood for them. Not walked: a newer installed copy, one that cannot be read, and a Mac (its test holds each).",
    "moved_by_person": "",
    "exception": "",
    "issue": "#355",
@@ -4232,7 +4232,7 @@
    "moved_why": "",
    "id": "M269",
    "codon": "G6.46",
-   "seen": "2026-12-13 UTC, on Linux, in the test suite's own made home, in this release's code before its cure: with the copy the syncs run set to 0.1.1's file, as it stays after an update of the plugin, status run from the newer copy ended 0 with no problem line, and said nothing of the two versions. 0.1.0 and 0.1.1 have the same gap, read in their code only: no line of status reads the version of the copy the syncs run. Not seen on a person's computer.",
+   "seen": "2026-12-13 UTC, on Linux, in the test suite's own made home, in this release's code before its cure: with the copy the syncs run set to 0.1.1's file, as it stays after an update of the plugin, status run from the newer copy ended 0 with no problem line, and said nothing of the two versions. 0.1.1 as released did the same beside a copy of 0.1.0, on a stock Ubuntu 24.04.5 virtual machine; 0.1.0 has the same gap, read in its code only. Not seen on a person's computer.",
    "promise": "Setup puts a copy of the tool in the skill's data folder, and the syncs run that copy; an update of the plugin does not change it. status reads that copy's version: when it is older than the copy status runs from, a problem line names both versions and the one next step (setup with the newer copy), so status ends 1 until it is done; when it is newer, a note says so; when it is not there or could not be read, a problem line says which, with the one next step. It reads the file and never runs it."
   }
  ],
