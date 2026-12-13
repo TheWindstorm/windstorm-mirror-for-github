@@ -4108,7 +4108,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen once, 2026-12-13 UTC, in a world steered by hand: a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at 1a13e3ab8137f02facb0dea7354311bd12a4c7d8 (mirror.py sha256 ca60ef2012efc6cc); the script that walked (sha256 f90f87b00184d89d) and its watcher (486970b993bbc3b0); log sha256 78c26a3bcb1a493a. A watcher of the walk's own asked once for a start of the forge by its name, at uninstall's next read after the one that said the forge is stopped; systemd took it while the forge's unit file still stood, and the file was read gone 18 ms after. uninstall said that something on this computer started the forge again while it took its service files and that it was stopped again before anything else went, then \"Gone now\", and ended 0 after 0.3 s. systemd's own journal shows that start and the second stop, 89 ms apart. No forge process ran right after it or 65 s later, with a login session of the person's held open throughout, and the three unit files were gone. The same start against the tool without this build (7baa6e51466d489cf16bb454dbbe6f2108cb5061), on the same machine: uninstall said \"Gone now\", ended 0 and said nothing of that start; the forge systemd had started ended by itself 0.18 s later with status 1, and none ran after that. So the fault itself, a forge that lives on behind \"Gone now\", has not been seen. Not seen on a machine: a second stop that does not hold, a read that is not answered, and --delete-copies; the test alone holds those.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#339",
