@@ -292,6 +292,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G6.48 | When a Claude Code session starts or is resumed where the plugin is loaded, the person is shown at most one line, and only for what stands wrong: no sync for a day awake, copies not refreshed for a day, a key ended or ending within 14 days, syncs behind the plugin for a day, lingering off for a day; else a newer release in the catalog's copy on this computer. It names the first, how many more, and status's own line; never a word to the model, nothing in a session with no person, files on this computer alone, no program or service started, no network, nothing written, ended within 5 seconds with code 0 (M272). | `test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong` |
 | G6.49 | A copy is called behind for its age only when no sync has read its project as unchanged, and none has refreshed it, for twice the sync interval; the time a sync takes is not counted, while it runs or after it ends (M273). | `test_G6_49_a_quiet_project_is_not_called_behind` |
 | G6.50 | While a sync runs, the project it is copying is not called stopped part-way; one begun before that sync, or with no sync at work, still is (M274). | `test_G6_50_the_project_being_copied_is_not_called_stopped` |
+| G6.51 | The step status gives for a sync that stands still reads again, when it is taken, that the process is this skill's sync, and ends nothing else (M276). | `test_G6_51_the_step_that_ends_a_sync_reads_again_what_it_ends` *(to build)* |
 
 ### G7 Restore
 
