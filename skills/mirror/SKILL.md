@@ -141,9 +141,11 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - `M status` says when a newer release pins a newer Gitea. `M self-update`, then `M upgrade-forge`, is the
   person's choice; ask first. Upgrade-forge makes a backup before it changes anything.
 - `M expose` says what opening the forge to other computers would mean. The skill never does it.
-- `M uninstall` removes everything but the folder of copies. Deleting the copies needs
-  `uninstall --delete-copies`, which the person runs themselves in a terminal window of their own and answers
-  with the number of copies; the tool refuses it from anywhere else.
+- `M uninstall` removes everything but the folder of copies. Where the computer will not let it remove something,
+  it ends with 1 and names each thing that stayed, why, and the one next step: show the person those lines, and
+  never force a removal yourself. Deleting the copies needs `uninstall --delete-copies`, which the person runs
+  themselves in a terminal window of their own and answers with the number of copies; the tool refuses it from
+  anywhere else.
 
 ## Never
 
