@@ -8575,6 +8575,266 @@ class G6(unittest.TestCase):
             self.assertIn(f"that release pins Gitea 28.9.2 (this forge runs {mirror.GITEA_VERSION});", out)
             self.assertNotIn("SECURITY", out)
 
+    def test_G6_37_status_says_whether_this_is_the_newest_released(self):
+        """M207, M219 (read 2026-12-03): after a bare version a person cannot tell whether a newer release is out. Every
+        answer is planted in the form Claude Code 2.1.346 keeps its catalogs (read 2026-12-13); nothing is fetched."""
+        mine, now = mirror.VERSION, time.time()
+        with Home() as h:
+            conf = os.path.join(h.tmp, "cc", "plugins")
+            file = os.path.join(conf, "cache", "shop", mirror.PLUGIN, "an-old-folder-name", "scripts", "mirror.py")
+            known, shop = os.path.join(conf, "known_marketplaces.json"), os.path.join(conf, "marketplaces", "shop")
+
+            def put(path, what):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(what if isinstance(what, str) else json.dumps(what))
+
+            def world(lists, age=0, own=mine):
+                shutil.rmtree(conf, ignore_errors=True)
+                put(file, "")
+                put(os.path.join(conf, "cache", "shop", mirror.PLUGIN, "an-old-folder-name", ".claude-plugin", "plugin.json"),
+                    {"name": mirror.PLUGIN, "version": own})
+                put(known, {"shop": {"installLocation": shop, "lastUpdated": mirror.stamp_of(now - age)[:-1] + ".123Z"}})
+                put(os.path.join(shop, ".claude-plugin", "marketplace.json"), {"name": "shop", "plugins": [
+                    {"name": "another", "source": {"source": "url", "ref": "v99.0.0"}},
+                    {"name": mirror.PLUGIN, "source": {"source": "url", "url": "x", "ref": "v" + lists}}]})
+
+            at = lambda age, words: f"{mirror.local_time(mirror.stamp_of(now - age))} ({words} ago)"
+            said = lambda: mirror.release_words(file, now)
+            world(mine)
+            self.assertEqual(said(), f"version: the newest released ({mine}), read from its catalog at {at(0, 'less than a day')}")
+            world("99.1.0", 3 * 86400)
+            self.assertEqual(said(), f"version: newer released: 99.1.0 (you have {mine}), read from its catalog at {at(3 * 86400, '3 days')}")
+            world("0.0.9", 86400 + 60)
+            self.assertEqual(said(), f"version: {mine}: the catalog's copy, read at {at(86400 + 60, '1 day')}, lists 0.0.9, older than "
+                                     f"this copy ({mine}): not known")
+            world(mine, 8 * 86400)                              # an old read never says newest
+            self.assertEqual(said(), f"version: {mine}: the catalog's copy, read at {at(8 * 86400, '8 days')}, lists this version; "
+                                     "whether a newer one is out since then is not known")
+            world("99.1.0", own="0.0.0")
+            self.assertEqual(said(), "version: 0.0.0: not released")
+            self.assertEqual(mirror.release_words(os.path.join(h.tmp, "clone", "scripts", "mirror.py"), now),
+                             f"version: {mine}: installed without a catalog: no release check")
+            world("99.1.0", own="99.1.0")                       # the copy's own manifest, not its folder and not this file
+            self.assertIn("the newest released (99.1.0)", said())
+            not_known = f"version: {mine}: the catalog could not be read at {mirror.local_time(mirror.stamp_of(now))}: not known ("
+            entry = os.path.join(shop, ".claude-plugin", "marketplace.json")
+            for name, make, why in (
+                    ("no list of catalogs", lambda: os.remove(known), f"{known} is not there"),
+                    ("a list that is cut", lambda: put(known, "{"), f"{known} could not be read: "),
+                    ("a list without it", lambda: put(known, {"other": {}}), f"{known} does not say where that copy is"),
+                    ("no time", lambda: put(known, {"shop": {"installLocation": shop}}), f"{known} does not say when that copy was read"),
+                    ("no copy", lambda: os.remove(entry), f"{entry} is not there"),
+                    ("a copy that is cut", lambda: put(entry, "{"), f"{entry} could not be read: "),
+                    ("no entry", lambda: put(entry, {"plugins": []}), f"{entry} names no release of this plugin in the form this tool reads"),
+                    ("a branch, not a release", lambda: put(entry, {"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "main"}}]}),
+                     f"{entry} names no release of this plugin in the form this tool reads")):
+                with self.subTest(world=name):
+                    world(mine)
+                    make()
+                    self.assertTrue(said().startswith(not_known + why), said())
+
+    def test_G6_6_status_says_by_the_catalogs_copy_whether_a_newer_release_is_out(self):
+        """M207: status itself prints the line, once, and its code does not change for it: run from a clone, and run from
+        the plugin's folder with a catalog's copy that lists this version, a newer one, and none that can be read."""
+        from unittest import mock
+        mine, n = mirror.VERSION, "version: "
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            conf = os.path.join(w.home.tmp, "cc", "plugins")
+            file = os.path.join(conf, "cache", "shop", mirror.PLUGIN, mine, "scripts", "mirror.py")
+            entry = os.path.join(conf, "shop", ".claude-plugin", "marketplace.json")
+            for d in (file, entry):
+                os.makedirs(os.path.dirname(d))
+            shutil.copyfile(SCRIPT, file)
+            with open(os.path.join(conf, "known_marketplaces.json"), "w") as f:
+                json.dump({"shop": {"installLocation": os.path.join(conf, "shop"), "lastUpdated": mirror.now_utc()}}, f)
+
+            def said(at=None):
+                with mock.patch.object(mirror, "__file__", at or mirror.__file__):
+                    rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if x.startswith(n)]
+
+            def lists(v):
+                with open(entry, "w") as f:
+                    json.dump({"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "v" + v}}]}, f)
+            self.assertEqual(said(), (0, [f"{n}{mine}: installed without a catalog: no release check"]))
+            for v, words in ((mine, f"{n}the newest released ({mine}), read from its catalog at "),
+                             ("99.1.0", f"{n}newer released: 99.1.0 (you have {mine}), read from its catalog at ")):
+                lists(v)
+                rc, lines = said(file)
+                self.assertEqual((rc, len(lines)), (0, 1), lines)
+                self.assertTrue(lines[0].startswith(words), lines)
+            os.remove(entry)
+            rc, lines = said(file)
+            self.assertEqual((rc, len(lines)), (0, 1), lines)
+            self.assertTrue(lines[0].startswith(f"{n}{mine}: the catalog could not be read at "), lines)
+
+    def test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong(self):
+        """M272: what goes wrong in the background reaches a person who runs nothing: at most one line when a session
+        starts, shown to the person and never handed to the model, from the files on this computer alone."""
+        from unittest import mock
+        day, hour = 86400, 3600
+        hooks = jload(os.path.join(ROOT, "hooks", "hooks.json"))["hooks"]
+        (group,), (hook,) = hooks["SessionStart"], hooks["SessionStart"][0]["hooks"]
+        self.assertGreater(hook["timeout"], mirror.SESSION_LINE_LIMIT)
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            plugin = os.path.join(w.home.tmp, "cc", "plugins", "cache", "shop", mirror.PLUGIN, "1")
+            for d in ("scripts", "hooks", ".claude-plugin"):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(plugin, d), ignore=shutil.ignore_patterns("__pycache__"))
+            file = os.path.join(plugin, "scripts", "mirror.py")
+
+            def hook_run(**env):
+                """The hook's own command, as Claude Code runs it, with the facts it gives a hook."""
+                e = dict(os.environ, CLAUDE_PLUGIN_ROOT=plugin, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1")
+                e.update(env)
+                out = subprocess.run(["/bin/bash", "-c", hook["command"]], input=b"{}", capture_output=True, env=e, timeout=60)
+                return out.returncode, out.stdout.decode("utf-8"), out.stderr.decode("utf-8")
+            self.assertEqual(hook_run(), (0, "", ""))                      # never set up: nothing
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            self.assertEqual(hook_run(), (0, "", ""))                      # set up, and nothing is wrong
+            p, now, clean, up = w.p, time.time(), mirror.load_json(w.p["state"], {}), 30 * day
+            stamp, local = lambda ago: mirror.stamp_of(now - ago), lambda ago: mirror.local_time(mirror.stamp_of(now - ago))
+            self.assertTrue(all(now - mirror.epoch_of(r.get("found_at")) < 600 for r in clean["repos"].values()), clean["repos"])
+            clean["last_sync"].update(at=stamp(60), awake=up - 60)
+            clean.update(go=stamp(40 * day), keys={})
+
+            def line(awake_now=up, **change):
+                st = json.loads(json.dumps(clean))
+                for k, v in change.items():
+                    if k == "repo":
+                        next(iter(st["repos"].values())).update(v)
+                    elif isinstance(v, dict) and isinstance(st.get(k), dict):
+                        st[k].update(v)
+                    else:
+                        st[k] = v
+                mirror.save_state(p, st)
+                before = tree(w.home.tmp)
+
+                def none(*a, **k):
+                    raise AssertionError("a program was started")
+                with mock.patch.object(mirror, "__file__", file), mock.patch.object(time, "monotonic", lambda: awake_now), \
+                        mock.patch.object(subprocess, "Popen", none), mock.patch.object(socket, "socket", none):
+                    out = mirror.session_line(now)
+                self.assertEqual(tree(w.home.tmp), before, "something was written")
+                return out
+            ends = f". What it means and the one next step: python3 -I {shlex.quote(file)} status"
+            full = lambda words: f"Windstorm Mirror for GitHub: {words}{ends}"
+            key_end = lambda ahead: time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now + ahead))
+            self.assertEqual(line(), "")
+            # no sync for a day, counted only while the computer was awake; a computer started again counts from its start
+            last = {"at": stamp(25 * hour), "awake": up - 25 * hour}
+            self.assertEqual(line(last_sync=last), full(f"no sync has run since {local(25 * hour)}"))
+            self.assertEqual(line(last_sync={"at": stamp(23 * hour), "awake": up - 23 * hour}, repo={"last_good": stamp(23 * hour)}), "")
+            self.assertEqual(line(last_sync={"at": stamp(25 * hour), "awake": up - 600}), "")
+            self.assertEqual(line(awake_now=600, last_sync=last), "")
+            self.assertEqual(line(awake_now=2 * hour, last_sync=last), full(f"no sync has run since {local(25 * hour)}"))
+            # a copy that no sync has seen current for a day; one with no copy, since it was found; a quiet one is current
+            old = {"last_good": stamp(50 * hour), "unchanged_at": ""}
+            self.assertEqual(line(repo=old), full(f"1 of your copies is not refreshed, the oldest since {local(50 * hour)}"))
+            self.assertEqual(line(repo=dict(old, unchanged_at=stamp(300))), "")
+            self.assertEqual(line(repo=dict(old, gone_since=stamp(40 * hour))), "")
+            self.assertEqual(line(repo={"last_good": "", "unchanged_at": "", "found_at": stamp(hour)}), "")
+            self.assertEqual(line(repo={"last_good": "", "unchanged_at": "", "found_at": stamp(26 * hour)}),
+                             full(f"1 of your copies is not refreshed, the oldest since {local(26 * hour)}"))
+            # a key
+            when = lambda ahead: mirror.local_time(mirror.stamp_of(mirror.key_end_epoch(key_end(ahead))))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(13 * day)}}),
+                             full(f"the GitHub key for someone ends soon ({when(13 * day)})"))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(-hour)}}), full(f"the GitHub key for someone has ended ({when(-hour)})"))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(15 * day)}, "other": {"expires": ""}}), "")
+            # the copy the syncs run, and lingering: each a day after a timed sync first saw it
+            self.assertEqual(line(plugin_ahead={"to": "9.9.9", "since": stamp(25 * hour)}),
+                             full(f"the syncs stay at an older version than the plugin's 9.9.9 since {local(25 * hour)}"))
+            self.assertEqual(line(plugin_ahead={"to": "9.9.9", "since": stamp(23 * hour)}, linger_off_since=stamp(23 * hour)), "")
+            self.assertEqual(line(linger_off_since=stamp(25 * hour)),
+                             full(f"lingering is off since {local(25 * hour)}, so the mirror stops when you log out"))
+            # more than one thing is still one line
+            self.assertEqual(line(last_sync=last, keys={"someone": {"expires": key_end(-hour)}}, linger_off_since=stamp(25 * hour)),
+                             full(f"no sync has run since {local(25 * hour)}, and 2 more"))
+            # a copy of the tool from before the follow, once this plugin has been here a day
+            whole = fread_bytes(p["script"])
+            with open(p["script"], "wb") as f:
+                f.write(whole.replace(f'VERSION = "{mirror.VERSION}"'.encode(), b'VERSION = "0.0.1"').replace(
+                    f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\n"))
+            os.utime(file, (now - 60, now - 60))
+            self.assertEqual(line(), "")
+            os.utime(file, (now - 2 * day, now - 2 * day))
+            self.assertEqual(line(), full(f"the syncs run version 0.0.1, which does not follow the plugin ({mirror.VERSION})"))
+            with open(p["script"], "wb") as f:
+                f.write(whole)
+            # nothing wrong, and a newer release in the catalog's copy
+            conf = os.path.join(w.home.tmp, "cc", "plugins")
+            os.makedirs(os.path.join(conf, "shop", ".claude-plugin"))
+            with open(os.path.join(conf, "known_marketplaces.json"), "w") as f:
+                json.dump({"shop": {"installLocation": os.path.join(conf, "shop"), "lastUpdated": stamp(hour)}}, f)
+            with open(os.path.join(conf, "shop", ".claude-plugin", "marketplace.json"), "w") as f:
+                json.dump({"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "v99.1.0"}}]}, f)
+            self.assertEqual(line(), f"Windstorm Mirror for GitHub: version 99.1.0 is released (you have {mirror.VERSION}). To take it: "
+                                     "Claude Code's own plugin update.")
+            self.assertTrue(line(last_sync=last).startswith("Windstorm Mirror for GitHub: no sync has run since "))
+            # a path that is not printed as it is gives no command to paste
+            with mock.patch.object(mirror, "shows_as_is", lambda x: False):
+                self.assertTrue(line(last_sync=last).endswith(". What it means and the one next step, the skill's own status command"))
+
+            # the hook itself: a line for the person in Claude Code's form, nothing to the model, nothing with no person
+            line(keys={"someone": {"expires": key_end(-hour)}})
+            rc, out, err = hook_run()
+            self.assertEqual((rc, err), (0, ""))
+            self.assertEqual(json.loads(out), {"systemMessage": full(f"the GitHub key for someone has ended ({when(-hour)})")})
+            for name, env in (("print mode", {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}), ("an SDK", {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}),
+                              ("not attended", {"CLAUDE_CODE_SESSION_ATTENDED": "0"}),
+                              ("no python3", {"PATH": os.path.join(w.home.tmp, "no-programs")}),
+                              ("no plugin files", {"CLAUDE_PLUGIN_ROOT": os.path.join(w.home.tmp, "gone")})):
+                with self.subTest(session=name):
+                    self.assertEqual(hook_run(**env), (0, "", ""))
+            # a state that cannot be read is said; what this tool itself gets wrong is not
+            with open(p["state"], "w") as f:
+                f.write("{")
+            self.assertEqual(json.loads(hook_run()[1]), {"systemMessage": full("its record could not be read")})
+            with mock.patch.object(mirror, "session_line", lambda: int("x")), mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
+                self.assertEqual(quiet(mirror.main, ["session-line"]), (0, ""))
+            # a read that never ends: over at the limit, code 0, nothing said
+            code = ("import importlib.util, sys, time\ns = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+                    "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nm.session_line = lambda: time.sleep(60) or 'late'\n"
+                    "sys.exit(m.main(['session-line']))\n")
+            t = time.monotonic()
+            out = subprocess.run([sys.executable, "-I", "-B", "-c", code, file], capture_output=True, timeout=60,
+                                 env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1"))
+            took = time.monotonic() - t
+            self.assertEqual((out.returncode, out.stdout, out.stderr), (0, b"", b""))
+            self.assertEqual(mirror.SESSION_LINE_LIMIT, 5)
+            self.assertTrue(4 < took < 20, f"{took:.1f} s")
+
+            # what a timed sync dates: the first time it sees it, kept while it stands, gone when it is mended
+            mirror.save_state(p, dict(clean, last_sync={}))
+            seen = {"follow": ("held", {"version": "9.9.9", "step": "setup"}), "linger": ("off", None)}
+            with mock.patch.object(mirror, "follow_after_sync", lambda p_: None), \
+                    mock.patch.object(mirror, "follow_read", lambda p_, st_: seen["follow"]), \
+                    mock.patch.object(mirror, "linger_since_setup", lambda p_, st_: seen["linger"]):
+                def dated():
+                    mirror.after_timed_sync(p)
+                    st = mirror.load_json(p["state"], {})
+                    return (st.get("plugin_ahead") or {}).get("to"), (st.get("plugin_ahead") or {}).get("since"), st.get("linger_off_since")
+                with mock.patch.object(mirror, "now_utc", lambda: stamp(hour)):
+                    self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                seen.update(follow=("unread", "x"), linger=(None, "not known"))      # not known changes nothing
+                self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                seen.update(follow=("held", {"version": "9.9.9", "step": "off"}), linger=(None, None))      # the person's own choice
+                self.assertEqual(dated(), (None, None, None))
+            with mock.patch.object(mirror, "after_timed_sync", lambda p_: seen.update(ran=True)):
+                self.assertEqual(quiet(mirror.main, ["sync"])[0], 0)
+                self.assertNotIn("ran", seen)
+                self.assertEqual(quiet(mirror.main, ["sync", "--from-timer"])[0], 0)
+                self.assertIn("ran", seen)
+
     def test_G6_7_a_next_run_on_the_boot_clock_is_a_next_run(self):
         """Seen on a stock Ubuntu 24.04: systemd kept the next run on the boot clock only, and status said
         'no next run' while one was 2 min away."""
@@ -15508,11 +15768,12 @@ class G9(unittest.TestCase):
                              f"Not now: a sync is still running (process {os.getpid()}) after 10 minutes, and nothing "
                              "was removed. Run uninstall again once it has ended.")
             self.assertTrue(os.path.exists(p["forge"]))
-        # Nothing of ours acts on the person's Claude Code sessions: no hooks, no status line, no launcher.
+        # One thing of ours acts on the person's Claude Code sessions, the session-start line (M272, test_G10_18), and it
+        # is the plugin's own, so it goes with it: no hooks in the manifest, no status line, no launcher.
         manifest = jload(os.path.join(ROOT, ".claude-plugin", "plugin.json"))
         for k in ("hooks", "statusLine", "mcpServers", "commands", "agents"):
             self.assertNotIn(k, manifest)
-        self.assertFalse(os.path.exists(os.path.join(ROOT, "hooks")))
+        self.assertEqual(hooks_found(ROOT), [])
         # Where the README says how to install (a release branch), it says what goes on running after Claude
         # Code's own plugin uninstall, and the one command that takes it off.
         readme = fread(os.path.join(ROOT, "README.md"))
@@ -15739,15 +16000,31 @@ class G10(unittest.TestCase):
     @plants(1)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
         """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
-        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook, so
-        nothing of it speaks there unasked; this reads that it ships none, and refuses a planted one every run."""
+        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships one hook, whose
+        one line is for the person and which says nothing in such a session (M272, test_G6_48); this reads that it
+        ships that one and no other, and refuses a planted one every run."""
         planted = tempfile.mkdtemp(prefix="wsm-hook-")
         TEMPS.append(planted)
         os.makedirs(os.path.join(planted, ".claude-plugin"))
-        with open(os.path.join(planted, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
-            f.write("{}\n")
-        os.makedirs(os.path.join(planted, "hooks"))
-        planted_refused("a plugin with a hooks folder", hooks_found(planted))
+        shipped = jload(os.path.join(ROOT, "hooks", "hooks.json"))
+
+        def plant(manifest=None, hooks=None, also=None):
+            for path, what in ((".claude-plugin/plugin.json", manifest or {}), ("hooks/hooks.json", hooks or shipped)):
+                os.makedirs(os.path.dirname(os.path.join(planted, path)), exist_ok=True)
+                with open(os.path.join(planted, path), "w", encoding="utf-8") as f:
+                    json.dump(what, f)
+            if also:
+                with open(os.path.join(planted, also), "w", encoding="utf-8") as f:
+                    f.write("x")
+            return hooks_found(planted)
+        self.assertEqual(plant(), [])
+        planted_refused("a manifest that names hooks", plant(manifest={"hooks": "./more.json"}))
+        one = shipped["hooks"]["SessionStart"]
+        planted_refused("a hook at another event", plant(hooks={"hooks": {"SessionStart": one, "Stop": one}}))
+        planted_refused("a second hook at the same event", plant(hooks={"hooks": {"SessionStart": one + one}}))
+        planted_refused("a hook with another command",
+                        plant(hooks={"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo hello"}]}]}}))
+        planted_refused("a file beside the hook's", plant(also="hooks/more.sh"))
         self.assertEqual(hooks_found(ROOT), [])
 
     def test_G10_1_skill_md_fits_the_agent_skills_format(self):
@@ -16903,16 +17180,30 @@ def pin_held_wrong(rows, pin):
 
 
 def hooks_found(root):
-    """M231 (G10.18): every place in a plugin's tree that would give Claude Code a hook: a 'hooks' entry in the
-    manifest, a file or folder named hooks or hooks.json, a 'hooks:' line in a skill's front matter. Returns [where]."""
+    """M231 (G10.18): every hook a plugin's tree would give Claude Code beside the one this skill ships (M272: one
+    session-start hook in hooks/hooks.json that runs session-line): a 'hooks' entry in the manifest, another file or
+    folder named hooks or hooks.json, another event or command, a 'hooks:' line in a skill's front matter. [where]."""
     out = []
+    ours = os.path.join(root, "hooks", "hooks.json")
+    if os.path.isdir(os.path.join(root, "hooks")):
+        out += [f"hooks/{n}" for n in sorted(os.listdir(os.path.join(root, "hooks"))) if n != "hooks.json"]
+        try:
+            events = jload(ours)["hooks"]
+            out += [f"hooks/hooks.json: {e}" for e in events if e != "SessionStart"]
+            for h in [h for g in events.get("SessionStart", []) for h in g["hooks"]]:
+                if h.get("type") != "command" or not h["command"].endswith('exec python3 -I "$F" session-line'):
+                    out.append(f"hooks/hooks.json: {h.get('type')}: {h.get('command')}")
+            if len([h for g in events.get("SessionStart", []) for h in g["hooks"]]) > 1:
+                out.append("hooks/hooks.json: more than one hook")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            out.append(f"hooks/hooks.json: not in the form this reads ({type(e).__name__})")
     manifest = os.path.join(root, ".claude-plugin", "plugin.json")
     if os.path.exists(manifest) and "hooks" in jload(manifest):
         out.append("the manifest names hooks")
     for top, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d != ".git"]
         for n in dirs + files:
-            if n in ("hooks", "hooks.json"):
+            if n in ("hooks", "hooks.json") and os.path.join(top, n) not in (os.path.dirname(ours), ours):
                 out.append(os.path.relpath(os.path.join(top, n), root))
             if n == "SKILL.md":
                 with open(os.path.join(top, n), encoding="utf-8") as f:

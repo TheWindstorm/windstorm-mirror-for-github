@@ -85,6 +85,16 @@ and says the new address. The forge's port is picked below the range the system 
 one is out. That one request carries your computer's address and the skill's name and version, nothing else of
 yours, and it installs nothing.
 
+The plugin has one hook: when a Claude Code session starts or is resumed, it runs `mirror.py session-line`, which
+shows you at most one line, and only when something of the mirror's stands wrong: no sync for a day your computer was
+awake, copies not refreshed for a day, a GitHub key that has ended or ends within 14 days, syncs that stay at an older
+version than the plugin for a day, or lingering off for a day. With none of those, it says when a newer release is
+out, by the catalog's copy on your computer. The line is for you: it is not given to the model, and in a session with
+no person in it (print mode, an SDK) nothing is said. It reads files on your computer only, starts no program or
+service, asks nothing of a network, writes nothing, and ends within 5 seconds. Its limit: it speaks only in Claude
+Code, on the account where the plugin is installed and on, and not on Windows. A mirror set up from a cloned folder
+has no such line; there `status` is the one that tells you.
+
 Your git hooks do not run in the mirror's own copies, and your proxy is never asked to reach the mirror's own
 forge on this computer; it still carries the mirror's calls to GitHub.
 
@@ -417,11 +427,12 @@ python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall --delete-copies
 After an uninstall has run, that line finds no script; the copy you ran setup from does it, on Linux or a Mac, from
 the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
 
-Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
-they run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall
-line at the top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
-with that command. Nothing of the skill's acts on your Claude Code sessions, and nothing runs from the plugin's old
-folder: a command run from there stops and names the copy setup made.
+Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running: they
+run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall line at the
+top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the
+plugin was removed, with that command. The one line the plugin may show when a session starts (see "What it runs")
+goes with the plugin, and nothing runs from the plugin's old folder: a command run from there stops and names the copy
+setup made.
 
 ## Report a problem
 

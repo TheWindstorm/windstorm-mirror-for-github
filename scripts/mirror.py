@@ -49,6 +49,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import socket
 import threading
 import stat
@@ -4428,7 +4429,7 @@ def cmd_sync(args):
         finally:
             # M271: also after a sync that stopped, since what stopped it may be cured in the newer release
             if getattr(args, "from_timer", False) and not isinstance(sys.exc_info()[1], KeyboardInterrupt):
-                follow_after_sync(p)
+                after_timed_sync(p)
     finally:
         drop_lock(p)
 
@@ -4659,7 +4660,7 @@ def kept_stop_words(p, e, cmd):
 def door_stopped(p, e):
     """G8.7: the sync's own record says why it stopped, as its line does."""
     st = load_state(p)
-    st["last_sync"] = {"at": now_utc(), "calls": 0, "copied": 0, "problems": 1,
+    st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": 0, "copied": 0, "problems": 1,
                        "stopped": "another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read"}
     save_state(p, st)
@@ -4882,7 +4883,7 @@ def sync(p, args):
     free_mb = shutil.disk_usage(p["data"]).free // (1024 * 1024)
     if free_mb < floor_mb:
         why = f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB"
-        st["last_sync"] = {"at": now_utc(), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
+        st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
         save_state(p, st)
         say(f"The sync did not start: {why}. Every copy is as it was. Free some space on this disk; the next sync "
             "starts by itself once there is enough.")
@@ -4907,7 +4908,7 @@ def sync(p, args):
             # reset, by this process or any later one (the time is kept in the state, so it survives a restart).
             st["github_wait_until"] = stamp_of(max(info["spent_until"], epoch_of(st.get("github_wait_until"))))
             st["github_wait_floor"] = info.get("below_floor")
-            st["last_sync"] = {"at": now_utc(), "calls": calls + n, "copied": 0, "problems": 0,
+            st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": calls + n, "copied": 0, "problems": 0,
                                "stopped": "under the floor of GitHub's allowance this skill keeps"
                                if info.get("below_floor") else "GitHub's allowance is spent"}
             save_state(p, st)
@@ -4990,7 +4991,7 @@ def sync(p, args):
     # a sync never reads as clean while no copy could be read or moved. Nothing is copied, changed or used up: the
     # go is recorded only by a sync that reached the forge.
     if forge.call("GET", "/version")[0] != 200:
-        st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": 0, "problems": 1,
+        st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "calls": calls, "copied": 0, "problems": 1,
                            "stopped": "the forge does not answer"}
         save_state(p, st)
         say(f"problem: the forge does not answer on 127.0.0.1:{st['port']}, so no copy was read, copied or changed. It "
@@ -5007,7 +5008,7 @@ def sync(p, args):
         if i == 3 and len(order) > 3 and not st.get("first_copy_done"):
             per = (time.time() - started) / 3
             say(f"first copy: 3 of {len(order)} done; about {max(1, round(per * (len(order) - 3) / 60))} min left at this pace")
-        rec = state.setdefault(gid, {})
+        rec = state.setdefault(gid, {"found_at": now_utc()})        # M272: since when it has no copy, if it gets none
         if (not full_due and rec.get("forge_id") and not rec.get("problem") and rec.get("last_good")
                 and not rec.get("copying_since") and not (rec.get("lfs_missing") and lfs_here)
                 and rec.get("full_name") == r["full_name"] and r.get("pushed_at")
@@ -5026,7 +5027,7 @@ def sync(p, args):
         except HardStop as e:
             rec["problem"] = "cannot refresh: the sync stopped"
             rec.pop("copying_since", None)
-            st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "problems": 1,
+            st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "began": began, "calls": calls, "copied": done, "problems": 1,
                                "stopped": str(e)}
             save_state(p, st)
             say(f"STOPPED: {e}")
@@ -5046,7 +5047,7 @@ def sync(p, args):
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
             report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
-    st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
+    st["last_sync"] = {"at": now_utc(), "awake": int(time.monotonic()), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
         st["last_full_pass"] = now_utc()
@@ -5511,7 +5512,7 @@ def record_origin(st, here):
     its own copy keeps the record. G9.14 (the family's rule 29 (e)): Claude Code's plugin is kept by Claude Code's own
     list and the plugin's name alone, never by its version folder, which Claude Code replaces at each update and
     removes later. M271: a copy put there by hand ends what the follow had said of the one before."""
-    for k in ("setup_from", "setup_from_file", "plugin_registry", "plugin_catalog", "followed", "follow_failed"):
+    for k in ("setup_from", "setup_from_file", "plugin_registry", "plugin_catalog", "followed", "follow_failed", "plugin_ahead"):
         st.pop(k, None)
     if plugin_registry_for(here):
         st["plugin_registry"], st["plugin_catalog"] = plugin_place(here)
@@ -6123,6 +6124,31 @@ def follow_read(p, st):
     return "ready", what
 
 
+def after_timed_sync(p):
+    """The last acts of a timed sync, under its lock: the copy follows the plugin (M271), and what has gone wrong in the
+    background is dated (M272), so a session's one line can say since when. Neither changes the sync's own result."""
+    follow_after_sync(p)
+    try:
+        st = load_state(p)
+        before = json.dumps(st, sort_keys=True)
+        word, what = follow_read(p, st)
+        failed = st.get("follow_failed") or {}
+        if (word == "held" and what["step"] != "off") or (word == "ready" and failed.get("to") == what["version"]):
+            if (st.get("plugin_ahead") or {}).get("to") != what["version"]:
+                st["plugin_ahead"] = {"to": what["version"], "since": now_utc()}
+        elif word != "unread":
+            st.pop("plugin_ahead", None)
+        off, unread = linger_since_setup(p, st)
+        if off:
+            st.setdefault("linger_off_since", now_utc())
+        elif not unread:
+            st.pop("linger_off_since", None)
+        if json.dumps(st, sort_keys=True) != before:
+            save_state(p, st)
+    except Exception as e:
+        say(f"What stands in the background could not be dated ({type(e).__name__}); status reads it itself.")
+
+
 def follow_after_sync(p):
     """At the end of a timed sync, under that sync's lock: where follow_read says ready, the plugin's file is read once
     into a temporary file beside the copy, checked there, and renamed over it. Whatever goes wrong, the old copy stays
@@ -6287,6 +6313,170 @@ def linger_since_setup(p, st):
             "after a restart it waits until you log in. The one next step, if you want it on again: run setup with your "
             f"yes to it: {own_command(p, 'setup', '--linger')} (if off is what you want, the same line with --no-linger, "
             "and status no longer says this)"), None
+
+
+# ---------------------------------------------------------------- M207, M219 (G6.6, G6.37): the catalog's own copy
+
+CATALOG_OLD = 7 * 86400         # a catalog copy older than this says nothing of what is out now
+
+
+def catalog_read(here):
+    """What Claude Code's local copy of the catalog this plugin came from lists, read and never fetched: ('none', None)
+    where `here` was not installed from one; ('read', (the version its pin names, the copy's time)); or ('could not be
+    read', why)."""
+    reg, name = plugin_place(here)
+    if not reg:
+        return "none", None
+    known = os.path.join(os.path.dirname(reg), "known_marketplaces.json")
+    answer, got = kept_read(known)
+    row = got.get(name) if answer == "read" and isinstance(got, dict) else None
+    if not isinstance(row, dict) or not isinstance(row.get("installLocation"), str):
+        return "could not be read", (f"{known} " + ("is not there" if answer == "not there" else f"could not be read: {got}"
+                                                    if answer != "read" else "does not say where that copy is"))
+    at = str(row.get("lastUpdated") or "")[:19] + "Z"
+    path = os.path.join(row["installLocation"], ".claude-plugin", "marketplace.json")
+    answer, got = kept_read(path)
+    if answer != "read":
+        return "could not be read", f"{path} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+    ours = [x for x in (got.get("plugins") if isinstance(got, dict) else None) or [] if isinstance(x, dict)
+            and x.get("name") == PLUGIN]
+    src = ours[0].get("source") if len(ours) == 1 else None
+    pin = re.fullmatch(r"v(\d+\.\d+\.\d+)", str(src.get("ref") or "")) if isinstance(src, dict) else None
+    if not pin:
+        return "could not be read", f"{path} names no release of this plugin in the form this tool reads"
+    if not epoch_of(at):
+        return "could not be read", f"{known} does not say when that copy was read"
+    return "read", (pin.group(1), at)
+
+
+def own_manifest_version(here):
+    """The installed version as the copy's own manifest says it, never as its folder's name does."""
+    answer, got = kept_read(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(here))), ".claude-plugin",
+                                         "plugin.json"))
+    v = got.get("version") if answer == "read" and isinstance(got, dict) else None
+    return v if isinstance(v, str) and vt(v) else VERSION
+
+
+def release_words(here, now=None):
+    """The one line after the version (M207, M219): what the local catalog copy shows, with that copy's time and age;
+    never "newest" on a read that failed or is old."""
+    now = time.time() if now is None else now
+    answer, got = catalog_read(here)
+    mine = own_manifest_version(here) if answer != "none" else VERSION
+    if vt(mine) == (0, 0, 0):
+        return f"version: {mine}: not released"
+    if answer == "none":
+        return f"version: {mine}: installed without a catalog: no release check"
+    if answer != "read":
+        return f"version: {mine}: the catalog could not be read at {local_time(stamp_of(now))}: not known ({got})"
+    listed, at = got
+    days = max(0, int((now - epoch_of(at)) // 86400))
+    read = f"{local_time(at)} ({'less than a day' if not days else '1 day' if days == 1 else f'{days} days'} ago)"
+    if vt(listed) > vt(mine):
+        return f"version: newer released: {listed} (you have {mine}), read from its catalog at {read}"
+    if vt(listed) < vt(mine):
+        return f"version: {mine}: the catalog's copy, read at {read}, lists {listed}, older than this copy ({mine}): not known"
+    if now - epoch_of(at) > CATALOG_OLD:
+        return (f"version: {mine}: the catalog's copy, read at {read}, lists this version; whether a newer one is out since "
+                "then is not known")
+    return f"version: the newest released ({mine}), read from its catalog at {read}"
+
+
+# ---------------------------------------------------------------- M272 (G6.48): one line when a session starts
+
+A_DAY = 86400
+
+
+def nobody_there():
+    """Whether Claude Code's own facts say that no person reads this session: print mode or an SDK's entrypoint."""
+    return (os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"
+            or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"))
+
+
+def wrong_for_a_day(p, st, now):
+    """What of the mirror has been wrong for a day or more, each as a few words, from the files on this computer alone:
+    no program is started, nothing is asked of GitHub or the forge, and nothing is written."""
+    out, s = [], load_settings(p)
+    every = setting(s, "interval_min") * 60
+    last = st.get("last_sync") or {}
+    long_ago = max(A_DAY, 3 * every)
+    ran = epoch_of(last.get("at"))
+    if st.get("go"):
+        since = ran or epoch_of(st["go"])
+        mono, then = time.monotonic(), last.get("awake")
+        awake = mono - then if isinstance(then, (int, float)) and 0 <= then <= mono else mono
+        # a computer that was off or asleep owes no sync: only time it was awake since the last one counts
+        if since and now - since >= long_ago and awake >= max(3600, 3 * every):
+            out.append(f"no sync has run since {local_time(stamp_of(since))}")
+        elif since and now - since < long_ago:
+            dates = [copy_seen(r, last) or epoch_of(r.get("found_at")) or epoch_of(st["go"])
+                     for r in (st.get("repos") or {}).values() if isinstance(r, dict) and not r.get("gone_since")]
+            old = [x for x in dates if now - x >= long_ago]
+            if old:
+                first = min(old)
+                out.append(f"{len(old)} of your copies {'is' if len(old) == 1 else 'are'} not refreshed, the oldest since "
+                           f"{local_time(stamp_of(first))}")
+    for owner, k in sorted((st.get("keys") or {}).items()):
+        when = key_end_epoch((k or {}).get("expires") or "")
+        if when is not None and when - now < 14 * A_DAY:
+            out.append(f"the GitHub key for {owner} " + ("has ended" if when <= now else "ends soon")
+                       + f" ({local_time(stamp_of(when))})")
+    behind = st.get("plugin_ahead") or {}
+    answer, mine = tool_numbers(p["script"])
+    if behind.get("to") and now - epoch_of(behind.get("since")) >= A_DAY:
+        out.append(f"the syncs stay at an older version than the plugin's {behind['to']} since {local_time(behind['since'])}")
+    elif (answer == "read" and mine["form"] is None and vt(mine["version"]) < vt(VERSION)
+          and now - os.stat(os.path.abspath(__file__)).st_mtime >= A_DAY):
+        out.append(f"the syncs run version {mine['version']}, which does not follow the plugin ({VERSION})")
+    off = st.get("linger_off_since")
+    if off and now - epoch_of(off) >= A_DAY:
+        out.append(f"lingering is off since {local_time(off)}, so the mirror stops when you log out")
+    return out
+
+
+def session_line(now=None):
+    """The one line for the person, or "": the first thing wrong, how many more, and status with this file's own path."""
+    now = time.time() if now is None else now
+    here, p = os.path.abspath(__file__), paths()
+    answer, st = kept_read(p["state"])
+    if answer == "not there":
+        return ""                                   # never set up here: nothing runs, so nothing can be wrong
+    if answer != "read" or not isinstance(st, dict):
+        found = ["its record could not be read"]
+    elif set_up_misses(p, st):
+        return ""
+    else:
+        found = wrong_for_a_day(p, st, now)
+        if not found:
+            answer, got = catalog_read(here)
+            mine = own_manifest_version(here)
+            if answer == "read" and vt(got[0]) > vt(mine):
+                return (f"Windstorm Mirror for GitHub: version {got[0]} is released (you have {mine}). To take it: Claude "
+                        "Code's own plugin update.")
+            return ""
+    more = f", and {len(found) - 1} more" if len(found) > 1 else ""
+    show = (f": python3 -I {shlex.quote(here)} status" if shows_as_is(here) else ", the skill's own status command")
+    return f"Windstorm Mirror for GitHub: {found[0]}{more}. What it means and the one next step{show}"
+
+
+SESSION_LINE_LIMIT = 5          # seconds: a session never waits longer for its line
+
+
+def cmd_session_line():
+    """The plugin's session-start hook: a line in Claude Code's own form for the person (systemMessage), never a word to
+    the model; nothing at all where no person reads the session, where nothing is wrong, or where it cannot tell. A read
+    that hangs (a home on a network that went away) ends it at SESSION_LINE_LIMIT with nothing said."""
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
+    signal.setitimer(signal.ITIMER_REAL, SESSION_LINE_LIMIT)
+    try:
+        line = "" if nobody_there() else session_line()
+    except Exception:                               # a session's start is never the place for this tool's own faults
+        line = ""
+    if line:
+        sys.stdout.write(json.dumps({"systemMessage": line}) + "\n")
+        sys.stdout.flush()
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    return 0
 
 
 def cmd_status(args):
@@ -6472,6 +6662,7 @@ def cmd_status(args):
         notes.append("plugin: " + PLUGIN_GONE.format(command=own_command(p, "uninstall")))
     for x in problems:
         say(f"problem: {x}")
+    say(release_words(__file__))
     say(f"copies: {status_count_words(st, s)}, {copied} copied, {behind} behind, {unreadable} unreadable"
         + (f", {no_lfs} without its large files" if no_lfs else ""))
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
@@ -8491,6 +8682,8 @@ def one_run(fn):
 def main(argv=None):
     # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
     # read or made before it: no lock, no process asked after, no folder.
+    if (sys.argv[1:] if argv is None else list(argv)) == ["session-line"]:     # M272: the plugin's hook, silent on Windows
+        return 0 if sys.platform == "win32" else cmd_session_line()
     if sys.platform == "win32":
         # G1.28 (M211): first, the streams. Windows gives a pipe its code page (cp1252 on GitHub's runner),
         # which cannot write most of the world's characters; UTF-8 can, and a character no stream can write
