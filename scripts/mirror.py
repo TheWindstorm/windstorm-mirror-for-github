@@ -2664,6 +2664,10 @@ RESTORE_TO_HIDDEN = ("The new home's address holds a character this tool does no
 RESTORE_LEFT_OUT = ("but {n} GitHub branch(es) named kept/..., which the copy in your forge holds, are not in the new "
                     "home ({names}): such a branch shares its name with the copy's own kept refs, so restore --to does "
                     "not bring it back yet. To bring them over yourself:")
+# M302 (G5.10): what the copy held was not in the last list read from GitHub, so GitHub is not said to have changed it
+NOT_GITHUBS = ("{full}: {short} in the copy held a commit that the last list read from GitHub did not have: something added it "
+               "to the copy in the forge, or a sync was cut short. That commit is kept in the copy as kept/{kept}{note}. A copy "
+               "follows GitHub: keep work of your own in a project of your own")
 TAG_NOT_KEPT = ("{full}: {short} was {what} on GitHub; it pointed at {at}, not a commit, so nothing of it could be "
                 "kept (a kept ref is a branch, and a branch holds only a commit)")
 LISTING_UNREAD = ("GitHub's list of its branches and tags could not be read ({why}), so its copy was not refreshed and is "
@@ -4076,12 +4080,13 @@ def refs_under(cache, *prefixes):
     return {r: s for s, r in (line.split(" ", 1) for line in lines_of(out.stdout))}
 
 
-def keep_before_moving(cache, report, full):
+def keep_before_moving(cache, report, full, listed=None):
     """G5.1: before a branch or tag of the copy moves backwards, is rewritten or is deleted, keep its old commit
     under kept/<date>/<name> (a tag under kept/<date>/tags/<name>). For a tag, its old commit is the commit it
     pointed at, through any tag objects (M126): an annotated tag's own message is not kept. A tag that pointed at no
-    commit (a file or a tree) cannot be kept as a branch, and its line says so. Returns the new kept refs, or None on
-    a failure."""
+    commit (a file or a tree) cannot be kept as a branch, and its line says so. M302: `listed` is the last list read from
+    GitHub that the copy was made whole by (the state's); GitHub is said to have changed a name only where that list held
+    it at the commit that goes. Returns the new kept refs, or None on a failure."""
     now = refs_under(cache, "refs/heads", "refs/tags")
     held = refs_under(cache, "refs/forge/heads", "refs/forge/tags")
     day = time.strftime("%Y-%m-%d", time.gmtime())
@@ -4120,7 +4125,10 @@ def keep_before_moving(cache, report, full):
             return None
         said, note = shown_one(short)
         kept, more = shown_one(dest[len("refs/kept/"):])
-        report.append(f"{full}: {said} was {what} on GitHub; its old commit is kept as kept/{kept}" + (note or more))
+        if (listed or {}).get(written("refs/" + name)) == old:
+            report.append(f"{full}: {said} was {what} on GitHub; its old commit is kept as kept/{kept}" + (note or more))
+        else:
+            report.append(NOT_GITHUBS.format(full=full, short=said, kept=kept, note=note or more))
         made.append(dest)
     return made
 
@@ -4349,7 +4357,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
                    if r.startswith("refs/heads/kept/") and "refs/forge/heads/" + r[len("refs/heads/"):] in there)
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
-    kept = keep_before_moving(cache, report, full)
+    kept = keep_before_moving(cache, report, full, rec.get("refs"))
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
     dropped = drop_old_kept(cache, kept_days)

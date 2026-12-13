@@ -7051,6 +7051,58 @@ class G5(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(len([r for r in w.forge_refs("someone--alpha") if "/kept/" in r]), 4)
 
+    def test_G5_10_github_is_blamed_only_for_what_its_last_list_held(self):
+        """M302 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): the person put a commit on a branch of a copy, and one on
+        a branch of their own there; the next refresh kept both, as it should, and said that GitHub had rewritten the one
+        and deleted the other. Nothing of that was done on GitHub. Three cases in one sync: GitHub removed a branch,
+        GitHub rewrote one, and two that were never on GitHub as the copy held them; then the same with no list in the
+        state."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            first = w.gh.commit("someone/alpha", {"a": b"1"})
+            second = w.gh.commit("someone/alpha", {"a": b"2"})
+            for b in ("side", "gone"):
+                w.gh.git("someone/alpha", "branch", b, second)
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            cache = next(os.path.join(w.p["cache"], d) for d in os.listdir(w.p["cache"]))
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+
+            def theirs(text, parent):
+                return subprocess.run(["git", "--git-dir", cache, "commit-tree", "-p", parent, "-m", text, f"{parent}^{{tree}}"],
+                                      check=True, capture_output=True, encoding="utf-8", env=dict(
+                                          os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.invalid",
+                                          GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.invalid")).stdout.strip()
+
+            def not_githubs(branch, kept):
+                return (f"someone/alpha: {branch} in the copy held a commit that the last list read from GitHub did not have: "
+                        "something added it to the copy in the forge, or a sync was cut short. That commit is kept in the copy "
+                        f"as kept/{day}/{kept}. A copy follows GitHub: keep work of your own in a project of your own")
+            mine, own = theirs("mine", second), theirs("my own branch", second)
+            w.forge_push(cache, "someone--alpha", f"{mine}:refs/heads/main", f"{own}:refs/heads/my-own")
+            w.gh.git("someone/alpha", "branch", "-D", "gone")
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/side", first)
+            w.gh.commit("someone/alpha", {"a": b"3"})
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"someone/alpha: gone was deleted on GitHub; its old commit is kept as kept/{day}/gone", out)
+            self.assertIn(f"someone/alpha: side was rewritten or moved back on GitHub; its old commit is kept as kept/{day}/side", out)
+            for b in ("main", "my-own"):
+                self.assertIn(not_githubs(b, b), out)
+                self.assertNotIn(f"someone/alpha: {b} was ", out)
+            refs = w.forge_refs("someone--alpha")
+            self.assertEqual([refs[f"refs/heads/kept/{day}/{b}"] for b in ("gone", "side", "main", "my-own")],
+                             [second, second, mine, own])
+            # a state that holds no list of GitHub's for it: nothing is said of GitHub
+            st = mirror.load_json(w.p["state"], {})
+            for r in st["repos"].values():
+                r["refs"] = {}
+            mirror.write_file(w.p["state"], json.dumps(st))
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/main", first)
+            rc, out = w.sync()
+            self.assertIn(not_githubs("main", "main-2"), out)
+            self.assertNotIn("on GitHub; its old commit", out)
+
     def test_G5_2_kept_refs_live_for_the_set_period(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
