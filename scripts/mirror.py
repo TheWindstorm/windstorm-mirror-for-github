@@ -310,6 +310,11 @@ def state_wrong(st):
     v = st.get("way_back")                          # M103: the mark of an upgrade's way back that is still owed
     if v is not None and not (isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("from", "to", "why"))):
         return "'way_back' entry"
+    v = st.get("github_list")                       # M257: the count sync kept, which status reads
+    if v is not None and not (isinstance(v, dict) and isinstance(v.get("owners"), list) and
+                              all(isinstance(x, str) for x in v["owners"]) and
+                              all(isinstance(v.get(k), int) for k in ("shown", "left_out"))):
+        return "'github_list' entry"
     return None
 
 
@@ -735,10 +740,11 @@ def unclaim(p, gone):
             write_made(p, rec)
 
 
-def not_ours(p, rec=None):
+def not_ours(p, rec=None, unread=None):
     """Every entry in the skill's own folders that its record does not hold (at most 50), or [why] when the record
     cannot be read. Checked at the moment a command runs: a person's file may have arrived since setup. `rec`: a
-    record to read the folders against (setup --use-this-folder --dry-run's own, never written)."""
+    record to read the folders against (setup --use-this-folder --dry-run's own, never written). `unread`: a list
+    that takes each folder of the skill's that could not be read, as its error, in place of a line here (M264)."""
     why = None
     if rec is None:
         rec, why = read_made(p)
@@ -747,15 +753,20 @@ def not_ours(p, rec=None):
     found = []
     record_file = os.path.join(os.path.abspath(p["data"]), MADE_RECORD)
 
-    def look(folder):
+    def names_in(folder):
         try:
-            names = sorted(os.listdir(folder))
+            return sorted(os.listdir(folder))
         except FileNotFoundError:
-            return
+            pass
         except OSError as e:
-            found.append(f"{folder} (could not be read: {e})")
-            return
-        for n in names:
+            if unread is None:
+                found.append(f"{folder} (could not be read: {e})")
+            else:
+                unread.append(e)
+        return []
+
+    def look(folder):
+        for n in names_in(folder):
             e = os.path.join(folder, n)
             kind = rec.get(e)
             if e == record_file or e in roots or (n == SUITE_MARKER and folder == wsm):
@@ -770,7 +781,7 @@ def not_ours(p, rec=None):
                 look(e)
             elif kind in ("tree:forge", "tree:git") and os.path.isdir(e):
                 allowed = FORGE_NAMES if kind == "tree:forge" else GIT_NAMES
-                found.extend(os.path.join(e, x) for x in sorted(os.listdir(e))
+                found.extend(os.path.join(e, x) for x in names_in(e)
                              if x not in allowed and not x.endswith(".lock"))
             if len(found) >= 50:
                 return
@@ -1309,8 +1320,12 @@ def fetch_forge(p, base=None, minutes=None, again=None):
             raise SystemExit(f"Gitea {GITEA_VERSION} could not be downloaded from {url}: {e}. Nothing was run.")
         got = sha256_of(part)
         if got != want:
+            left = remove_part(part)                # M265 (G1.38): deleted is said once the removal is read back
             raise SystemExit(f"The downloaded Gitea {GITEA_VERSION} does not match its pinned checksum "
-                             f"(expected {want[:16]}..., got {got[:16]}...). It was deleted and not run.")
+                             f"(expected {want[:16]}..., got {got[:16]}...). "
+                             + ("It was deleted and not run." if not left else
+                                f"It was not run, and it could not be deleted ({left[1]}): it is at {left[0]}. The one "
+                                "next step: delete that file, then run the same command again."))
         os.chmod(part, 0o755)
         os.replace(part, p["bin"])
         claim(p["bin"])
@@ -1331,11 +1346,10 @@ def remove_part(part):
     """Remove a part download and read the removal back: None when it is not there after, else (path, reason)."""
     reason = "it is still there after the removal"
     try:
-        if os.path.lexists(part):
-            os.remove(part)
+        os.remove(part)
     except OSError as e:
         reason = e.strerror or str(e)
-    return None if not os.path.lexists(part) else (part, reason)
+    return None if entry_there(part) is False else (part, reason)
 
 
 def download_minutes(v):
@@ -3753,9 +3767,12 @@ class Forge:
             raise RuntimeError(f"the forge refused to create {name} ({code})")
         if body.get("private") is not True:
             dcode, _ = self.call("DELETE", f"/repos/{self.user}/{urllib.parse.quote(name)}")
-            raise HardStop(f"the forge made the copy {name} without 'private'; it was deleted at once "
-                           f"({'deleted' if dcode == 204 else f'delete answered {dcode}: delete it by hand'}), "
-                           "and the sync stopped. Nothing else was copied. Open an issue with this line; the "
+            raise HardStop(f"the forge made the copy {name} without 'private'"      # M266 (G3.20): as the forge answered
+                           + ("; it was deleted at once, and the sync stopped. " if dcode == 204 else
+                              f", and did not say that it deleted it (it answered {dcode or 'nothing'}), so the copy may "
+                              "still be in your forge, open to who can reach it; the sync stopped. First delete that "
+                              "copy yourself, on its own page in Gitea. ")
+                           + "Nothing else was copied. Open an issue with this line; the "
                            "timer tries again at its next run, and stops the same way if the forge does the same.")
         self.call("PATCH", f"/repos/{self.user}/{urllib.parse.quote(name)}", {"has_actions": False})
         return body
@@ -4589,7 +4606,8 @@ def folders_floor(p, cmd):
     a failed read is never said as an absence ("Run setup first") and never ends in a traceback. None, or the
     stop."""
     seen = []
-    for d in [os.environ.get("WSM_HOME"), p["data"], p["conf"], p["keys"]]:
+    # M268 (G9.34): the copies' folder too, for uninstall, which reads what is in it; it writes nothing there before it asks
+    for d in [os.environ.get("WSM_HOME"), p["data"], p["conf"], p["keys"]] + [p["forge"]] * (cmd == "uninstall"):
         if not d or os.path.abspath(d) in seen:
             continue
         d = os.path.abspath(d)
@@ -4611,7 +4629,7 @@ def folders_floor(p, cmd):
                             "again." + (f" {still_running(p)}" if cmd == "uninstall" else ""))
                 d = above
         else:
-            if not stat.S_ISDIR(st_.st_mode) or os.access(d, os.R_OK | os.W_OK | os.X_OK):
+            if not stat.S_ISDIR(st_.st_mode) or os.access(d, os.R_OK | os.X_OK | (os.W_OK if d != p["forge"] else 0)):
                 continue
         ours, why, step = folder_words(p, d)
         return (f"Stopped: {d} is a folder of the skill's that this account cannot read, write and enter ({why}), "
@@ -4902,6 +4920,8 @@ def sync(p, args):
     for gid, (owner, key, r) in found.items():
         ok, why = chosen(r["full_name"], s)
         (picked.__setitem__(gid, (owner, key, r)) if ok else skipped.append((r["full_name"], why)))
+    # M257 (G6.44): the one count sync and status both give, kept as it was read here; saved with the state below
+    st["github_list"] = {"at": now_utc(), "shown": len(found), "left_out": len(skipped), "owners": sorted(complete)}
     if s.get("include") and not picked and found:
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "
@@ -5014,7 +5034,7 @@ def sync(p, args):
     for gid, rec in state.items():
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
-            report.append(f"{rec.get('full_name')}: gone from GitHub (or no longer visible to its key); its copy is kept")
+            report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
     st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
@@ -5201,6 +5221,17 @@ def other_install_stop(p, cmd, found="read it"):
             f"this {cmd} would use {p['data']}. Nothing was changed. The one next step, to run as printed: {step}")
 
 
+def entry_there(path):
+    """path_there for the name itself, so a link whose far end is gone is there: True, False (read) or None."""
+    try:
+        os.lstat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+
+
 def path_there(path):
     """True, False (read, and not there) or None (the read failed): M144's three answers. A read that failed is never
     taken for "not there"."""
@@ -5326,7 +5357,7 @@ def record_made_folders(p, st, made):
     save_state(p, st)
 
 
-def take_made_folders(p, st, removed):
+def take_made_folders(p, st, removed, refused):
     """Uninstall: each folder setup made goes again only when it is empty and a real folder (never a link). M194
     (G9.24): one that went leaves the record in the same run, where the record stays, so "setup made" is never said
     later of a folder another program made again; a setup that makes it again records it again. When the skill's
@@ -5339,8 +5370,8 @@ def take_made_folders(p, st, removed):
                 os.rmdir(d)
                 removed.append(f"{d}: an empty folder setup made")
                 gone.append(d)
-        except OSError:
-            pass
+        except OSError as e:
+            refused.append(e)                   # M263: named with why, never as one that holds other files
     if not gone or read_made(p)[0] is None:
         return
     st["made_folders"] = [d for d in st.get("made_folders") or [] if d not in gone]
@@ -5946,13 +5977,12 @@ def cmd_status(args):
         problems.append(f"the forge runs Gitea {(ver or {}).get('version')}, and this release pins {GITEA_VERSION}"
                         + ("; upgrade-forge moves it, with a backup first" if vt((ver or {}).get("version")) < vt(GITEA_VERSION) else ""))
     max_age = 2 * setting(s, "interval_min") * 60
-    on_gh = copied = behind = unreadable = no_lfs = 0
+    copied = behind = unreadable = no_lfs = 0
     for gid, rec in sorted((st.get("repos") or {}).items(), key=lambda x: (x[1].get("full_name") or "").lower()):
         name = rec.get("full_name") or gid
         if rec.get("gone_since"):
-            notes.append(f"note: {name} is gone from GitHub since {rec['gone_since']}; its copy is kept")
+            notes.append(f"note: {name}: {GONE_WORDS} since {rec['gone_since']}; its copy is kept")
             continue
-        on_gh += 1
         if rec.get("last_good"):
             copied += 1
         try:
@@ -6047,7 +6077,7 @@ def cmd_status(args):
         notes.append("plugin: " + PLUGIN_GONE.format(command=own_command(p, "uninstall")))
     for x in problems:
         say(f"problem: {x}")
-    say(f"copies: {on_gh} on GitHub, {copied} copied, {behind} behind, {unreadable} unreadable"
+    say(f"copies: {status_count_words(st, s)}, {copied} copied, {behind} behind, {unreadable} unreadable"
         + (f", {no_lfs} without its large files" if no_lfs else ""))
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
         "first copy: waiting for your go, which can be given once the forge answers (see the problem above)"
@@ -6496,14 +6526,31 @@ RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies cu
                     "with no key as a problem, with its step.")
 
 
+# M258 (G6.45): a list that no longer holds a project does not say which of the two it is, so both are said, always.
+GONE_WORDS = "gone from GitHub (or no longer visible to its key)"
+
+
 def github_count_words(n, read, owners):
-    """M92 (G6.40): the sync line's count of what GitHub holds. A number stands only for owners whose list was read:
-    none read is said as that, never as 0; some read names how many of how many."""
+    """M92 (G6.40): the count of sync's line and of status's. A number stands only for owners whose list was read:
+    none read is said as that, never as 0; some read names how many of how many. M257 (G6.44): the number is what
+    the keys show, and is said as that; what GitHub holds beyond them the tool cannot know."""
     if not read:
         return "nothing read from GitHub"
     if read == owners:
-        return f"{n} on GitHub"
-    return f"{n} on GitHub for {read} of {owners} owners"
+        return f"your keys show {n} on GitHub"
+    return f"your keys show {n} on GitHub for {read} of {owners} owners"
+
+
+def status_count_words(st, s):
+    """M257 (G6.44): the count the last sync that asked GitHub for its lists kept, never one made from the copies; the
+    number the person's own lists left out of it, beside it. None kept yet (no sync has asked, or the state is from a
+    release before this one) is said as that."""
+    kept = st.get("github_list")
+    if not kept:
+        return "no count from GitHub yet (a sync makes it)"
+    owners = {o.lower() for o in s.get("owners") or {}} | set(kept["owners"])
+    words = github_count_words(kept["shown"], len(kept["owners"]), len(owners))
+    return words + (f" ({kept['left_out']} of them left out by your lists, at the last count)" if kept["left_out"] else "")
 
 
 def backup_wrong(path):
@@ -7101,6 +7148,7 @@ def cmd_uninstall(args):
                 "and nothing was removed. Run uninstall again once it has ended.")
             return 3
     removed, linger_said, left_service, foreign, unreadable, kept, told = [], "", [], [], None, [], []
+    refused, at = [], None               # M263: every removal the system refused, as its error; the one `stopped` names
     owners = {}                          # M180: what the owner read found not mine, by path
     stopped = stays = None               # M179: the line of a delete the system refused part-way, said last; the
                                          # line of the folder that stays, above the closing sentence
@@ -7150,7 +7198,7 @@ def cmd_uninstall(args):
             for plist, _, _, _, _ in jobs:
                 if limit and plist == limit[1]:
                     continue                    # M150: named on its own below, and left byte for byte
-                take_service_file(p, plist, removed, left_service)
+                take_service_file(p, plist, removed, left_service, refused)
         else:
             # G1.18 and the family's rule 30: every unit is told to stop and read stopped first; while one is not,
             # nothing at all is removed (a unit systemd still runs would go on running a program taken from it).
@@ -7248,7 +7296,7 @@ def cmd_uninstall(args):
             for f in (p["unit"], os.path.join(base, SYNC_UNIT + ".service"), os.path.join(base, SYNC_UNIT + ".timer")):
                 if limit and f == limit[1] or f in kept_files:
                     continue                    # M150: named on its own below, and left byte for byte; M163: named
-                take_service_file(p, f, removed, left_service)
+                take_service_file(p, f, removed, left_service, refused)
             run(["systemctl", "--user", "daemon-reload"])
             # M256 (G1.37): read once more before anything else goes; no copy goes under a forge that runs
             started, stands = forge_off_again() if only is None or None in only else (False, "")
@@ -7280,12 +7328,12 @@ def cmd_uninstall(args):
         # skill did not make stays where it is and is named, and the leave goes on to its end for the rest.
         rec_now, unreadable = read_made(p)
         if rec_now is not None:
-            foreign = not_ours(p)
+            foreign = not_ours(p, unread=refused)          # M264: one it could not read is the skill's, and stays
             leave = [os.path.dirname(p["bin"]), p["cache"], p["conf"], p["script"]]
             theirs = not_mine_in(p, leave)      # M180: read once, before anything of those goes
             owners.update(theirs)
             foreign = sorted(set(foreign) | set(theirs))
-            remove_made(p, leave, removed, keep=theirs)
+            remove_made(p, leave, removed, refused, theirs)
     finally:
         if os.path.exists(p["data"]):
             drop_lock(p)
@@ -7316,11 +7364,11 @@ def cmd_uninstall(args):
         put(sys.stdout, "> ")
         answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
         if answer == str(n):
-            foreign = sorted(set(foreign) | set(not_ours(p)) | set(theirs))   # read again: a file may have arrived
-            refused, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "
-                                        "copies (the forge's own folders in it)", foreign, keep=theirs)
-            if refused is not None:
-                stopped, rc = not_deleted_line(p, refused, before, n), 1
+            foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))   # read again: a file may
+            at, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "   # have
+                                   "copies (the forge's own folders in it)", foreign, theirs, refused)        # arrived
+            if at is not None:
+                stopped, rc = not_deleted_line(p, at, before, n), 1
             elif os.path.exists(p["data"]):
                 stays = folder_stays_line(p, before)
         else:
@@ -7330,17 +7378,20 @@ def cmd_uninstall(args):
     elif args.delete_copies and os.path.exists(p["data"]):         # no copies left in it: nothing to ask
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before anything goes
         owners.update(theirs)
-        foreign = sorted(set(foreign) | set(not_ours(p)) | set(theirs))
-        refused, before = take_data(p, removed, "the skill's folder", None, foreign, keep=theirs)
-        if refused is not None:                                     # M179: never passed over here either
-            stopped, rc = not_deleted_line(p, refused, before, n), 1
+        foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))
+        at, before = take_data(p, removed, "the skill's folder", None, foreign, theirs, refused)
+        if at is not None:                                          # M179: never passed over here either
+            stopped, rc = not_deleted_line(p, at, before, n), 1
         elif os.path.exists(p["data"]):
             stays = folder_stays_line(p, before)
     if record == "read":
-        take_made_folders(p, st, removed)
+        take_made_folders(p, st, removed, refused)
+    stuck = still_stuck(p, refused, foreign, at)
+    rc = 1 if stuck else rc
     uninstall_census(p, removed, linger_said, n, st, record, foreign, unreadable, left_service,
                      unread_service=limit, kept_jobs=kept, told_off=told, not_deleted=bool(rc and stopped),
-                     stays=stays, owners=owners)
+                     stays=stays, owners=owners, stuck=stuck,
+                     flags=["--delete-copies"] if args.delete_copies else [])
     if unreadable and holds_mirror(p):     # M158: the way to go on, named once, last
         say(USE_FOLDER_STEP + setup_again(p, "--use-this-folder"))
     if stopped:                            # M179: where the delete stopped and the one next step, last
@@ -7357,7 +7408,63 @@ class Arrived(Exception):
         self.path = path
 
 
-def take_data(p, removed, what, copies_line, known=(), keep=()):
+def still_stuck(p, refused, foreign, at):
+    """M263 (G9.31): what is the skill's and still there because the system refused its removal, or its read (M264):
+    path -> the error. Read after the leave: one that went after all is not here, nor one named in another list (as
+    another account's, or by the line that says where the delete of the copies stopped)."""
+    named = set(map(os.path.abspath, foreign))
+    if isinstance(getattr(at, "filename", None), str):
+        named.add(os.path.abspath(at.filename))
+    stuck = {}
+    for e in refused:
+        f = os.path.abspath(e.filename) if isinstance(e.filename, str) else p["data"]
+        if f not in named and entry_there(f) is not False:
+            stuck.setdefault(f, e)
+    return stuck
+
+
+def stuck_lines(p, stuck, flags=()):
+    """M263 (G9.31): each thing named, then for each cause why and the one next step."""
+    by_cause = {}
+    for f in sorted(stuck):
+        where, why, step = refusal_words(p, stuck[f])
+        by_cause.setdefault((where, why, step), []).append(f)
+    lines, changed = ["Not removed, and still there, because this computer refused it:"], False
+    for (where, why, step), files in by_cause.items():
+        caches = [f for f in files if os.path.dirname(f) == os.path.abspath(p["cache"])]
+        for f in files:
+            if len(caches) < 2 or f not in caches:
+                lines.append(f"  {shown_as_is(f)}")
+        if len(caches) > 1:
+            lines.append(f"  {shown_as_is(p['cache'])}: {len(caches)} cache repositories the skill made")
+        lines.append(f"    Why: {shown_as_is(where)}: {why}. The one next step: {step}.")
+        changed = changed or not all(shows_as_is(x) for x in files + [where])
+    if changed:
+        lines.append(f"In those names, {SHOWN_CHANGED}.")
+    it = "it" if len(stuck) == 1 else "them"
+    lines.append(f"Then run uninstall again, which takes {it}: {own_command(p, 'uninstall', *flags)}" if tool_copy(p) else
+                 f"Then delete {it} yourself, as you delete any file of yours: no copy of this skill is left on this "
+                 "computer that could.")
+    return lines
+
+
+def refusal_words(p, e):
+    """M179 and M263: for a removal the system refused: (the place, why, the one next step)."""
+    at = os.path.abspath(e.filename) if isinstance(e.filename, str) else p["data"]
+    if e.errno in (errno.EACCES, errno.EPERM):
+        # unlinking a name, or taking a folder out, is refused by the folder that holds it; listing or entering
+        # a folder, by that folder itself
+        if not (os.path.isdir(at) and not os.path.islink(at) and not os.access(at, os.R_OK | os.X_OK)):
+            at = os.path.dirname(at)
+        _, why, step = folder_words(p, at)
+        return at, f"{why} ({type(e).__name__})", step
+    if e.errno in (errno.ENOTEMPTY, errno.EEXIST):
+        return (at, f"something put files into it while it was being removed ({type(e).__name__}: {e.strerror})",
+                "end the program that is still writing there")
+    return at, f"the system refused it ({type(e).__name__}: {e.strerror})", "this computer's administrator finds why"
+
+
+def take_data(p, removed, what, copies_line, known=(), keep=(), refused=None):
     """The delete: what the record holds in the data folder goes, by name; the record goes last, once nothing it
     names is still here; the folder goes once it is empty. M179: the forge's folder, with the copies, goes first,
     and the rest only once it is gone, so a removal that stops part-way leaves the state and the record, and the
@@ -7365,13 +7472,13 @@ def take_data(p, removed, what, copies_line, known=(), keep=()):
     there, and is named). Gives (the first error the system answered, or Arrived for an entry there after the removal
     that was not there before it; the copies on the disk before), or (None, ...) when nothing was refused. M180:
     `keep`, what the owner read found not mine before the number was asked, stays where it is, with the folders above
-    it."""
+    it. M263: `refused` takes every error the system answered, the first one too."""
     gone, failed, before = len(removed), [], copies_on_disk(p)
     remove_made(p, [p["forge"]], removed, failed, keep)
     if not failed:
         # a write that landed once the forge's folder had gone by is found while the state and the record are still
         # there to count it against
-        new = sorted(set(map(os.path.abspath, not_ours(p))) - set(map(os.path.abspath, known)) - set(keep))
+        new = sorted(set(map(os.path.abspath, not_ours(p, unread=[]))) - set(map(os.path.abspath, known)) - set(keep))
         if new:
             failed.append(Arrived(new[0]))
     if not failed:
@@ -7379,7 +7486,7 @@ def take_data(p, removed, what, copies_line, known=(), keep=()):
     if not failed:
         rec_left, why = read_made(p)
         try:
-            if rec_left is not None and not any(os.path.lexists(k) for k in rec_left
+            if rec_left is not None and not any(entry_there(k) is not False for k in rec_left
                                                 if k != os.path.abspath(p["data"])):
                 os.remove(os.path.join(p["data"], MADE_RECORD))
             if not os.listdir(p["data"]):
@@ -7396,6 +7503,8 @@ def take_data(p, removed, what, copies_line, known=(), keep=()):
         except OSError as e:
             failed.append(e)
     if failed:
+        if refused is not None:
+            refused += [e for e in failed if not isinstance(e, Arrived)]
         return failed[0], before
     if not os.path.exists(p["data"]):
         removed[gone:] = [f"{p['data']}: {what} and the record of what the skill did here, each thing the skill "
@@ -7413,26 +7522,28 @@ def folder_stays_line(p, before):
               f"The copies are deleted: the {before} on the disk {'is' if before == 1 else 'are'} gone." if before
               else "The copies are deleted (how many were on the disk could not be read).")
     rec, _ = read_made(p)
-    theirs = [os.path.abspath(x) for x in not_ours(p)] if rec is not None else []
+    theirs = [os.path.abspath(x) for x in not_ours(p, unread=[])] if rec is not None else []
     try:
         names = sorted(os.listdir(p["data"]))
     except OSError as e:
         return (f"{copies} The folder of copies stays at {p['data']}; what is in it could not be read "
                 f"({type(e).__name__}).")
-    said, not_theirs, changed = [], "what is not the skill's", False
+    said, not_theirs, changed, others = [], "what is not the skill's", False, False
     for n in names:
         e = os.path.abspath(os.path.join(p["data"], n))
         if n == MADE_RECORD and rec is not None:
             said.append(f"{n} (the record of what the skill did here, kept while something it names is there)")
         elif rec is not None and rec.get(e) == "dir":
             held = [os.path.relpath(x, p["data"]) for x in theirs if x.startswith(e + os.sep)]
+            others = True
             changed = changed or any(not shows_as_is(x) for x in held)
             said.append(f"{n} (the skill's, kept because it holds "
                         f"{', '.join(shown_as_is(x) for x in held) or not_theirs})")
         else:
-            changed = changed or not shows_as_is(n)
+            changed, others = changed or not shows_as_is(n), True
             said.append(f"{shown_as_is(n)} (not the skill's)")
-    return (f"{copies} The folder of copies stays at {p['data']}, because it holds what is not the skill's; in it "
+    return (f"{copies} The folder of copies stays at {p['data']}, because it holds "
+            + ("what is not the skill's" if others else "the record of what the skill did here") + "; in it "
             f"now: {', '.join(said)}" + (f"; {SHOWN_CHANGED}." if changed else "."))
 
 
@@ -7554,11 +7665,8 @@ def not_deleted_line(p, e, before, n):
                "before the removal")
         step = "end the program that is still writing there"
     elif e.errno in (errno.EACCES, errno.EPERM):
-        # unlinking a name, or taking a folder out, is refused by the folder that holds it; listing or entering
-        # a folder, by that folder itself
         refused = at
-        if not (os.path.isdir(at) and not os.path.islink(at) and not os.access(at, os.R_OK | os.X_OK)):
-            at = os.path.dirname(at)
+        at, why, step = refusal_words(p, e)
         theirs = next((x for x in (refused, at) if owner_read(x)[0] == "another"), None)
         if theirs:
             # M180: there after the read made before the removal: it is not the skill's and stays; no line changes
@@ -7571,14 +7679,8 @@ def not_deleted_line(p, e, before, n):
                     "did here. The one next step: run the same command again"
                     + (f" and type {n}" if asked else "") + "; it leaves that where it is and finishes: "
                     + own_command(p, "uninstall", "--delete-copies"))
-        _, why, step = folder_words(p, at)
-        why = f"{why} ({type(e).__name__})"
-    elif e.errno in (errno.ENOTEMPTY, errno.EEXIST):
-        why = f"something put files into it while it was being removed ({type(e).__name__}: {e.strerror})"
-        step = "end the program that is still writing there"
     else:
-        why = f"the system refused it ({type(e).__name__}: {e.strerror})"
-        step = "this computer's administrator finds why"
+        at, why, step = refusal_words(p, e)
     shown, changed = shown_one(at)
     after = copies_on_disk(p)
     asked = os.path.isdir(p["forge"]) and bool(set(os.listdir(p["forge"])) & FORGE_NAMES)   # the number is asked again
@@ -7592,9 +7694,17 @@ def not_deleted_line(p, e, before, n):
             + (f" and type {n}" if asked else "") + ": " + own_command(p, "uninstall", "--delete-copies"))
 
 
-def take_service_file(p, f, removed, left):
+def take_service_file(p, f, removed, left, refused):
     """A service file goes only while it is exactly as the skill wrote it (its recorded SHA-256); else it is named
-    and left."""
+    and left. M263: one the system would not let go is in `refused`, as its error."""
+    def take(words):
+        try:
+            os.remove(f)
+        except OSError as e:
+            refused.append(e)
+            return False
+        removed.append(words)
+        return True
     if not os.path.lexists(f):
         return
     rec, why = read_made(p)
@@ -7603,8 +7713,7 @@ def take_service_file(p, f, removed, left):
         # M158 (G6.25): the record is lost, so the file is read against what this home's setup writes there now
         mine = service_as_written(p, f)
         if mine:
-            os.remove(f)
-            removed.append(f"{f} (byte for byte what setup writes there for this home)")
+            take(f"{f} (byte for byte what setup writes there for this home)")
         else:
             left.append(f"{f} (" + ("it could not be read" if mine is None else "it is not what setup writes there "
                         "now") + ", and the record of what the skill wrote was not read, so the tool cannot tell "
@@ -7614,9 +7723,8 @@ def take_service_file(p, f, removed, left):
         left.append(f"{f} (it could not be read: {unread}, so the tool could not tell whether it is as the skill "
                     "wrote it; left byte for byte)")
     elif state == "yes":
-        os.remove(f)
-        removed.append(f)
-        unclaim(p, [f])
+        if take(f):
+            unclaim(p, [f])
     else:
         left.append(f"{f} (not as the skill wrote it: changed since, or written by something else)")
 
@@ -7662,7 +7770,7 @@ def remove_made(p, targets, removed, failed=None, keep=()):
             elif kind == "dir" and os.path.isdir(k) and not os.path.islink(k) and not os.listdir(k):
                 os.rmdir(k)
                 removed.append(k)
-            if not os.path.lexists(k):
+            if entry_there(k) is False:
                 gone.append(k)
         except OSError as e:
             if failed is not None:
@@ -7672,8 +7780,9 @@ def remove_made(p, targets, removed, failed=None, keep=()):
             if t not in rec and os.path.isdir(t) and not os.path.islink(t) and not os.listdir(t) and t != p["data"]:
                 os.rmdir(t)
                 removed.append(t)
-        except OSError:
-            pass
+        except OSError as e:
+            if failed is not None:
+                failed.append(e)
     if caches:
         removed.append(f"{p['cache']}: {caches} cache repositories the skill made")
     unclaim(p, gone)
@@ -7696,7 +7805,7 @@ def downloaded_from(here):
     return "file", here
 
 
-def still_here(p, st, record="read"):
+def still_here(p, st, record="read", stuck=()):
     """G9.8 (M63, the family's rule 8, 2026-11-23: an agent invents where the tool is silent): everything still on
     this computer because of the skill that uninstall does not take, with where it is and whose it is to delete."""
     lines = []
@@ -7736,7 +7845,7 @@ def still_here(p, st, record="read"):
                      "keeps no record of them after this run, so no later run of it removes them; an empty one does "
                      "no harm.")
     for d in made:
-        if d not in holds:
+        if d not in holds and os.path.abspath(d) not in stuck:
             lines.append(f"{d}: a folder setup made, left because other files are in it now. It is yours.")
     if record == "unreadable":
         lines.append(f"Folders setup made around its own (on a fresh computer, such as {os.path.dirname(p['unit'] if system()[0] != 'darwin' else p['plist'])}): "
@@ -7802,7 +7911,7 @@ def kept_forge_words(p):
 
 def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign=(), unreadable=None,
                      left_service=(), unread_service=None, kept_jobs=(), told_off=(), not_deleted=False,
-                     stays=None, owners=None):
+                     stays=None, owners=None, stuck=None, flags=()):
     """Rule 8: the last thing uninstall prints says what is gone now, what is kept, and (G9.8) what is still on this
     computer because of the skill that uninstall does not take. Run twice, it says so. Rule 23: "gone" only of what
     it removed by name; what it did not make is named as the person's, with each folder that stayed for it."""
@@ -7868,7 +7977,9 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
             + ("the folder launchd reads at a login" if system()[0] == "darwin" else
                "the folder systemd reads this account's services from") + "; look at it, and keep or delete it as you "
             "choose.")
-    if not removed and not unreadable and not foreign and not left_service and not unread_service and not kept_jobs:
+    for x in stuck_lines(p, stuck, flags) if stuck else []:
+        say(x)
+    if not (removed or unreadable or foreign or left_service or unread_service or kept_jobs or stuck):
         say("Gone now: nothing; the service, the sync timer, the forge's binary, the settings and the keys were "
             "already gone.")
     if linger_said:
@@ -7901,9 +8012,9 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
             "are.")
     elif record_here:
         say(f"Kept: {p['data']}, the record of what the skill did here. It is yours.")
-    elif not foreign:
+    elif not foreign and not stuck:
         say("Kept: nothing; there is no folder of copies and no record of the skill's on this computer now.")
-    left = still_here(p, st or {}, record)
+    left = still_here(p, st or {}, record, stuck or ())
     if left:
         say("Still on this computer, and not uninstall's to take:")
         for x in left:
@@ -7913,6 +8024,11 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
     if kept_jobs:
         say("What uninstall could not show to be this home's is named above, and was left as it is; it is yours, "
             "to keep or delete after you look at it.")
+    if stuck:                              # M263: never "off this computer" while a thing of the skill's is there
+        say("The mirror is not all off this computer: what this computer would not let go is named above, with why and "
+            "the one next step.")
+    elif kept_jobs or not_deleted:         # the delete that stopped is said last, on a line of its own
+        pass
     elif foreign or left_service or unreadable or unread_service:
         say("The mirror is off this computer. What stayed, and why, is named above; it is yours, to keep or delete "
             "after you look at it.")

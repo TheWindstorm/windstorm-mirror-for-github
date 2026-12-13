@@ -384,7 +384,8 @@ This removes the service, the timer and their links, Gitea's program, the skill'
 keys, your Gitea account's password and the `mirror` account's key that the skill kept in it, and each folder setup
 made that is empty now. It switches lingering off only if setup switched it on. It keeps the folder of copies and the
 record of what the skill did here, which are yours, and the last thing it prints says what is gone and what is kept.
-If a sync is running, it waits for it to end.
+Where your computer does not let it remove one of these, it takes away the rest, names each thing that stayed, with
+why and the one next step, and ends with 1. If a sync is running, it waits for it to end.
 
 Run a second time, that line finds nothing to run, because the first run took that copy of the script away: python
 says it cannot open the file, and nothing is changed. The copy you ran setup from runs uninstall again (on Linux or
