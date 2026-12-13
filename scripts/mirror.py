@@ -6756,28 +6756,44 @@ def rollback_dir(p):
 SQLITE_LEFT = ("-journal", "-wal", "-shm")       # what SQLite keeps beside a database while a write is not ended
 
 
+def sqlite_left(db):
+    """What SQLite left of an unfinished write beside the database at `db`: [(file, "")] for each that is there, and
+    (file, the error's class) for one whose presence could not be read. A name that is not there is in no list."""
+    out = []
+    for end in SQLITE_LEFT:
+        try:
+            os.lstat(db + end)
+            out.append((db + end, ""))
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            out.append((db + end, type(e).__name__))
+    return out
+
+
 def move_aside_sqlite_left(db):
     """M260 (G9.28): before another database is written at `db`, what SQLite left of an unfinished write beside it is
     moved aside, in the same folder, never deleted: it belongs to the database that was there, and SQLite would apply
     it to the one that comes (SQLite's "How To Corrupt An SQLite Database File", 1.4). Three answers for each: not
     there, moved, or not read or not moved; on the last what was moved goes back. Returns ([new places], why or "")."""
     moved, stamp = [], now_utc().replace(":", "").replace("-", "")
-    for end in SQLITE_LEFT:
-        f = db + end
-        try:
-            os.lstat(f)
-            to = f"{f}.moved-aside-{stamp}"
-            if os.path.lexists(to):
-                raise FileExistsError(to)
-            os.rename(f, to)
-            moved.append((f, to))
-        except FileNotFoundError:
-            continue
-        except OSError as e:
-            for old, new in reversed(moved):
-                with contextlib.suppress(OSError):
-                    os.rename(new, old)
-            return [], f"{f} lies beside the forge's database and could not be moved aside ({type(e).__name__})"
+    for f, why in sqlite_left(db):
+        to = f"{f}.moved-aside-{stamp}"
+        if why:
+            why = f"whether {f} lies beside the forge's database could not be read ({why})"
+        elif os.path.lexists(to):
+            why = f"{f} lies beside the forge's database and could not be moved aside ({to} is there already)"
+        else:
+            try:
+                os.rename(f, to)
+                moved.append((f, to))
+                continue
+            except OSError as e:
+                why = f"{f} lies beside the forge's database and could not be moved aside ({type(e).__name__})"
+        for old, new in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.rename(new, old)
+        return [], why
     return [to for _, to in moved], ""
 
 
@@ -6902,10 +6918,30 @@ def cmd_upgrade_forge(args):
                 f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told to "
                 "stop, so it was not upgraded. Run upgrade-forge again.")
             return 1
+        db = os.path.join(p["forge"], "data", "gitea.db")
+        left = sqlite_left(db)
+        if left:                # M261 (G9.29): SQLite has not finished with this database; a copy of it could be unsound
+            service(p, "start")
+            try:
+                back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
+            except DoorShut:
+                back = False
+            there, unread = [f for f, e in left if not e], [f"{f} ({e})" for f, e in left if e]
+            say("The forge was not upgraded: " + "; and ".join(
+                    ([f"beside its database lies {', '.join(there)}, what SQLite leaves of a write that was not ended, so "
+                      "a copy of the database taken now could be unsound"] if there else [])
+                    + ([f"whether SQLite left a write unended beside its database could not be read: {', '.join(unread)}"]
+                       if unread else []))
+                + ". The database was not copied, the new Gitea was not started, and what lies beside the "
+                  "database was left as it is. "
+                + (f"The forge, Gitea {cur}, was started again, so that SQLite can finish its own recovery. The one next "
+                   "step: run upgrade-forge again." if back else
+                   f"The forge, Gitea {cur}, was told to start again and does not answer yet. The one next step: run "
+                   "status."))
+            return 1
         shutil.rmtree(rollback, ignore_errors=True)
         os.makedirs(rollback, mode=0o700)
         claim(rollback, "tree:other")
-        db = os.path.join(p["forge"], "data", "gitea.db")
         shutil.copy2(db, os.path.join(rollback, "gitea.db"))
         shutil.copy2(p["app_ini"], os.path.join(rollback, "app.ini"))
         st["gitea"] = new
@@ -8040,7 +8076,7 @@ def main(argv=None):
         if a.cmd in ("setup", "sync", "go", "backup"):      # M259: nothing is written in a forge that is to go back
             owed = way_back_owed(paths(), load_state(paths()))
             if owed:
-                say(f"Stopped: {owed}. {a.cmd} changed nothing.")
+                say(f"Stopped: {owed}. {a.cmd} changed nothing; run it again after that.")
                 return 2
         return a.fn(a)
     except DoorShut as e:

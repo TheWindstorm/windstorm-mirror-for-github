@@ -12844,8 +12844,8 @@ class G9(unittest.TestCase):
         stack.callback(site.close)
         os.environ["WSM_GITEA_BASE"] = site.url
         stack.callback(os.environ.pop, "WSM_GITEA_BASE", None)
-        x = types.SimpleNamespace(w=w, stops=0, stop="held", held=None, migrated=None, at_stop=None, at_start=None,
-                                  db=os.path.join(w.p["forge"], "data", "gitea.db"),
+        x = types.SimpleNamespace(w=w, stops=0, stop="held", other=True, starts=True, held=None, migrated=None,
+                                  at_stop=None, at_start=None, db=os.path.join(w.p["forge"], "data", "gitea.db"),
                                   kept=os.path.join(w.p["data"], "upgrade-rollback"))
         real_service, real_call, real_wait = mirror.service, mirror.Forge.call, mirror.wait_stopped
         waits, x.real_wait = real_wait.__defaults__, real_wait
@@ -12860,14 +12860,16 @@ class G9(unittest.TestCase):
                 self.assertTrue(fread_bytes(x.db) == x.migrated, "the database was written under a forge that runs")
             if verb == "start" and x.at_start:
                 x.at_start()
+            if verb == "start" and not x.starts:
+                return False
             got = real_service(p, verb)
-            if verb == "stop" and x.stops >= 3 and x.at_stop:
+            if verb == "stop" and x.at_stop:
                 x.at_stop()
             return got
 
         def call(self_, method, path, *a, **k):              # the new forge answers, and not as what it should be
             got = real_call(self_, method, path, *a, **k)
-            return (200, {"version": "28.4.0-other"}) if path == "/version" and x.stops == 2 else got
+            return (200, {"version": "28.4.0-other"}) if path == "/version" and x.stops == 2 and x.other else got
 
         def let_go():
             w.home.forge_follows = True
@@ -12951,7 +12953,7 @@ class G9(unittest.TestCase):
                         ["setup", "--new-password"], ["backup", out_dir]):
                 rc, out = quiet(mirror.main, cmd)
                 self.assertEqual(rc, 2, (cmd, out))
-                self.assertIn(f"Stopped: {words}. {cmd[0]} changed nothing.", out, cmd)
+                self.assertIn(f"Stopped: {words}. {cmd[0]} changed nothing; run it again after that.", out, cmd)
                 now = tree(w.p)
                 self.assertEqual(sorted(now), sorted(before), cmd)
                 self.assertEqual([f for f in now if now[f] != before[f]], [], cmd)
@@ -13008,8 +13010,11 @@ class G9(unittest.TestCase):
                     finally:
                         setattr(os, name, real[name])
                     self.assertEqual(rc, 1, (name, bad, out))
-                    self.assertIn(f"The way back to Gitea 28.3.0 is not made yet: {bad} lies beside the forge's database "
-                                  "and could not be moved aside (PermissionError). Nothing was copied back", out)
+                    self.assertIn("The way back to Gitea 28.3.0 is not made yet: " + (
+                        f"{bad} lies beside the forge's database and could not be moved aside (PermissionError)"
+                        if name == "rename" else
+                        f"whether {bad} lies beside the forge's database could not be read (PermissionError)")
+                        + ". Nothing was copied back", out)
                     self.assertTrue(fread_bytes(x.db) == seen["stopped"], (name, bad, "the database was written"))
                     for f, b in plants.items():
                         self.assertEqual(fread_bytes(f), b, (name, bad))
@@ -13038,6 +13043,82 @@ class G9(unittest.TestCase):
             rc, out = quiet(mirror.main, ["upgrade-forge"])
             self.assertEqual(rc, 0, out)
             self.assertEqual(mirror.move_aside_sqlite_left(os.path.join(w.home.tmp, "none.db")), ([], ""))
+
+    def test_G9_29_no_copy_is_taken_of_a_database_sqlite_has_not_finished_with(self):
+        """M261 (read in the code and in SQLite's page, 2026-12-13): upgrade-forge copied the stopped forge's database
+        and never looked for what SQLite leaves of a write that was not ended, so the copy the way back rests on could
+        be unsound. Each of the three, planted as the old forge stops, and one that cannot be read: nothing is copied,
+        the new version never touches the database, the file is as it was when the old forge is started again, and the
+        words say so; where the forge does not start again, they say that."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, x.other = x.w, False
+            seen, real_lstat, real_wait = {}, os.lstat, mirror.FIRST_START_WAIT
+            stack.callback(setattr, mirror, "FIRST_START_WAIT", real_wait)
+
+            def at_stop():
+                if x.stops % 2 == 0:                    # each run's second stop is the upgrade's own
+                    seen["db"] = fread_bytes(x.db)
+                    for f in x.plant:
+                        with open(f, "wb") as fh:
+                            fh.write(b"planted " * 64)
+
+            def at_start():
+                if x.stops % 2 == 0:
+                    seen["started"] = (fread_bytes(x.db) == seen["db"],
+                                       [f for f in x.plant if fread_bytes(f) != b"planted " * 64],
+                                       os.path.exists(x.kept))
+            x.at_stop, x.at_start = at_stop, at_start
+            ends = ("-journal", "-wal", "-shm")
+            for plant, unread, starts in [([e], None, True) for e in ends] + [
+                    ([], "-journal", True), (["-wal", "-shm"], None, True), (["-journal"], None, False)]:
+                at = (plant, unread, starts)
+                x.plant, x.stops, x.starts = [x.db + e for e in plant], 0, True
+                seen.clear()
+
+                def lstat(f, *a, **k):
+                    if unread and f == x.db + unread:
+                        raise PermissionError(13, "Permission denied", f)
+                    return real_lstat(f, *a, **k)
+                real_stop = x.at_stop
+                if not starts:                          # the backup's own start goes as told; the one after the stop fails
+                    def then_no_start(real_stop=real_stop):
+                        real_stop()
+                        x.starts = x.stops % 2 == 1
+                    x.at_stop, mirror.FIRST_START_WAIT = then_no_start, 2
+                os.lstat = lstat
+                try:
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                finally:
+                    os.lstat, x.at_stop, mirror.FIRST_START_WAIT = real_lstat, real_stop, real_wait
+                self.assertEqual((rc, x.stops), (1, 2), (at, out))
+                self.assertEqual(seen["started"], (True, [], False), at)
+                self.assertIn("The forge was not upgraded: " + (
+                    f"beside its database lies {', '.join(x.plant)}, what SQLite leaves of a write that was not ended" if plant
+                    else "whether SQLite left a write unended beside its database could not be read: "
+                         f"{x.db + unread} (PermissionError)"), out, at)
+                self.assertIn("The database was not copied, the new Gitea was not started, and what lies beside "
+                              "the database was left as it is. The forge, Gitea 28.3.0, was " + ("started again, so that SQLite can finish its own recovery. The one next "
+                                                "step: run upgrade-forge again." if starts else
+                                                "told to start again and does not answer yet. The one next step: run status."),
+                              out, at)
+                self.assertFalse(os.path.exists(x.kept), at)
+                self.assertNotIn("migrat", out.lower(), at)
+                st = mirror.load_json(w.p["state"], {})
+                self.assertEqual((st["gitea"], "way_back" in st), ("28.3.0", False), at)
+                x.starts = True
+                if not starts:
+                    self.assertTrue(mirror.service(w.p, "start"))
+                    self.assertTrue(mirror.wait_forge(w.p, w.port, seconds=30))
+                self.assertEqual(forge_version(w), "28.3.0", at)
+                for f in x.plant:
+                    with contextlib.suppress(FileNotFoundError):    # SQLite may have taken it, as it does its own
+                        os.remove(f)
+            x.at_stop, x.at_start, x.stops = None, None, 0
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])         # nothing beside it now: it goes on as ever
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(forge_version(w), "28.4.0")
 
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:

@@ -4168,7 +4168,7 @@
    "issue": "#346",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G9_29_no_copy_is_taken_of_a_database_sqlite_has_not_finished_with",
    "stand_in": "the service manager (the suite stops and starts the forge itself where the service would)",
    "moved_why": "By the maintainer's word, 2026-12-12: rests on SQLite's own documentation; a row of its own beside M103 and M260, due in the same release.",
    "id": "M261",
