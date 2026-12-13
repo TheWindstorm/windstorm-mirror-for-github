@@ -1119,6 +1119,43 @@ class G1(unittest.TestCase):
         self.assertIn("windstorm-mirror-for-github/", mirror.USER_AGENT)
         self.assertIn('headers={"User-Agent": USER_AGENT}', fread(SCRIPT))
 
+    def test_G1_38_a_wrong_download_is_said_deleted_only_once_it_is_read_gone(self):
+        """M265 (seen 2026-12-13 on 0.1.2's branch: "It was deleted and not run." while the file was there; the removal's
+        answer was thrown away). Three worlds: the file goes; its removal is refused; whether it went cannot be read."""
+        for world in ("it goes", "refused", "unread"):
+            with self.subTest(world), Home():
+                p = mirror.paths()
+                part, site = p["bin"] + ".download", ServeFile(b"not Gitea " * 100)
+                real_remove, real_lstat = os.remove, os.lstat
+
+                def remove(f, *a, **k):
+                    if f == part and world != "it goes":
+                        raise PermissionError(13, "Permission denied", f)
+                    return real_remove(f, *a, **k)
+
+                def lstat(f, *a, **k):
+                    if f == part and world == "unread":
+                        raise PermissionError(13, "Permission denied", f)
+                    return real_lstat(f, *a, **k)
+                os.remove, os.lstat = remove, lstat
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+                        mirror.fetch_forge(p, site.url)
+                finally:
+                    os.remove, os.lstat = real_remove, real_lstat
+                    site.close()
+                said = str(e.exception)
+                self.assertIn("does not match its pinned checksum", said)
+                self.assertEqual(os.path.lexists(part), world != "it goes")
+                self.assertFalse(os.path.lexists(p["bin"]))
+                if world == "it goes":
+                    self.assertTrue(said.endswith("It was deleted and not run."), said)
+                else:
+                    self.assertNotIn("was deleted", said)
+                    self.assertTrue(said.endswith(f"It was not run, and it could not be deleted (Permission denied): it is at "
+                                                  f"{part}. The one next step: delete that file, then run the same command "
+                                                  "again."), said)
+
     def test_G1_29_the_download_says_what_it_fetches_and_stops_at_its_limit(self):
         """M242: once the site answers, one line names Gitea's version, its size and the site; the whole download has
         a limit; at the limit it stops, says how long it waited and its one next step, and runs nothing. That the
@@ -4273,8 +4310,34 @@ class G3(unittest.TestCase):
                 mirror.Forge.call = saved
             self.assertEqual(rc, 1)
             self.assertIn("STOPPED:", out)
-            self.assertIn("it was deleted at once (deleted)", out)
+            self.assertIn("it was deleted at once, and the sync stopped. ", out)
             self.assertEqual(w.forge_get("/user/repos")[1], [], "a copy that came out public was kept, or the sync went on")
+
+    def test_G3_20_a_copy_that_is_not_private_is_said_deleted_only_when_the_forge_says_so(self):
+        """M266 (read 2026-12-13 in 0.1.1's code): the forge made a copy that is not private; where it did not answer the
+        delete with a yes, the stop said "it was deleted at once (delete answered 500: delete it by hand)"."""
+        forge = mirror.Forge.__new__(mirror.Forge)
+        forge.user = "mirror"
+        asked = []
+        for code in (204, 500, None):
+            def call(method, path, body=None, code=code):
+                asked.append((method, path))
+                return (201, {"private": False}) if method == "POST" else (code, {})
+            forge.call = call
+            with self.assertRaises(mirror.HardStop) as e:
+                forge.create("someone--alpha", "")
+            said = str(e.exception)
+            self.assertEqual(asked[-1], ("DELETE", "/repos/mirror/someone--alpha"))
+            self.assertIn("the forge made the copy someone--alpha without 'private'", said)
+            self.assertIn("Nothing else was copied.", said)
+            if code == 204:
+                self.assertIn("; it was deleted at once, and the sync stopped. ", said)
+                self.assertNotIn("yourself", said)
+            else:
+                self.assertNotIn("was deleted", said)
+                self.assertIn(f"did not say that it deleted it (it answered {code or 'nothing'}), so the copy may still be in "
+                              "your forge", said)
+                self.assertIn("First delete that copy yourself, on its own page in Gitea.", said)
 
     def test_G3_4_the_key_travels_only_in_the_fetchs_own_environment(self):
         with World(self) as w:
@@ -11188,7 +11251,7 @@ class G9(unittest.TestCase):
             self.assertEqual(w2.key_set()[0], 0)
             self.assertEqual(w2.first_sync()[0], 0)
             plant(root2, later)
-            saved_check, mirror.not_ours = mirror.not_ours, lambda p: []
+            saved_check, mirror.not_ours = mirror.not_ours, lambda p, **k: []
             try:
                 rc, out = uninstall()
                 kept(root2, later)
@@ -12731,6 +12794,244 @@ class G9(unittest.TestCase):
                 del mirror.DOWNLOAD_LIMIT_S
             else:
                 mirror.DOWNLOAD_LIMIT_S = saved_limit
+
+    CLOSING_OFF = "The mirror is off this computer."
+    NOT_ALL_OFF = ("The mirror is not all off this computer: what this computer would not let go is named above, with why "
+                   "and the one next step.")
+
+    @contextlib.contextmanager
+    def made_world(self, *names):
+        with World(self) as w:
+            for n in names or ("alpha",):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            yield w
+
+    @contextlib.contextmanager
+    def will_not_go(self, *paths):
+        """The system's own removal answers "Operation not permitted" for each of `paths`, as for a file an
+        administrator made immutable; every other removal is real."""
+        real, paths = {n: getattr(os, n) for n in ("remove", "rmdir", "unlink")}, set(map(os.path.abspath, paths))
+
+        def refuse(n):
+            def call(f, *a, **k):
+                if k.get("dir_fd") is None and os.path.abspath(f) in paths:
+                    raise PermissionError(1, "Operation not permitted", f)
+                return real[n](f, *a, **k)
+            return call
+        for n in real:
+            setattr(os, n, refuse(n))
+        try:
+            yield
+        finally:
+            for n in real:
+                setattr(os, n, real[n])
+
+    def leave(self, *flags, typed="1"):
+        saved, sys.stdin = sys.stdin, AtTerminal(typed + "\n")
+        try:
+            return quiet(mirror.main, ["uninstall", *flags])
+        finally:
+            sys.stdin = saved
+
+    def not_removed(self, out):
+        """The paths uninstall says were not removed, each with its why, and the line after them."""
+        lines, at = out.splitlines(), None
+        head = "Not removed, and still there, because this computer refused it:"
+        self.assertLessEqual(lines.count(head), 1, out)
+        if head not in lines:
+            return {}, None
+        found, waiting = {}, []
+        for x in lines[lines.index(head) + 1:]:
+            if x.startswith("    Why: "):
+                found.update(dict.fromkeys(waiting, x.strip()))
+                waiting = []
+            elif x.startswith("  "):
+                waiting.append(x.strip())
+            else:
+                self.assertEqual(waiting, [], out)
+                return found, x
+        raise AssertionError(out)
+
+    def test_G9_31_uninstall_names_every_thing_the_system_would_not_let_it_remove(self):
+        """M263 (seen 2026-12-13 in 0.1.1: the program's folder at mode 500, and a key whose removal was refused, were
+        passed over; uninstall ended 0, and with a file of the person's beside them it ended "The mirror is off this
+        computer. What stayed, and why, is named above"). Each thing that stayed is named with why and the one next
+        step, the exit is 1, no closing line says the mirror is off, and the step taken and uninstall run again
+        leave nothing of it."""
+        mine = lambda p: mirror.own_command(p, "uninstall")
+        with self.subTest("a real mode: the program's folder"), self.made_world() as w:
+            p = w.p
+            d = os.path.dirname(p["bin"])
+            os.chmod(d, 0o500)
+            try:
+                rc, out = self.leave()
+            finally:
+                os.chmod(d, 0o700)
+            found, then = self.not_removed(out)
+            self.assertEqual((rc, list(found)), (1, [p["bin"]]), out)
+            self.assertEqual(found[p["bin"]], f"Why: {d}: it is yours, and its mode does not let you (PermissionError). The "
+                                              f"one next step: give it back its mode: chmod u+rwx {shlex.quote(d)}.")
+            self.assertEqual(then, f"Then run uninstall again, which takes it: {mine(p)}")
+            self.assertTrue(os.path.lexists(p["bin"]))
+            self.assertIn(self.NOT_ALL_OFF, out)
+            self.assertNotIn(self.CLOSING_OFF, out)
+            rc, out = self.leave()
+            self.assertEqual((rc, os.path.lexists(p["bin"]), self.not_removed(out)), (0, False, ({}, None)), out)
+        with self.subTest("a key, a file of the person's beside it, and the copies asked for"), self.made_world() as w:
+            p = w.p
+            key, note = mirror.key_path(p, "someone"), os.path.join(p["conf"], "notes.txt")
+            with open(note, "w") as f:
+                f.write("mine")
+            with self.will_not_go(key):
+                rc, out = self.leave()
+                self.assertEqual((rc, list(self.not_removed(out)[0])), (1, [key]), out)
+                self.assertIn(self.NOT_ALL_OFF, out)
+                self.assertNotIn(self.CLOSING_OFF, out)
+                self.assertNotIn("Kept: nothing", out)
+                os.remove(note)
+                rc, out = self.leave("--delete-copies")
+                found, then = self.not_removed(out)
+                self.assertEqual((rc, list(found), os.path.exists(p["forge"])), (1, [key], False), out)
+                self.assertTrue(then.endswith(mirror.own_command(p, "uninstall", "--delete-copies")), then)
+                self.assertNotIn("because it holds what is not the skill's", out)
+                self.assertIn(f"The folder of copies stays at {p['data']}, because it holds the record of what the skill "
+                              "did here; in it now: ", out)
+                self.assertNotIn(self.CLOSING_OFF, out)
+                self.assertNotIn("were already gone", out)
+            rc, out = self.leave("--delete-copies")
+            self.assertEqual((rc, os.path.lexists(key), os.path.lexists(p["data"])), (0, False, False), out)
+        with self.subTest("a key that went, though its removal answered no"), self.made_world() as w:
+            key, real = mirror.key_path(w.p, "someone"), os.remove
+
+            def gone_after_all(f, *a, **k):
+                real(f, *a, **k)
+                if os.path.abspath(str(f)) == key:
+                    raise OSError(5, "Input/output error", f)
+            os.remove = gone_after_all
+            try:
+                rc, out = self.leave()
+            finally:
+                os.remove = real
+            self.assertEqual((rc, os.path.lexists(key), self.not_removed(out)), (0, False, ({}, None)), out)
+            self.assertNotIn(self.NOT_ALL_OFF, out)
+        with self.subTest("a service file, in a folder at a real mode 500"), self.made_world() as w:
+            p = w.p
+            d = os.path.dirname(p["plist"] if mirror.system()[0] == "darwin" else p["unit"])
+            files = sorted(os.path.join(d, x) for x in os.listdir(d) if os.path.isfile(os.path.join(d, x)))
+            os.chmod(d, 0o500)
+            try:
+                rc, out = self.leave()
+            finally:
+                os.chmod(d, 0o700)
+            self.assertEqual((rc, sorted(self.not_removed(out)[0])), (1, files), out)
+            rc, out = self.leave()
+            self.assertEqual((rc, [f for f in files if os.path.lexists(f)]), (0, []), out)
+        with self.subTest("the cache of two projects, a folder setup made, and no copy of the tool left"), \
+                self.made_world("alpha", "beta") as w:
+            p = w.p
+            repos = [os.path.join(p["cache"], x) for x in os.listdir(p["cache"])]
+            made = next(d for d in sorted(mirror.load_state(p)["made_folders"], key=len, reverse=True)
+                        if not any(os.path.abspath(p["data"]).startswith(d + os.sep) for d in [d]))
+            here, mirror.__file__ = mirror.__file__, p["script"]
+            try:
+                with self.will_not_go(*repos, made):
+                    rc, out = self.leave()
+            finally:
+                mirror.__file__ = here
+            found, then = self.not_removed(out)
+            self.assertEqual((rc, sorted(found)), (1, sorted([f"{p['cache']}: 2 cache repositories the skill made", made])), out)
+            self.assertEqual(then, "Then delete them yourself, as you delete any file of yours: no copy of this skill is left "
+                                   "on this computer that could.")
+            self.assertNotIn(f"{made}: a folder setup made, left because other files are in it now", out)
+
+    def test_G9_32_uninstall_names_a_folder_it_could_not_read(self):
+        """M264 (seen 2026-12-13 on 0.1.2's branch, not in 0.1.1: M248's list dropped the line of a folder that could
+        not be read, and the last line still said what stayed "is named above"): the folder of the caches at a real
+        mode 000, with a file of the person's beside. The folder is named with why, in one list only, and what is in
+        it stays on the record."""
+        with self.made_world() as w:
+            p = w.p
+            note, inside = os.path.join(p["conf"], "notes.txt"), [os.path.join(p["cache"], x) for x in os.listdir(p["cache"])]
+            with open(note, "w") as f:
+                f.write("mine")
+            for flags in ((), ("--delete-copies",)):
+                os.chmod(p["cache"], 0)
+                try:
+                    rc, out = self.leave(*flags)
+                finally:
+                    os.chmod(p["cache"], 0o700)
+                self.assertEqual(rc, 1, out)
+                named = [x for x in out.splitlines() if x.startswith(f"  {p['cache']}")]
+                found, _ = self.not_removed(out)
+                if flags:                   # where the delete of the copies stopped is said on the last line
+                    self.assertEqual((named, found), ([], {}), out)
+                    self.assertIn(f"Its removal stopped at {p['cache']}: it is yours, and its mode does not let you "
+                                  "(PermissionError). ", out.splitlines()[-1])
+                else:
+                    self.assertEqual((len(named), list(found)), (1, [p["cache"]]), out)
+                    self.assertIn("it is yours, and its mode does not let you (PermissionError). The one next step: give it "
+                                  f"back its mode: chmod u+rwx {shlex.quote(p['cache'])}.", found[p["cache"]])
+                self.assertIn(f"  {note}", out.splitlines())
+                self.assertNotIn(self.CLOSING_OFF, out)
+                self.assertEqual([x for x in inside if x not in mirror.read_made(p)[0]], [], "off the record, and there")
+            rc, out = self.leave("--delete-copies")
+            self.assertEqual((rc, os.path.lexists(p["cache"]), os.path.lexists(note)), (0, False, True), out)
+            unread = []                     # the folder as an error, with its name, and no line of it among the person's
+            with self.subTest("the read itself"), self.made_world() as w2:
+                os.chmod(w2.p["cache"], 0)
+                try:
+                    self.assertEqual(mirror.not_ours(w2.p, unread=unread), [])
+                finally:
+                    os.chmod(w2.p["cache"], 0o700)
+                self.assertEqual([(type(e), e.filename) for e in unread], [(PermissionError, w2.p["cache"])])
+
+    def test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read(self):
+        """M268 (seen 2026-12-13 in 0.1.1, with real folder modes: a traceback, once the service files were gone): one
+        project's folder in the cache, which a program of the skill's wrote, is named with why while the leave goes on
+        to its end; the folder that holds the copies stops uninstall before it changes anything."""
+        for flags in ((), ("--delete-copies",)):
+            with self.subTest("one project's cache", flags=flags), self.made_world() as w:
+                repo = os.path.join(w.p["cache"], os.listdir(w.p["cache"])[0])
+                os.chmod(repo, 0)
+                try:
+                    rc, out = self.leave(*flags)
+                finally:
+                    os.chmod(repo, 0o700)
+                why = f"{repo}: it is yours, and its mode does not let you (PermissionError). "
+                self.assertEqual(rc, 1, out)
+                if flags:
+                    self.assertIn(f"Its removal stopped at {why}", out.splitlines()[-1])
+                else:
+                    self.assertEqual(self.not_removed(out)[0], {repo: f"Why: {why}The one next step: give it back its mode: "
+                                                                      f"chmod u+rwx {shlex.quote(repo)}."}, out)
+                self.assertNotIn(self.CLOSING_OFF, out)
+                rc, out = self.leave(*flags)
+                self.assertEqual((rc, os.path.lexists(repo)), (0, False), out)
+        with self.subTest("the copies' own folder"), self.made_world() as w:
+            p, d = w.p, w.p["forge"]
+            for flags in ((), ("--delete-copies",)):
+                os.chmod(d, 0)
+                try:
+                    rc, out = self.leave(*flags)
+                finally:
+                    os.chmod(d, 0o700)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(f"Stopped: {d} is a folder of the skill's that this account cannot read, write and enter (it is "
+                              "yours, and its mode does not let you), so uninstall cannot read what is kept there, and changes "
+                              "nothing: ", out)
+                self.assertIn(f"The one next step: give it back its mode: chmod u+rwx {shlex.quote(d)}", out)
+                self.assertNotIn("Gone now", out)
+                self.assertTrue(all(os.path.lexists(p[k]) for k in ("bin", "cache", "settings", "script")), out)
+            os.chmod(d, 0o500)              # read, and not written: no stop, since a plain uninstall writes nothing there
+            try:
+                rc, out = self.leave()
+            finally:
+                os.chmod(d, 0o700)
+            self.assertEqual((rc, os.path.isdir(d), os.path.lexists(p["bin"])), (0, True, False), out)
+            self.assertNotIn(self.NOT_ALL_OFF, out)
 
     def test_G9_6_after_claude_codes_own_uninstall_the_mirror_says_so_and_nothing_runs_from_a_set_aside_folder(self):
         """M55 (the family's rule 8, 2026-11-23): a person may leave by Claude Code's own `plugin uninstall` and never run
