@@ -8696,6 +8696,20 @@ class G6(unittest.TestCase):
                 e.update(env)
                 out = subprocess.run(["/bin/bash", "-c", hook["command"]], input=b"{}", capture_output=True, env=e, timeout=60)
                 return out.returncode, out.stdout.decode("utf-8"), out.stderr.decode("utf-8")
+            # a python3 of 3.8 (its own number put in place of the real one), which notes each time it is started
+            old, noted = os.path.join(w.home.tmp, "old-python"), os.path.join(w.home.tmp, "python3-started")
+            os.makedirs(old)
+            with open(os.path.join(old, "python3"), "w") as f:
+                f.write(f"""#!/bin/sh
+echo x >> {shlex.quote(noted)}
+[ "$2" = -c ] || {{ echo "Stopped: this is Python 3.8.20"; exit 3; }}
+exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 20, 'final', 0); $3"
+""")
+            os.chmod(os.path.join(old, "python3"), 0o755)
+            old_path = old + os.pathsep + os.environ["PATH"]
+            never = {"HOME": os.path.join(w.home.tmp, "never"), "WSM_HOME": "", "XDG_DATA_HOME": ""}
+            self.assertEqual(hook_run(PATH=old_path, **never), (0, "", ""))
+            self.assertFalse(os.path.exists(noted), "never set up, and a program was started")
             self.assertEqual(hook_run(), (0, "", ""))                      # never set up: nothing
             w.key_set()
             self.assertEqual(w.first_sync()[0], 0)
@@ -8705,6 +8719,16 @@ class G6(unittest.TestCase):
             self.assertTrue(all(now - mirror.epoch_of(r.get("found_at")) < 600 for r in clean["repos"].values()), clean["repos"])
             clean["last_sync"].update(at=stamp(60), awake=up - 60)
             clean.update(go=stamp(40 * day), keys={})
+
+            def files():
+                """Every file and folder with its time and size, the forge's own apart: it runs, and writes as it likes."""
+                out = {}
+                for d, dirs, names in os.walk(w.home.tmp):
+                    dirs[:] = [x for x in dirs if os.path.join(d, x) != p["forge"]]
+                    for x in dirs + names:
+                        got = os.lstat(os.path.join(d, x))
+                        out[os.path.join(d, x)] = got.st_mtime_ns, got.st_size
+                return out
 
             def line(awake_now=up, **change):
                 st = json.loads(json.dumps(clean))
@@ -8716,14 +8740,14 @@ class G6(unittest.TestCase):
                     else:
                         st[k] = v
                 mirror.save_state(p, st)
-                before = tree(w.home.tmp)
+                before = files()
 
                 def none(*a, **k):
                     raise AssertionError("a program was started")
                 with mock.patch.object(mirror, "__file__", file), mock.patch.object(time, "monotonic", lambda: awake_now), \
                         mock.patch.object(subprocess, "Popen", none), mock.patch.object(socket, "socket", none):
                     out = mirror.session_line(now)
-                self.assertEqual(tree(w.home.tmp), before, "something was written")
+                self.assertEqual(files(), before, "something was written")
                 return out
             ends = f". What it means and the one next step: python3 -I {shlex.quote(file)} status"
             full = lambda words: f"Windstorm Mirror for GitHub: {words}{ends}"
@@ -8792,9 +8816,33 @@ class G6(unittest.TestCase):
             for name, env in (("print mode", {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}), ("an SDK", {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}),
                               ("not attended", {"CLAUDE_CODE_SESSION_ATTENDED": "0"}),
                               ("no python3", {"PATH": os.path.join(w.home.tmp, "no-programs")}),
+                              ("a python3 of 3.8", {"PATH": old_path}),
                               ("no plugin files", {"CLAUDE_PLUGIN_ROOT": os.path.join(w.home.tmp, "gone")})):
                 with self.subTest(session=name):
                     self.assertEqual(hook_run(**env), (0, "", ""))
+            # a reader that has gone, no output at all, a full disk: the session starts as ever, with no word of an error
+            r, shut = os.pipe()
+            os.close(r)
+            with open("/dev/full" if os.path.exists("/dev/full") else os.devnull, "w") as full_disk:
+                for name, out, more in (("closed pipe", shut, ""), ("no output", None, " >&-"), ("full disk", full_disk, "")):
+                    with self.subTest(output=name):
+                        e = dict(os.environ, CLAUDE_PLUGIN_ROOT=plugin, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1")
+                        got = subprocess.run(["/bin/bash", "-c", "(" + hook["command"] + ")" + more], input=b"{}", stdout=out,
+                                             stderr=subprocess.PIPE, env=e, timeout=60)
+                        self.assertEqual((got.returncode, got.stderr), (0, b""))
+            os.close(shut)
+            self.assertTrue(os.path.exists(noted))
+            # every place the skill's folder can be: the hook looks there before it starts anything
+            mac = sys.platform == "darwin"
+            for name, folder, env in (("the usual one", os.path.join("Library", "Application Support") if mac else os.path.join(".local", "share"), {}),
+                                      *([] if mac else [("XDG_DATA_HOME", "moved", {"XDG_DATA_HOME": "moved"})])):
+                with self.subTest(folder=name):
+                    h = os.path.join(w.home.tmp, "home of " + name)
+                    os.makedirs(os.path.join(h, folder, "windstorm-mirror"))
+                    with open(os.path.join(h, folder, "windstorm-mirror", "state.json"), "w") as f:
+                        f.write("{")
+                    env = dict(never, HOME=h, **{k: os.path.join(h, v_) for k, v_ in env.items()})
+                    self.assertIn("its record could not be read", hook_run(**env)[1])
             # a state that cannot be read is said; what this tool itself gets wrong is not
             with open(p["state"], "w") as f:
                 f.write("{")

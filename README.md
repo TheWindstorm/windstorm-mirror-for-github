@@ -92,8 +92,8 @@ version than the plugin for a day, or lingering off for a day. With none of thos
 out, by the catalog's copy on your computer. The line is for you: it is not given to the model, and in a session with
 no person in it (print mode, an SDK) nothing is said. It reads files on your computer only, starts no program or
 service, asks nothing of a network, writes nothing, and ends within 5 seconds. Its limit: it speaks only in Claude
-Code, on the account where the plugin is installed and on, and not on Windows. A mirror set up from a cloned folder
-has no such line; there `status` is the one that tells you.
+Code, on the account where the plugin is installed and on, and not on Windows or where `python3` is older than 3.9. A
+mirror set up from a cloned folder has no such line; there `status` is the one that tells you.
 
 Your git hooks do not run in the mirror's own copies, and your proxy is never asked to reach the mirror's own
 forge on this computer; it still carries the mirror's calls to GitHub.

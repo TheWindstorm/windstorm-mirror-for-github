@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "F=\"${CLAUDE_PLUGIN_ROOT}/scripts/mirror.py\"; [ -f \"$F\" ] || exit 0; python3 -I -c pass </dev/null >/dev/null 2>&1 || exit 0; exec python3 -I \"$F\" session-line",
+            "command": "[ -n \"$WSM_HOME\" ] || [ -d \"${XDG_DATA_HOME:-$HOME/.local/share}/windstorm-mirror\" ] || [ -d \"$HOME/Library/Application Support/windstorm-mirror\" ] || exit 0; F=\"${CLAUDE_PLUGIN_ROOT}/scripts/mirror.py\"; [ -f \"$F\" ] || exit 0; python3 -I -c \"import sys; sys.exit(sys.version_info < (3, 9))\" </dev/null >/dev/null 2>&1 || exit 0; exec python3 -I \"$F\" session-line",
             "timeout": 10
           }
         ]

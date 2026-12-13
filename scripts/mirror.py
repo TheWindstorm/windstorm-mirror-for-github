@@ -6473,8 +6473,11 @@ def cmd_session_line():
     except Exception:                               # a session's start is never the place for this tool's own faults
         line = ""
     if line:
-        sys.stdout.write(json.dumps({"systemMessage": line}) + "\n")
-        sys.stdout.flush()
+        try:
+            put(sys.stdout, json.dumps({"systemMessage": line}) + "\n")
+        except OSError:                             # it cannot be written: the session starts as if nothing was said
+            with contextlib.suppress(OSError, ValueError):
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     signal.setitimer(signal.ITIMER_REAL, 0)
     return 0
 
