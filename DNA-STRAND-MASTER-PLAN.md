@@ -341,7 +341,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G9.25 | The set-aside stop names the whole command as it was typed, every argument kept and quoted to run as printed (M247). | `test_G9_25_the_set_aside_stop_names_the_whole_command_as_typed` |
 | G9.26 | Uninstall names each path in one list only, the one that says what became of it, read after the act (M248). | `test_G9_26_uninstall_names_each_path_in_one_list_only` |
 | G9.27 | While an upgrade's way back is owed (G9.1), sync, go, setup and backup stop before they change anything and name the one next step, and status shows it as a problem; once the way back is made, they work as ever (M259). | `test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back` |
-| G9.28 | Before the way back copies the old database, what SQLite left of an unfinished write beside the forge's database (gitea.db-journal, -wal, -shm) is moved aside, kept and said; where one cannot be read or moved, nothing is copied back and the way back stays owed (M260). | `test_G9_28_what_sqlite_left_is_moved_aside_before_the_old_database_comes_back` *(to build)* |
+| G9.28 | Before the way back copies the old database, what SQLite left of an unfinished write beside the forge's database (gitea.db-journal, -wal, -shm) is moved aside, kept and said; where one cannot be read or moved, nothing is copied back and the way back stays owed (M260). | `test_G9_28_what_sqlite_left_is_moved_aside_before_the_old_database_comes_back` |
 
 ### G10 The skill an agent follows
 

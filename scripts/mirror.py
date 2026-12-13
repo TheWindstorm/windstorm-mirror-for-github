@@ -6753,6 +6753,34 @@ def rollback_dir(p):
     return os.path.join(p["data"], "upgrade-rollback")
 
 
+SQLITE_LEFT = ("-journal", "-wal", "-shm")       # what SQLite keeps beside a database while a write is not ended
+
+
+def move_aside_sqlite_left(db):
+    """M260 (G9.28): before another database is written at `db`, what SQLite left of an unfinished write beside it is
+    moved aside, in the same folder, never deleted: it belongs to the database that was there, and SQLite would apply
+    it to the one that comes (SQLite's "How To Corrupt An SQLite Database File", 1.4). Three answers for each: not
+    there, moved, or not read or not moved; on the last what was moved goes back. Returns ([new places], why or "")."""
+    moved, stamp = [], now_utc().replace(":", "").replace("-", "")
+    for end in SQLITE_LEFT:
+        f = db + end
+        try:
+            os.lstat(f)
+            to = f"{f}.moved-aside-{stamp}"
+            if os.path.lexists(to):
+                raise FileExistsError(to)
+            os.rename(f, to)
+            moved.append((f, to))
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            for old, new in reversed(moved):
+                with contextlib.suppress(OSError):
+                    os.rename(new, old)
+            return [], f"{f} lies beside the forge's database and could not be moved aside ({type(e).__name__})"
+    return [to for _, to in moved], ""
+
+
 def way_back(p, st):
     """M103 (G9.1): after an upgrade that failed, the old forge, its settings file and its database as it was are put
     back, and only once the stop wait says the forge has stopped (wait_stopped's own rule: no listener on the port and
@@ -6764,8 +6792,11 @@ def way_back(p, st):
     backup = f" The backup is at {st.get('last_backup')}."
     service(p, "stop")
     gone = wait_stopped(p, st["port"])
-    if gone != "stopped":
-        seen, first = {
+    db = os.path.join(p["forge"], "data", "gitea.db")
+    aside, left = move_aside_sqlite_left(db) if gone == "stopped" else ([], "")
+    if gone != "stopped" or left:
+        seen, first = (left, "let this account move that file, or move it out of that folder yourself, and keep it; "
+                       "then ") if left else {
             "running": ("the forge was told to stop, and still ran at the end of the wait", ""),
             "other": (f"the forge has stopped, and another program holds its port 127.0.0.1:{st['port']}",
                       "end that program, or give it another port; then "),
@@ -6775,8 +6806,11 @@ def way_back(p, st):
             f"back is made, sync, go, setup and backup do nothing.{backup} The one next step: {first}run upgrade-forge "
             f"again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
         return False
-    shutil.copy2(os.path.join(rollback, "gitea.db"), os.path.join(p["forge"], "data", "gitea.db"))
+    shutil.copy2(os.path.join(rollback, "gitea.db"), db)
     shutil.copy2(os.path.join(rollback, "app.ini"), p["app_ini"])
+    if aside:
+        say("The new forge had left a write to its database unfinished. What it left is not the old database's, so it "
+            f"was moved aside before that was put back, and is kept: {', '.join(aside)}")
     st["gitea"] = b["from"]
     del st["way_back"]
     save_state(p, st)

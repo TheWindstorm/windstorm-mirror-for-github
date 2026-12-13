@@ -12971,6 +12971,74 @@ class G9(unittest.TestCase):
             rc, out = quiet(mirror.main, ["backup", out_dir])
             self.assertEqual(rc, 0, out)
 
+    def test_G9_28_what_sqlite_left_is_moved_aside_before_the_old_database_comes_back(self):
+        """M260 (read in the code and in SQLite's documentation, 2026-12-13): a forge killed in a write can leave
+        gitea.db-journal, or gitea.db-wal with gitea.db-shm, and the way back put the old database beside it. Each of
+        the three, planted: where one cannot be moved or cannot be read, nothing is copied back and nothing stays
+        moved; else each is kept under another name, and the old database is there byte for byte, alone, when the old
+        forge is started on it."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, ends = x.w, ("-journal", "-wal", "-shm")
+            self.assertEqual(mirror.SQLITE_LEFT, ends)
+            plants = {x.db + e: f"planted{e}".encode() * 40 for e in ends}
+            rc, out = quiet(mirror.main, ["upgrade-forge"])                 # the way back is owed
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            old = fread_bytes(os.path.join(x.kept, "gitea.db"))
+            self.assertFalse(old == x.migrated, "the two databases are one: this shows nothing")
+            x.let_go()
+            seen = {}
+
+            def at_stop():                              # the forge has ended: what a killed write leaves is there
+                for f, b in plants.items():
+                    with open(f, "wb") as fh:
+                        fh.write(b)
+                seen["stopped"] = fread_bytes(x.db)
+            x.at_stop = at_stop
+            real = {"rename": os.rename, "lstat": os.lstat}
+            for name in ("rename", "lstat"):
+                for bad in plants:
+                    def refuse(f, *a, name=name, bad=bad, **k):
+                        if f == bad:
+                            raise PermissionError(13, "Permission denied", f)
+                        return real[name](f, *a, **k)
+                    setattr(os, name, refuse)
+                    try:
+                        rc, out = quiet(mirror.main, ["upgrade-forge"])
+                    finally:
+                        setattr(os, name, real[name])
+                    self.assertEqual(rc, 1, (name, bad, out))
+                    self.assertIn(f"The way back to Gitea 28.3.0 is not made yet: {bad} lies beside the forge's database "
+                                  "and could not be moved aside (PermissionError). Nothing was copied back", out)
+                    self.assertTrue(fread_bytes(x.db) == seen["stopped"], (name, bad, "the database was written"))
+                    for f, b in plants.items():
+                        self.assertEqual(fread_bytes(f), b, (name, bad))
+                    self.assertEqual([n for n in os.listdir(os.path.dirname(x.db)) if "moved-aside" in n], [])
+                    self.assertIn("way_back", mirror.load_json(w.p["state"], {}))
+
+            def at_start():
+                seen["start"] = fread_bytes(x.db)
+                seen["beside"] = [f for f in plants if os.path.lexists(f)]
+            x.at_start = at_start
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            x.at_stop = x.at_start = None
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+            self.assertTrue(seen["start"] == old, "the old database did not come back byte for byte")
+            self.assertEqual(seen["beside"], [])
+            line = next(y for y in out.splitlines() if y.startswith("The new forge had left a write"))
+            kept = line.split("is kept: ", 1)[1].split(", ")
+            self.assertEqual(len(kept), 3, line)
+            for f, to in zip(plants, kept):
+                self.assertRegex(to, "^" + re.escape(f) + r"\.moved-aside-\d{8}T\d{6}Z$")
+                self.assertEqual(fread_bytes(to), plants[f])
+            self.assertEqual(forge_version(w), "28.3.0")
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            # With nothing left beside it, nothing is said and nothing is made.
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(mirror.move_aside_sqlite_left(os.path.join(w.home.tmp, "none.db")), ([], ""))
+
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:
             src = fread(SCRIPT)
