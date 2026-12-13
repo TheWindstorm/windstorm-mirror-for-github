@@ -4225,6 +4225,9 @@ def lock_holder(p):
         return "unknown"
 
 
+_locks_taken = set()     # the lock files this very run made: its own number in one it did not make is an older lock's
+
+
 def take_lock(p):
     """(True, note) when this sync may run; (False, why) when another one is running."""
     path = os.path.join(p["data"], "sync.lock")
@@ -4235,6 +4238,7 @@ def take_lock(p):
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as f:
                 f.write(str(os.getpid()))
+            _locks_taken.add(path)
             claim(path)
             return True, note
         except FileExistsError:
@@ -4243,14 +4247,49 @@ def take_lock(p):
                     pid = int(f.read().strip() or 0)
             except (OSError, ValueError):
                 pid = 0
-            if pid and pid_alive(pid):
+            if pid == os.getpid():                  # no other process has this number while this run lives
+                whose, why = ("ours" if path in _locks_taken else "this run's number"), ""
+            else:
+                whose, why = lock_process(pid) if pid and pid_alive(pid) else ("gone", "")
+            if whose == "ours":
                 return False, f"another sync is running (process {pid}); this one did not start"
-            note = f"a lock left by a sync that is gone (process {pid or 'unknown'}) was taken over"
+            if whose == "could not be read":
+                return False, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
+                               f"({why}), so the lock stays and this one did not start. If process {pid} is not a run of "
+                               f"this skill, remove {path}")
+            note = (f"a lock left by a sync that is gone (process {pid or 'unknown'}"
+                    + {"another": ", a number another program has now",
+                       "this run's number": ", the number this run itself has now"}.get(whose, "") + ") was taken over")
             try:
                 os.remove(path)
             except FileNotFoundError:
                 pass
     return False, "the lock could not be taken"
+
+
+def lock_process(pid):
+    """M275 (G4.14): what the live process a sync lock names is, by its own command line: ("ours", ""), ("another", "")
+    or ("could not be read", why). A number goes to another program once its process has ended, so the number alone
+    never says that a sync runs. Another account's process is no run of this mirror's."""
+    if sys.platform == "win32":                     # every command stops there before a lock is read (M208)
+        return "ours", ""
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return "another", ""
+    except ProcessLookupError:
+        return "another", ""                        # it has just ended
+    try:
+        if system()[0] == "darwin":
+            args = mac_proc(pid)[2].split()
+        else:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().decode("utf-8", "replace").split("\0")
+    except (OSError, DoorUnread) as e:
+        if not pid_alive(pid):
+            return "another", ""
+        return "could not be read", opened_why(f"/proc/{pid}/cmdline", e) if isinstance(e, OSError) else "ps gave no answer"
+    return ("ours" if any(a.endswith("mirror.py") for a in args) else "another"), ""
 
 
 def pid_alive(pid):
@@ -4263,8 +4302,14 @@ def pid_alive(pid):
         return True
 
 
+def lock_unread(why):
+    """What a command that waits for the lock says, when take_lock could not read what holds it; else ''."""
+    return why.replace(" and this one did not start", "") if "could not be read" in why else ""
+
+
 def drop_lock(p):
     path = os.path.join(p["data"], "sync.lock")
+    _locks_taken.discard(path)
     try:
         with open(path, encoding="utf-8") as f:
             mine = f.read().strip() == str(os.getpid())
@@ -4278,7 +4323,8 @@ def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
     if not ok:
-        say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
+        say(f"{note}. " + ("Then run sync again." if "could not be read" in note else
+                           "It ends by itself; wait for it, or run sync again when it has ended."))
         return 3
     try:
         if note:
@@ -5432,11 +5478,11 @@ def cmd_setup(args):
     if not os.path.exists(p["app_ini"]) and st.get("port"):
         # M159 (the owner's limit (3), 11-26): the forge's settings file is written new and the forge started again
         # only while no sync uses the forge: setup holds the sync's own lock across the write and the start again
-        ok, _ = take_lock(p)
+        ok, why = take_lock(p)
         if not ok:
-            say(f"Not now: a sync is running (process {lock_holder(p)}), and setup writes the forge's settings file "
-                "new and starts the forge again with it only while no sync is using the forge. Nothing was changed. "
-                f"The one next step: run setup again when the sync has ended: {setup_again(p)}")
+            say(f"Not now: {lock_unread(why) + '. Setup' if lock_unread(why) else f'a sync is running (process {lock_holder(p)}), and setup'} "
+                "writes the forge's settings file new and starts the forge again with it only while no sync is using the "
+                f"forge. Nothing was changed. The one next step: run setup again when the sync has ended: {setup_again(p)}")
             return 3
         _setup_held[0] = True
     take_on_now()
@@ -6975,15 +7021,16 @@ def cmd_uninstall(args):
         ok, why = take_lock(p)
         if not ok:
             holder = lock_holder(p)
-            say(f"Waiting: a sync is running (process {holder}); uninstall goes on as soon as it ends, for up to "
-                f"{UNINSTALL_WAIT // 60} minutes.")
+            say(f"Waiting: {lock_unread(why) or f'a sync is running (process {holder})'}; uninstall goes on as soon as "
+                f"it {'is gone' if lock_unread(why) else 'ends'}, for up to {UNINSTALL_WAIT // 60} minutes.")
             end = time.time() + UNINSTALL_WAIT
             while not ok and time.time() < end:
                 time.sleep(2)
                 ok, why = take_lock(p)
         if not ok:
-            say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
-                "and nothing was removed. Run uninstall again once it has ended.")
+            say((f"Not now: {lock_unread(why)}. Nothing was removed. Then run uninstall again." if lock_unread(why) else
+                 f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
+                 "and nothing was removed. Run uninstall again once it has ended."))
             return 3
     removed, linger_said, left_service, foreign, unreadable, kept, told = [], "", [], [], None, [], []
     refused, at = [], None               # M263: every removal the system refused, as its error; the one `stopped` names

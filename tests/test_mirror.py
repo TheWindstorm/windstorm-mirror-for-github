@@ -5821,6 +5821,11 @@ class G4(unittest.TestCase):
             self.assertIn(f"another sync is running (process {os.getpid()}); this one did not start", out)
             mirror.drop_lock(p)
             self.assertFalse(os.path.exists(lock))
+            mirror.write_file(lock, str(os.getpid()), 0o600)  # M275: this run's number in a lock this run did not make
+            rc, out = quiet(mirror.main, ["sync"])
+            self.assertIn(f"a lock left by a sync that is gone (process {os.getpid()}, the number this run itself has now) was "
+                          "taken over", out)
+            self.assertFalse(os.path.exists(lock), "the lock outlived its sync")
             gone = subprocess.Popen([sys.executable, "-c", "pass"])
             gone.wait()
             mirror.write_file(lock, str(gone.pid), 0o600)  # a lock left by a sync that is gone
@@ -5828,6 +5833,116 @@ class G4(unittest.TestCase):
             self.assertIn(f"a lock left by a sync that is gone (process {gone.pid}) was taken over", out)
             self.assertIn("Run setup first.", out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its sync")
+
+    def test_G4_14_a_lock_whose_number_another_program_has_stops_no_sync(self):
+        """M275 (run 2026-12-13): a sync cut by a power loss leaves its lock, and after the restart its number can be
+        another program's. Every sync then said that another one ran, and waited for it. The lock is made by hand here,
+        and each process in it is a real one."""
+        from unittest import mock
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            lock, held = os.path.join(p["data"], "sync.lock"), []
+
+            def names(*argv):
+                c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", *argv])
+                held.append(c)
+                with open(lock, "w") as f:
+                    f.write(str(c.pid))
+                return c.pid
+            try:
+                # another program has the number: the lock is taken over, said once, and the sync does its work
+                pid = names("a program of another kind", "sync")
+                w.gh.commit("someone/alpha", {"b": b"2"})
+                w.gh.touch("someone/alpha")
+                rc, out = quiet(mirror.main, ["sync", "--from-timer"])
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(out.count(f"a lock left by a sync that is gone (process {pid}, a number another program has now) was "
+                                           "taken over"), 1, out)
+                self.assertIn("1 copied now", out)
+                self.assertFalse(os.path.exists(lock))
+                self.assertIsNone(held[-1].poll(), "the other program was ended")
+                # another account's process is none of this mirror's (process 1; as root, it is read as any other)
+                with open(lock, "w") as f:
+                    f.write("1")
+                rc, out = quiet(mirror.main, ["sync"])
+                self.assertEqual(rc, 0, out)
+                self.assertIn("(process 1, a number another program has now) was taken over", out)
+                # a run of this skill's, whatever its command: every other one waits, as before
+                for argv in ((p["script"], "sync", "--from-timer"), (os.path.join(w.home.tmp, "a clone", "mirror.py"), "backup", "x")):
+                    with self.subTest(runs=argv):
+                        pid = names(*argv)
+                        rc, out = quiet(mirror.main, ["sync"])
+                        self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"another sync is running (process {pid}); this one did not start. It ends by "
+                                                                "itself; wait for it, or run sync again when it has ended."))
+                        self.assertEqual(fread(lock), str(pid))
+                # the number is this very run's own, left by a sync that is gone: no other sync, and the lock goes
+                # (exec keeps the number, so the run that reads the lock is the process it names)
+                for cmd, rest in ((("sync",), "a lock left by a sync that is gone (process {}, the number this run itself has now) was taken over"),
+                                  (("status",), None)):
+                    with self.subTest(own_number=cmd):
+                        c = subprocess.run(["sh", "-c", 'echo $$ > "$1"; echo $$; shift; exec "$@"', "sh", lock, sys.executable, "-I", p["script"], *cmd],
+                                           capture_output=True, encoding="utf-8", timeout=120, env=dict(os.environ))
+                        own, out = c.stdout.split("\n", 1)
+                        self.assertNotIn("another sync", out)
+                        self.assertNotIn("a sync runs", out)
+                        self.assertEqual(c.stderr, "")
+                        if rest:
+                            self.assertEqual(c.returncode, 0, out)
+                            self.assertEqual(out.count(rest.format(own)), 1, out)
+                            self.assertFalse(os.path.exists(lock), "the run left its own lock")
+                        else:                                              # status takes no lock, and leaves this one
+                            self.assertEqual(fread(lock).strip(), own)
+                os.remove(lock)
+                # what it is could not be read: the lock stays, with the one step
+                pid = names("a program of another kind")
+                with mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
+                    rc, out = quiet(mirror.main, ["sync"])
+                self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"a lock names process {pid} as a running sync, and what that process is could not be "
+                                                        f"read (no answer), so the lock stays and this one did not start. If process {pid} is "
+                                                        f"not a run of this skill, remove {lock}. Then run sync again."))
+                with mock.patch.object(mirror, "UNINSTALL_WAIT", 0), \
+                        mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
+                    rc, out = quiet(mirror.main, ["uninstall"])
+                stays = (f"a lock names process {pid} as a running sync, and what that process is could not be read (no answer), "
+                         f"so the lock stays. If process {pid} is not a run of this skill, remove {lock}")
+                self.assertEqual((rc, out.strip().splitlines()[-2:]),
+                                 (3, [f"Waiting: {stays}; uninstall goes on as soon as it is gone, for up to 0 minutes.",
+                                      f"Not now: {stays}. Nothing was removed. Then run uninstall again."]))
+                self.assertTrue(os.path.exists(p["forge"]))
+                self.assertEqual(fread(lock), str(pid))
+                # and the read itself: three answers on either system, from what the system gives
+                real = open
+
+                def refused(path, *a, **k):
+                    if str(path).endswith("/cmdline"):
+                        raise PermissionError(13, "Permission denied", path)
+                    return real(path, *a, **k)
+                for name, way in (("linux", mock.patch("builtins.open", refused)),
+                                  ("darwin", mock.patch.object(mirror, "mac_proc", mock.Mock(side_effect=mirror.DoorUnread(False, "x"))))):
+                    with self.subTest(system=name), mock.patch.object(mirror, "system", lambda n=name: (n, "x86_64")), way:
+                        self.assertEqual(mirror.lock_process(pid)[0], "could not be read")
+                with mock.patch.object(mirror, "system", lambda: ("darwin", "arm64")):
+                    self.assertEqual(mirror.lock_process(pid), ("another", ""))
+                    self.assertEqual(mirror.lock_process(held[1].pid), ("ours", ""))
+                # it ends between the question and the read of its command line: nothing is left to wait for
+                def ends(path, *a, **k):
+                    if str(path).endswith("/cmdline"):
+                        held[-1].kill()
+                        held[-1].wait()
+                        raise FileNotFoundError(2, "No such file or directory", path)
+                    return real(path, *a, **k)
+                with mock.patch("builtins.open", ends), mock.patch.object(mirror, "system", lambda: ("linux", "x86_64")):
+                    self.assertEqual(mirror.lock_process(pid), ("another", ""))
+                self.assertIsNotNone(held[-1].poll())
+                self.assertEqual(mirror.lock_process(pid), ("another", ""))
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
 
     def test_G4_4_a_sync_spends_few_api_calls_and_stops_above_a_floor(self):
         with World(self) as w:
@@ -8152,7 +8267,7 @@ class G6(unittest.TestCase):
             os.rename(p["app_ini"], os.path.join(kept, "app.ini"))        # the step, as printed
             stops = lambda n: [c for c in h.calls[n:] if c == ["systemctl", "--user", "stop", mirror.SERVICE]]
             # (3) a sync holds the lock
-            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", p["script"], "sync"])
             try:
                 with open(os.path.join(p["data"], "sync.lock"), "w") as f:
                     f.write(str(sleeper.pid))
@@ -8165,6 +8280,20 @@ class G6(unittest.TestCase):
                 self.assertFalse(os.path.exists(p["app_ini"]))
                 self.assertEqual(stops(n), [])
                 self.assertEqual(fread(os.path.join(p["data"], "sync.lock")), str(sleeper.pid))
+                # M275: what holds the lock could not be read, so setup never says that a sync runs
+                real = mirror.lock_process
+                mirror.lock_process = lambda pid: ("could not be read", "no answer")
+                try:
+                    rc, out = h.setup()
+                finally:
+                    mirror.lock_process = real
+                self.assertEqual(rc, 3, out)
+                self.assertIn(f"Not now: a lock names process {sleeper.pid} as a running sync, and what that process is could not be "
+                              f"read (no answer), so the lock stays. If process {sleeper.pid} is not a run of this skill, remove "
+                              f"{os.path.join(p['data'], 'sync.lock')}. Setup writes the forge's settings file new and starts the forge", out)
+                self.assertNotIn("a sync is running", out)
+                self.assertFalse(os.path.exists(p["app_ini"]))
+                self.assertEqual(stops(n), [])
             finally:
                 sleeper.kill()
                 sleeper.wait()
@@ -9081,7 +9210,7 @@ class G6(unittest.TestCase):
                     pr.terminate()
                     pr.wait(30)
             os.rename(p["app_ini"], os.path.join(kept, "app.ini"))
-            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", p["script"], "sync"])
             try:
                 with open(os.path.join(p["data"], "sync.lock"), "w") as f:
                     f.write(str(sleeper.pid))
@@ -13999,12 +14128,14 @@ class G9(unittest.TestCase):
                 self.assertIn(p["script"], fread(os.path.join(os.path.dirname(p["unit"]), mirror.SYNC_UNIT + ".service")))
             # A sync holds the lock: uninstall waits, says what holds it, and goes on when it ends.
             lock = os.path.join(p["data"], "sync.lock")
+            runs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", p["script"], "sync"])
+            self.addCleanup(lambda: (runs.kill(), runs.wait()))
             with open(lock, "w") as f:
-                f.write(str(os.getpid()))
+                f.write(str(runs.pid))
             threading.Timer(3, os.remove, [lock]).start()
             rc, out = quiet(mirror.main, ["uninstall"])
             self.assertEqual(rc, 0, out)
-            self.assertIn(f"Waiting: a sync is running (process {os.getpid()}); uninstall goes on as soon as it ends", out)
+            self.assertIn(f"Waiting: a sync is running (process {runs.pid}); uninstall goes on as soon as it ends", out)
             lines = out.strip().splitlines()
             # M144: the skill's own copy is gone now, so the way names the copy that runs, and the way with none left
             running = shlex.quote(os.path.abspath(mirror.__file__))
@@ -14033,7 +14164,7 @@ class G9(unittest.TestCase):
             self.assertTrue(os.path.exists(p["state"]))
             # A sync that does not end: the line names what runs and the one next step, and nothing is removed.
             with open(lock, "w") as f:
-                f.write(str(os.getpid()))
+                f.write(str(runs.pid))
 
             class Clock:
                 now = time.time()
@@ -14055,7 +14186,7 @@ class G9(unittest.TestCase):
                 os.remove(lock)
             self.assertEqual(rc, 3, out)
             self.assertEqual(out.strip().splitlines()[-1],
-                             f"Not now: a sync is still running (process {os.getpid()}) after 10 minutes, and nothing "
+                             f"Not now: a sync is still running (process {runs.pid}) after 10 minutes, and nothing "
                              "was removed. Run uninstall again once it has ended.")
             self.assertTrue(os.path.exists(p["forge"]))
         # Nothing of ours acts on the person's Claude Code sessions: no hooks, no status line, no launcher.
@@ -14883,6 +15014,9 @@ class G6Words(unittest.TestCase):
             if isinstance(r, ast.Return) and isinstance(r.value, ast.Tuple) and \
                     isinstance(r.value.elts[0], ast.Constant) and r.value.elts[0].value is None:
                 self.assertTrue(self.NEXT.search(words(r.value)), words(r.value))
+        unread = [words(r.value) for r in ast.walk(funcs["take_lock"]) if isinstance(r, ast.Return)      # M275: lock_unread's
+                  and "could not be read" in words(r.value)]
+        self.assertEqual(["this skill, remove " in x for x in unread], [True], unread)
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
@@ -14893,7 +15027,7 @@ class G6Words(unittest.TestCase):
         self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
                                          "<other>", "door_line", "<bus>", "kept_step", "kept_stop_words",
-                                         "systemd_not_now"},
+                                         "systemd_not_now", "lock_unread"},
                          set(),
                          "a stop line is built from something this test does not check")
 
