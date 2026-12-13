@@ -1331,6 +1331,49 @@ class G1(unittest.TestCase):
             print("\nG1.32 (M246) steps walked:\n  " + "\n  ".join(walked), flush=True)
             self.assertEqual(rc, 0, "\n".join(walked))
 
+        # --from and --new-password, given by the person, at a stop that adds neither itself: the step holds both, the
+        # backup's path quoted, and run as printed it goes on to the end
+        backup = backup_of_one_copy(self)
+        spaced = os.path.join(os.path.dirname(backup), "my backup.tar.gz")
+        os.rename(backup, spaced)
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            os.makedirs(p["mirror_key"])                     # a folder where the mirror account's key file belongs
+            rc, out = h.setup("--from", spaced, "--new-password")
+            self.assertEqual(rc, 2, out)
+            line = out.strip().split("then run setup again: ")[1]
+            self.assertEqual(shlex.split(line)[3:], ["setup", "--from", spaced, "--linger", "--new-password"], out)
+            os.rmdir(p["mirror_key"])                        # the step's first half, the person's own
+            rc, out = restore_with_the_forge_answering(h, spaced, shlex.split(line)[3:])
+            self.assertEqual(rc, 0, out)
+            self.assertTrue(mirror.load_state(p).get("restored_from"), out)
+
+        # A backup whose name this tool does not print: no command is given, and the words name every option the stop
+        # adds itself, so that a person who gives their own again with it gets out
+        unshown = os.path.join(os.path.dirname(spaced), "a`b.tar.gz")
+        note = "(a ? stands for each character this tool does not print as it is in them, so no line is given)"
+        with Home(linger="yes") as h:
+            p = mirror.paths()
+            os.makedirs(p["mirror_key"])
+            rc, out = h.setup("--from", unshown)
+            self.assertEqual(rc, 2, out)
+            self.assertTrue(out.strip().endswith(f"then run setup again: setup, with the options you gave it {note}"), out)
+            self.assertNotIn("a`b", out)
+        with Home(linger="yes") as h:
+            p = mirror.paths()
+            os.makedirs(os.path.join(p["forge"], "data"))
+            for f in (os.path.join(p["forge"], "data", "gitea.db"), os.path.join(p["data"], mirror.MADE_RECORD)):
+                with open(f, "wb"):
+                    pass                                             # a mirror is there, its record lost: 0 bytes
+            rc, out = h.setup("--from", unshown)
+            self.assertEqual(rc, 2, out)
+            self.assertIn(f"{mirror.USE_FOLDER_STEP}setup, with --use-this-folder and the other options you gave it "
+                          f"{note}\n", out)
+            self.assertNotIn("a`b", out)
+            rc, out = h.setup("--from", unshown, "--use-this-folder")      # the words, taken: past that stop
+            self.assertNotIn(mirror.USE_FOLDER_STEP, out)
+
     def test_G1_32_setups_own_arguments_last_one_run_only(self):
         """M246 (by the maintainer's ruling of 2026-12-11, on the leak found in the first build of this row): setup's own arguments
         are held for one run of the tool only. In one process, setup --linger stops on a mirror whose record is lost
@@ -10268,9 +10311,9 @@ class G7(unittest.TestCase):
                 self.assertNotIn("After a restart it starts by itself.", out)
 
 
-def restore_with_the_forge_answering(home, backup):
-    """setup --from with the stand-in service start followed by the real forge, and restore given time to read it:
-    the road where the forge answers, as on a person's computer."""
+def restore_with_the_forge_answering(home, backup, argv=None):
+    """setup --from (or `argv`, a printed line's own words) with the stand-in service start followed by the real forge,
+    and restore given time to read it: the road where the forge answers, as on a person's computer."""
     real, wait = mirror.install_service, mirror.SETUP_WAIT
 
     def install_and_start(p, **kw):
@@ -10280,7 +10323,7 @@ def restore_with_the_forge_answering(home, backup):
         return r
     mirror.install_service, mirror.SETUP_WAIT = install_and_start, 30
     try:
-        return home.setup("--from", backup)
+        return quiet(mirror.main, argv) if argv else home.setup("--from", backup)
     finally:
         mirror.install_service, mirror.SETUP_WAIT = real, wait
 

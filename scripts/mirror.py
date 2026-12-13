@@ -2404,7 +2404,8 @@ def setup_again(p, *extra, drop=()):
     """M246 (G1.32): setup again, as a step to run: this run's own arguments kept (none outside a run of setup), the
     options in `drop` left off, and `extra` added: a linger answer in it replaces the one held, --download-minutes in
     it replaces the held one, an option already held is not named twice. A held argument that cannot be shown as it
-    is (a backup's path) is never printed: the line then says the options are the ones given, and gives no command."""
+    is (a backup's path) is never printed: the words then name what `extra` adds, say the others are the ones given,
+    and give no command."""
     held, i = [], 0
     while i < len(_SETUP_HELD):
         x = _SETUP_HELD[i]
@@ -2417,7 +2418,8 @@ def setup_again(p, *extra, drop=()):
         held += part
     args = held + list(extra)
     if not all(shows_as_is(a) for a in args):
-        return f"setup again with the options you gave it ({SHOWN_CHANGED} in them, so no line is given)"
+        own = f"{' '.join(extra)} and the other options" if extra else "the options"     # what this stop adds itself is said
+        return f"setup, with {own} you gave it ({SHOWN_CHANGED} in them, so no line is given)"
     return own_command(p, "setup", *[shlex.quote(a) for a in args])
 
 
