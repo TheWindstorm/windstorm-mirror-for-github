@@ -4388,7 +4388,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-13 09:37-09:41Z against real GitHub, at main cdc380d, on a fresh stock Ubuntu 24.04 guest, one project with nothing pushed, with the sync interval set to 1 minute in settings.json, to shorten the sitting; a broad login stood in for the read-only key. On the copy that v0.1.1 had just called behind, cdc380d's setup was run; the timer's next sync read the project as unchanged, and status, seconds after that sync and about 238 s after the last real refresh, had no line of the copy's age and counted 1 copied, 0 behind. Then the timer was stopped: about 154 s after the last sync, status said 'last read as current TIME, older than twice the sync interval' with that sync's time, counted 1 behind, and said 'the sync timer is not running'. git lfs was not on the guest: in all three, v0.1.1's status and these two, status said so, said of the proof project, which has one large file, that its large files are not in the copy, and ended 1; that is its promise for a project with large files and no git lfs. Log sha256 e2352dc346c7ad4b. The function that judges a copy was changed after cdc380d, in row M274: a sync that has finished no project for 2 hours still counts as at work on its own project. That change is not reached by what was seen: status was never run there while a sync had stood still for 2 hours. Not seen there: a sync that has finished no project for 2 hours, an owner whose list could not be read, a copy whose refresh failed, a long first copy of many projects; tests hold each, with GitHub and the clock stood for.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#359",
