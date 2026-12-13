@@ -4159,6 +4159,22 @@
    "codon": "G9.28",
    "seen": "2026-12-13 UTC, read in the code and in SQLite's documentation, not seen: when an upgrade fails, upgrade-forge's way back copies the database from before the upgrade over the new forge's. A forge killed in the middle of a write can leave a file of SQLite's beside its database (gitea.db-journal, or gitea.db-wal with gitea.db-shm), and the way back does not look for one. SQLite's page \"How To Corrupt An SQLite Database File\" (https://www.sqlite.org/howtocorrupt.html, section 1.4, \"Mispairing database files and hot journals\", read 2026-12-13) names this among the actions \"likely to lead to corruption\": \"Overwriting a database file with another without also deleting any hot journal associated with the original database.\" No road reaches it while the pinned Gitea is 28.4.0: upgrade-forge says \"Nothing to do\" before it stops anything.",
    "promise": "Before the way back copies the old database, it looks beside the forge's database for what SQLite leaves of an unfinished write, by name: gitea.db-journal, gitea.db-wal and gitea.db-shm. What is there is moved aside under a name of its own in the same folder, never deleted, and said. If one of them cannot be read or cannot be moved, nothing is copied back, nothing stays moved, the way back stays owed (row M103), and the words say which file and why. A test plants each of the three and reads that the old database comes back byte for byte."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#346",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "the service manager (the suite stops and starts the forge itself where the service would)",
+   "moved_why": "By the maintainer's word, 2026-12-12: rests on SQLite's own documentation; a row of its own beside M103 and M260, due in the same release.",
+   "id": "M261",
+   "codon": "G9.29",
+   "seen": "2026-12-13 UTC, read in the code and in SQLite's page, not seen: upgrade-forge stops the old forge and copies its database, gitea.db, before the new forge changes it. That copy is what the way back puts in place when the upgrade fails. If the old forge was killed in the middle of a write as it stopped, SQLite leaves a file of its own beside the database (gitea.db-journal, or gitea.db-wal with gitea.db-shm), and without it the copy may be unsound; upgrade-forge does not look for one. SQLite's page \"How To Corrupt An SQLite Database File\" (https://www.sqlite.org/howtocorrupt.html, section 1.4, \"Mispairing database files and hot journals\", read 2026-12-13) names this among the actions \"likely to lead to corruption\": \"Copying a database file without also copying its journal.\" No road reaches it while the pinned Gitea is 28.4.0: upgrade-forge says \"Nothing to do\" before it stops anything.",
+   "promise": "After the old forge has stopped for an upgrade, upgrade-forge looks beside its database for gitea.db-journal, gitea.db-wal and gitea.db-shm, by name. Where one is there, or whether it is there cannot be read, nothing is copied and nothing is changed by the new version; the old forge is started again, so that SQLite can finish its own recovery, and the words say which file and to run upgrade-forge again. No such file is ever deleted or moved here. Where the old forge does not start again, the words say that and the one next step."
   }
  ],
  "declined": []
