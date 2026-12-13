@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -10376,8 +10377,8 @@ class G7(unittest.TestCase):
 
         # 3. a restore that broke off, at three places: its mark stands, and --from again goes to the end
         backup = backup_of_one_copy(self)
-        for cut_at in ("data", "repos", "migrate"):
-            with Home(linger="yes") as h:
+        for cut_at, python in (("data", ""), ("repos", ""), ("migrate", ""), ("repos", "older")):
+            with Home(linger="yes") as h, a_python_with_no_tar_filter() if python else contextlib.nullcontext():
                 h.place_gitea()
                 p = mirror.paths()
                 self.cut_restore(h, backup, cut_at)
@@ -10386,7 +10387,7 @@ class G7(unittest.TestCase):
                 self.assertNotIn("port", st)
                 self.assertTrue(mirror.holds_mirror(p), cut_at)
                 rc, out = restore_with_the_forge_answering(h, backup)
-                self.assertEqual(rc, 0, f"{cut_at}: {out}")
+                self.assertEqual(rc, 0, f"{cut_at} {python}: {out}")
                 st = mirror.load_state(p)
                 self.assertTrue(st["port"])
                 self.assertNotIn("restoring", st)
@@ -10541,6 +10542,20 @@ class G7(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertIn("The forge's service did not start", out)
                 self.assertNotIn("After a restart it starts by itself.", out)
+
+
+@contextlib.contextmanager
+def a_python_with_no_tar_filter():
+    """mirror.py as under a Python from before tarfile's data_filter (3.9.16, 3.10.11, 3.11.3 and older): it unpacks a
+    backup's files with the modes the backup holds, and git keeps its objects read-only (red in CI on 3.9.13)."""
+    class Older(tarfile.TarFile):
+        extraction_filter = staticmethod(lambda member, path: member)
+    real = mirror.tarfile
+    mirror.tarfile = types.SimpleNamespace(open=Older.open, TarError=tarfile.TarError)
+    try:
+        yield
+    finally:
+        mirror.tarfile = real
 
 
 def restore_with_the_forge_answering(home, backup, argv=None):

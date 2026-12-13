@@ -6531,6 +6531,10 @@ def safe_extract(archive, into):
             if not dest.startswith(root + os.sep) or m.issym() or m.islnk() or m.isdev():
                 raise SystemExit(f"The backup holds an entry that points outside it ({m.name}); nothing was restored. "
                                  "Name a backup made by this skill's own backup command.")
+            if m.isreg():
+                # M277 (G7.11): as the filter above does, or a restore that broke off could not go on: git keeps its
+                # objects read-only. Apple's python3 3.9.6, read 2026-12-13, has none
+                m.mode |= 0o600
         tf.extractall(into)
 
 
