@@ -241,7 +241,7 @@ reaches several owners, and a classic key that can read private repositories can
 
 | Codon | Claim | Proof |
 |---|---|---|
-| G6.1 | `status` prints one line per problem, then `copies: your keys show N on GitHub, N copied, M behind, U unreadable` (the count is G6.44's). A copy is behind when its last good refresh is older than twice the sync interval, or when its refs differ from GitHub's after a grace period. | `test_G6_1_status_says_how_many_are_current_and_names_the_rest` |
+| G6.1 | `status` prints one line per problem, then `copies: your keys show N on GitHub, N copied, M behind, U unreadable` (the count is G6.44's). A copy is behind when no sync has refreshed it or read its project as unchanged for twice the sync interval (G6.49), or when its refs differ from GitHub's after a grace period. | `test_G6_1_status_says_how_many_are_current_and_names_the_rest` |
 | G6.2 | A copy that cannot refresh is never shown as current, for any reason. There is no "known stale" pardon. A refresh that fails because GitHub refuses the key (401, or a 403 that is not the allowance: expired, revoked, narrowed) reads as not refreshed since the last good refresh, with the reason; the last good sync does not move. | `test_G6_2_a_copy_that_cannot_refresh_is_never_shown_as_current`, `test_G6_2_a_refused_key_reads_as_not_refreshed_since_the_last_good_one` |
 | G6.3 | `status` scans every repository config in the forge, and the skill's own files, for anything shaped like a key. A scan that read no files is a failure, not a pass. | `test_G6_3_the_key_scan_counts_what_it_read_and_zero_is_a_failure` |
 | G6.4 | The skill never prints or logs a key, a password or a config file whole. It reads settings by name. | `test_G6_4_no_secret_reaches_the_output_or_the_log` |

@@ -7723,7 +7723,8 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn("copies: your keys show 3 on GitHub, 3 copied, 0 behind, 0 unreadable", out)
             self.assertNotIn("problem:", out)
-            # b cannot be fetched any more; c's copy is changed behind the skill's back; a's last refresh is old.
+            # b cannot be fetched any more; c's copy is changed behind the skill's back; a was last seen current by a
+            # sync an hour ago (M273: its last refresh alone being old is a project with no push, and no problem).
             shutil.rmtree(os.path.join(w.gh_root, "someone", "b.git"))
             w.gh.touch("someone/b")
             self.assertEqual(w.sync()[0], 1)
@@ -7731,7 +7732,7 @@ class G6(unittest.TestCase):
             w.forge_push(cache, "someone--c", "refs/heads/main:refs/heads/extra")
             st = mirror.load_json(w.p["state"], {})
             a = next(r for r in st["repos"].values() if r["full_name"] == "someone/a")
-            a["last_good"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+            a["last_good"] = a["unchanged_at"] = mirror.stamp_of(time.time() - 3600)
             mirror.save_state(w.p, st)
             rc, out = status()
             self.assertEqual(rc, 1)
