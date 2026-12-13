@@ -5818,8 +5818,64 @@ def sync_still_line(st, running, now):
         return None
     return (f"a sync runs since {local_time(stamp_of(since))} (process {pid}) and has finished no project since "
             f"{local_time(stamp_of(last))}, longer than the {SYNC_STILL // 3600} hours this tool gives it; no other sync "
-            f"starts while it runs. The one next step: end it with kill {pid} ; the next timed sync starts by itself and "
-            "does that project again")
+            f"starts while it runs. The one next step: {end_sync_line(pid)} ; it ends that process only while it is still "
+            "this sync, and the next timed sync starts by itself and does that project again")
+
+
+def end_sync_line(pid):
+    """M276: the step that ends a sync, with the copy of the tool that prints it: it is there, and it has the command
+    (the copy setup made can be an older one: M269)."""
+    return " ".join(["python3", "-I", shlex.quote(os.path.abspath(__file__)), "end-sync", str(pid)])
+
+
+END_WAIT = 10       # seconds end-sync waits for the sync it told to end
+
+
+def what_end_sync_finds(p, pid):
+    """M276 (G6.51): what process `pid` is at this moment: "sync" (its command line is a sync of this skill's and it
+    holds this mirror's lock), "gone", "another", or ("could not be read", why)."""
+    state, said = process_state(pid) if pid > 0 else ("gone", "")
+    if state != "runs":
+        return state, said
+    if said == OTHERS:
+        return "another", ""
+    try:
+        args = mac_proc(pid)[2].split() if system()[0] == "darwin" else linux_proc(pid)[2]
+    except DoorUnread as e:
+        return ("gone", "") if process_state(pid)[0] == "gone" else ("could not be read", str(e))
+    ours = any(a.endswith("mirror.py") and args[i + 1:i + 2] == ["sync"] for i, a in enumerate(args))
+    return ("sync" if ours and lock_holder(p) == pid else "another"), ""
+
+
+def cmd_end_sync(args):
+    """M276 (G6.51): the step status prints for a sync that stands still. It may be typed long after it was printed, so
+    what the number names is read again here, and only this mirror's own sync is told to end."""
+    p, pid = paths(), args.process
+    found, why = what_end_sync_finds(p, pid)
+    if found == "gone":
+        say(f"process {pid} is not running any more; nothing was ended. The next timed sync starts by itself.")
+        return 0
+    if found == "another":
+        say(f"process {pid} is not a sync of this skill; nothing was ended. Run status again: it names a sync that "
+            "stands still, if one does.")
+        return 1
+    if found != "sync":
+        say(f"what process {pid} is could not be read ({why}); nothing was ended. Run the same line again.")
+        return 1
+    for s in (signal.SIGTERM, signal.SIGCONT):      # a stopped process takes the first only once it goes on
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, s)
+    end = time.time() + END_WAIT
+    while what_end_sync_finds(p, pid)[0] not in ("gone", "another"):
+        if time.time() >= end:
+            say(f"process {pid}, a sync of this skill, was told to end and is still there {END_WAIT} seconds later. Run "
+                "the same line again in a minute; if it says this again, restart the computer: the next timed sync "
+                "starts by itself after it.")
+            return 1
+        time.sleep(0.1)
+    say(f"ended process {pid}, a sync of this skill. The next timed sync starts by itself and does again the project it "
+        "was at.")
+    return 0
 
 
 def copy_seen(rec, last_sync):
@@ -8787,6 +8843,9 @@ def main(argv=None):
     g.set_defaults(fn=cmd_go)
     lo = sub.add_parser("left-out", help="the names of the projects your include list and exclude patterns leave out")
     lo.set_defaults(fn=cmd_left_out)
+    es = sub.add_parser("end-sync", help="end a sync that stands still: the step status prints, with its process number")
+    es.add_argument("process", type=int, metavar="N")
+    es.set_defaults(fn=cmd_end_sync)
     st_ = sub.add_parser("status", help="what is copied, what is behind, and when the next sync runs")
     st_.add_argument("--check-release", action="store_true", help="ask GitHub for the latest release now")
     st_.set_defaults(fn=cmd_status)
@@ -8845,7 +8904,7 @@ def main(argv=None):
         say(floor)
         return 2
     try:
-        if a.cmd not in ("uninstall", "status", "run-forge", "expose"):
+        if a.cmd not in ("uninstall", "status", "run-forge", "expose", "end-sync"):
             # M151, M154, M157: the kept files are read first, so a command that cannot read one stops before it
             # changes anything. Uninstall never stops on them (a leave always goes to its end); status says them in
             # its lines.

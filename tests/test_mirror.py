@@ -2867,7 +2867,7 @@ class G1(unittest.TestCase):
                           for d, _, fs in os.walk(top) for n in fs)
 
         cmds = (["setup"], ["setup", "--dry-run"], ["sync"], ["sync", "--from-timer"], ["go"], ["status"],
-                ["left-out"], ["config", "include", "a/b"], ["key", "set", "someone"], ["restore", "--check"],
+                ["left-out"], ["end-sync", "4242"], ["config", "include", "a/b"], ["key", "set", "someone"], ["restore", "--check"],
                 ["backup", "somewhere"], ["upgrade-forge"], ["self-update"], ["uninstall"], ["expose"],
                 ["run-forge"], ["--version"], ["--help"], ["no-such-command"])
         seen = []
@@ -6413,7 +6413,8 @@ class G4(unittest.TestCase):
         # on Windows no call of the tool's is os.kill, whose 0 is Ctrl+C there; elsewhere it stands in one place
         kills = [n for n in ast.walk(ast.parse(fread(SCRIPT))) if isinstance(n, ast.Call)
                  and ast.unparse(n.func) in ("os.kill", "os.killpg", "signal.raise_signal")]
-        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(pid, 0)"])
+        # (the second is end-sync's, M276: no command gets that far on Windows, G1.28)
+        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(pid, 0)", "os.kill(pid, s)"])
         saved, saved_windows, saved_kill = sys.platform, mirror.windows_process, os.kill
 
         def never(*a):
@@ -8044,8 +8045,8 @@ class G6(unittest.TestCase):
                 self.assertEqual((rc, n), (1, 2), out)
                 self.assertIn(f"problem: a sync runs since {when} (process {pid}) and has finished no project since {when}, "
                               "longer than the 2 hours this tool gives it; no other sync starts while it runs. The one next "
-                              f"step: end it with kill {pid} ; the next timed sync starts by itself and does that project "
-                              "again", out.splitlines())
+                              f"step: {mirror.end_sync_line(pid)} ; it ends that process only while it is still this sync, "
+                              "and the next timed sync starts by itself and does that project again", out.splitlines())
                 # it began a project an hour ago: that is a step
                 st = mirror.load_json(p["state"], {})
                 first, second = st["repos"].values()
@@ -8108,6 +8109,107 @@ class G6(unittest.TestCase):
                 self.assertEqual(said()[:2], (1, stopped()))
                 at_work(600, last_good="")                                  # its first copy: not stopped, and not there yet
                 self.assertEqual(said()[:2], (1, ["problem: someone/alpha: never copied yet"]))
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
+    def test_G6_51_the_step_that_ends_a_sync_reads_again_what_it_ends(self):
+        """M276 (read 2026-12-13): status gave 'end it with kill N' for a sync that stands still. A person may type that
+        hours later, when the number is another program's. The step is taken here as status prints it, in a shell of
+        its own, while the process is the sync, is stopped, is gone, has become another program (a process that starts
+        another program keeps its number), or is a sync that is not this mirror's."""
+        from unittest import mock
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, lock, held = w.p, os.path.join(w.p["data"], "sync.lock"), []
+            code = ("import os, sys, time\n"
+                    "end = time.time() + 120\n"
+                    "while time.time() < end and not os.path.exists(sys.argv[1]): time.sleep(.02)\n"
+                    "os.execvp('sleep', ['sleep', '120'])\n")
+
+            def stands_still(n):
+                """A sync that began three hours ago and has finished nothing, and the step status prints for it."""
+                turn = os.path.join(w.home.tmp, f"turn{n}")
+                c = subprocess.Popen([sys.executable, "-c", code, turn, p["script"], "sync", "--from-timer"])
+                held.append(c)
+                with open(lock, "w") as f:
+                    f.write(str(c.pid))
+                os.utime(lock, (time.time() - 3 * 3600,) * 2)
+                st = mirror.load_json(p["state"], {})
+                for rec in st["repos"].values():
+                    rec["last_good"] = mirror.stamp_of(time.time() - 4 * 3600)
+                mirror.save_state(p, st)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual(rc, 1, out)
+                self.assertNotRegex(out, r"\bkill\b")
+                line = re.search(r"The one next step: (python3 -I .* end-sync \d+) ; it ends that", out).group(1)
+                self.assertEqual(shlex.split(line)[2], os.path.abspath(mirror.__file__))   # never a copy that may lack it
+                return c, turn, line
+
+            def step(line):
+                r = subprocess.run(["sh", "-c", line], capture_output=True, encoding="utf-8", timeout=60, env=dict(os.environ))
+                self.assertEqual(r.stderr, "")
+                return r.returncode, r.stdout.strip().splitlines()[-1]
+            ended = ("ended process {}, a sync of this skill. The next timed sync starts by itself and does again the project it "
+                     "was at.")
+            other = ("process {} is not a sync of this skill; nothing was ended. Run status again: it names a sync that stands "
+                     "still, if one does.")
+            try:
+                for n, stopped in enumerate((False, True)):                 # it still stands still; stopped, too
+                    with self.subTest(stopped=stopped):
+                        c, _, line = stands_still(n)
+                        if stopped:
+                            os.kill(c.pid, signal.SIGSTOP)
+                        threading.Thread(target=c.wait, daemon=True).start()       # as any parent does, its end is taken note of
+                        self.assertEqual(step(line), (0, ended.format(c.pid)))
+                        self.assertEqual(c.wait(5), -signal.SIGTERM)
+                # ended, and typed a second time; a settings file that cannot be read stops no step of this kind
+                gone = (0, f"process {c.pid} is not running any more; nothing was ended. The next timed sync starts by itself.")
+                self.assertEqual(step(line), gone)
+                kept = fread(p["settings"])
+                mirror.write_file(p["settings"], "{", 0o600)
+                self.assertEqual(step(line), gone)
+                mirror.write_file(p["settings"], kept, 0o600)
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"a lock left by a sync that is gone (process {c.pid}) was taken over", out)
+                # the number is another program's by the time the step is typed
+                c, turn, line = stands_still(2)
+                open(turn, "w").close()
+                names = lambda: subprocess.run(["ps", "-o", "args=", "-p", str(c.pid)], capture_output=True,
+                                               encoding="utf-8").stdout
+                end = time.time() + 20
+                while "mirror.py" in names() and time.time() < end:
+                    time.sleep(.05)
+                self.assertNotIn("mirror.py", names())
+                self.assertEqual(step(line), (1, other.format(c.pid)))
+                self.assertIsNone(c.poll(), "another program was ended")
+                # a sync that does not hold this mirror's lock is another mirror's
+                c, _, line = stands_still(3)
+                os.remove(lock)
+                self.assertEqual(step(line), (1, other.format(c.pid)))
+                self.assertIsNone(c.poll(), "another mirror's sync was ended")
+                # what it is could not be read, or it does not end: said, with the next step
+                c, _, line = stands_still(4)
+                with mock.patch.object(mirror, "system", lambda: ("darwin", "arm64")), \
+                        mock.patch.object(mirror, "mac_proc", mock.Mock(side_effect=mirror.DoorUnread(False, "no answer"))):
+                    rc, out = quiet(mirror.main, ["end-sync", str(c.pid)])
+                self.assertEqual((rc, out.strip().splitlines()[-1]),
+                                 (1, f"what process {c.pid} is could not be read (no answer); nothing was ended. Run the same "
+                                     "line again."))
+                self.assertIsNone(c.poll())
+                with mock.patch.object(mirror, "END_WAIT", 1), mock.patch.object(mirror.os, "kill", lambda *a: None):
+                    rc, out = quiet(mirror.main, ["end-sync", str(c.pid)])
+                self.assertEqual((rc, out.strip().splitlines()[-1]),
+                                 (1, f"process {c.pid}, a sync of this skill, was told to end and is still there 1 seconds later. "
+                                     "Run the same line again in a minute; if it says this again, restart the computer: the "
+                                     "next timed sync starts by itself after it."))
             finally:
                 for c in held:
                     c.kill()
@@ -16798,6 +16900,7 @@ class G6Words(unittest.TestCase):
         self.assertEqual([", remove " in x for x in unread], [True, True], unread)
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
+                "END_WAIT",                                                      # (how long end-sync waits, M276)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)

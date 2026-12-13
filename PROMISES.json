@@ -4441,7 +4441,7 @@
    "issue": "#363",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
-   "test": "",
+   "test": "test_G6_51_the_step_that_ends_a_sync_reads_again_what_it_ends",
    "stand_in": "the sync that stands still (a process that has a sync's command line and holds the lock)",
    "moved_why": "",
    "id": "M276",

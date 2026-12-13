@@ -129,6 +129,9 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - `M status`: one line per problem, then `copies: your keys show N on GitHub, N copied, M behind, U unreadable`, the
   forge's version, each key's expiry, the free disk, the last good sync and the next. A copy is never shown as current
   unless it was seen current.
+- `M end-sync N`: the step `M status` prints for a sync that has finished no project for two hours. It ends process N
+  only while that is still this mirror's sync, and says what it did. Never use `kill` for this: the number can be
+  another program's by then.
 - `M left-out`: the names of the projects the include list and the exclude patterns leave out, when the person
   asks. `sync` and `status` give only their number, as a sync last counted it; do not print or repeat those names
   unasked.
