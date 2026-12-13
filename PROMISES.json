@@ -4140,7 +4140,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: the refusal was made by hand by the machine's administrator (the immutable attribute, chattr +i) on two files of the skill's, the forge's program and the password file. The control first: 0.1.1 as released ended 0 with both files still there and neither named. Then, after a setup from nothing, this tool's uninstall ended 1 and named both under \"Not removed, and still there, because this computer refused it:\", each with its folder, why and the one next step; its last line was \"The mirror is not all off this computer: what this computer would not let go is named above, with why and the one next step.\", and no line said the mirror is off; the three unit files were gone and no forge process was left. With the attribute taken off, its printed line to run uninstall again, taken as printed, ended 0 and both files read gone. Not walked: a GitHub key's own file (same settings folder, same removal code; its test holds it), one project's cache, --delete-copies, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#348",
@@ -4151,7 +4151,7 @@
    "moved_why": "By the maintainer's word, 2026-12-12: a person who leaves was told the mirror is off the computer with their GitHub key still on the disk; a false word never waits a version, so 0.1.2, and it holds the tag.",
    "id": "M263",
    "codon": "G9.31",
-   "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home. Seen in 0.1.1 with folder modes made by hand: with the folder of the forge's program at mode 500, uninstall ended 0, the program stayed, and no line named it. Steered: where the removal of the GitHub key's file was made to answer \"Operation not permitted\", uninstall ended 0 with the key still on the disk and no line naming it; with --delete-copies it ended 0 as well, and its last line said the folder of copies stays \"because it holds what is not the skill's\", which was not so. With a file of the person's beside what stayed, the last line is \"The mirror is off this computer. What stayed, and why, is named above\". 0.1.0 has the same lines, read only. Not run on a Mac.",
+   "seen": "2026-12-13 UTC, on Linux, an ordinary account, in the test suite's own made home. Seen in 0.1.1 with folder modes made by hand: with the folder of the forge's program at mode 500, uninstall ended 0, the program stayed, and no line named it. Steered: where the removal of the GitHub key's file was made to answer \"Operation not permitted\", uninstall ended 0 with the key still on the disk and no line naming it; with --delete-copies it ended 0 as well, and its last line said the folder of copies stays \"because it holds what is not the skill's\", which was not so. With a file of the person's beside what stayed, the last line is \"The mirror is off this computer. What stayed, and why, is named above\". 0.1.0 has the same lines, read only. Not run on a Mac. Seen on a real machine 2026-12-13 03:31Z, in 0.1.1 as released, on a fresh stock Ubuntu 24.04.5 virtual machine: with the forge's program and the password file made immutable by the machine's administrator, uninstall ended 0, both were still there, and no line named either (walk23-20261213T0331Z.log, sha256 212c28c4e24bd7a8; the rest of that walk did not run whole, and nothing else is taken from it).",
    "promise": "Uninstall names every thing of the skill's that the system would not let it remove: its path, the system's reason, and the one next step, and it ends 1. While one such thing is there, no line says that the mirror is off this computer, that nothing was kept, or that the folder of copies stays for what is not the skill's. The rest of the leave still goes on to its end, and uninstall run again takes what it can take then."
   },
   {
@@ -4172,7 +4172,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: steered: a marked home and a download site of the walk's own on the same machine, which sent a file that is not Gitea. setup ended 1, said that the file does not match its pinned checksum and \"It was deleted and not run.\", and the file read gone. Then, with the folder it downloads into made append-only by the machine's administrator (chattr +a), setup ended 1 and said \"It was not run, and it could not be deleted (Operation not permitted): it is at\" the file's path, with the one next step, to delete that file and run the same command again; the file read there, no line said it was deleted, and no process of it was found after. Not walked: that next step, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#350",
@@ -4205,7 +4205,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-13 03:36-03:39Z, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), an account with no administrator rights, no GitHub key and no copies; the tool at d648b78bd86de761cb59fce1581235cf425d43d3 (mirror.py sha256 4fbba7f050531504); the script that walked (sha256 a46bbd0be04830b9), the helper that takes a printed step (bc51fb27d6bc04c5) and the helper that reads the home (44d0a3f1f6db95ee); log sha256 2d9fa1e93db581fa: the folder that holds the copies (forge) put at mode 000 by hand, with the forge stopped first: uninstall ended 2 with \"Stopped:\", that folder's path, the reason (its mode does not let this account read it) and the one next step, with no traceback; the administrator's read of the 66 paths under the home was the same before and after it, the service files among them. Its printed step (chmod u+rwx on that folder), taken as printed, ended 0, and uninstall run again ended 0 with the three unit files gone and no forge process left. Not walked: one project's folder in the cache (its test holds it, with a real mode), --delete-copies, and a Mac.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#353",
