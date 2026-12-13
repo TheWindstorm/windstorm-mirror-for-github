@@ -4191,6 +4191,22 @@
    "codon": "G9.30",
    "seen": "2026-12-13 UTC, read in the code, not seen in the tool: git writes its objects as read-only files, and Windows does not remove a read-only file until it is made writable. The tool's work folders and caches hold git repositories, and it removes them with Python's own shutil.rmtree; the work folders' removal passes over an error in silence. On a Windows 11 test computer the test suite's own folder with a git repository stayed after such a removal (2026-12-13; its contents were not read before it was taken away, so the cause is from the code). No one can meet it in the tool yet: every command stops on Windows before it makes a folder.",
    "promise": "On Windows, every folder the tool made that holds a git repository (a work folder, a cache, a copy in the forge) is gone when the tool says it is, or the tool names what stayed, why, and the one next step. A work folder that could not be removed is named or stays on the record of what the skill made, never passed over."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#352",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "a removal the system refuses (the suite makes that one call answer so)",
+   "moved_why": "By the maintainer's word, 2026-12-12: no road reaches it while the pin is 28.4.0; due beside M261.",
+   "id": "M267",
+   "codon": "G9.33",
+   "seen": "2026-12-13 UTC, read in the code, not seen: upgrade-forge removes the folder an earlier upgrade kept its copy in, passes over a refusal, and then makes that folder anew. Where the old one could not be removed, that ends in a traceback after the forge was stopped. No road reaches it while the pinned Gitea is 28.4.0: upgrade-forge says \"Nothing to do\" before it stops anything.",
+   "promise": "Where the folder an earlier upgrade left cannot be removed, or whether it is there cannot be read, upgrade-forge says so before the forge is stopped, with the path, the reason and the one next step, and changes nothing."
   }
  ],
  "declined": []
