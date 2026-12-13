@@ -3365,13 +3365,13 @@
    "id": "M207",
    "codon": "G6.6",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.3",
    "test": "",
    "stand_in": "the catalog: a local copy planted in each of the five forms",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-13: was filed on 2026-12-06 (waits for a real report), and woke on the family's fleet read of 2026-12-12 (computers in ordinary use that stayed one or two releases behind with nothing to say so); built for 0.1.3 with M272.",
    "seen": "2026-12-03, a family reading of every skill's status: a bare version line leaves a person unable to tell whether a newer release exists.",
    "promise": "After its version line, status says whether this copy is the newest release, read from the local copy of the catalog with that copy's age: the newest released, a newer release, the catalog not read (not known), installed without a catalog, or a catalog older than this copy (not known); a version 0.0.0 says it is not released. Nothing is fetched and nothing changed for it.",
-   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
+   "filed": ""
   },
   {
    "owner": "maintainer",
@@ -3563,13 +3563,13 @@
    "id": "M219",
    "codon": "G6.37",
    "first_ship_in": "0.1.1",
-   "ship_in": "0.1.1",
+   "ship_in": "0.1.3",
    "test": "",
    "stand_in": "none",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-13: was filed on 2026-12-06 (waits for a real report), and woke on the family's fleet read of 2026-12-12 (computers in ordinary use that stayed one or two releases behind with nothing to say so); built for 0.1.3 with M272.",
    "seen": "2026-12-03 UTC (the family's rule 50, after a plugin update that changed nothing looked, on another computer, the same as one that failed): 0.1.0's status says 'newer release: none (latest v0.1.0)' from its own once-a-day read of GitHub's latest release, and nothing of the catalog copy Claude Code installed it from: not how old that copy is, nor whether the installed copy is the newest the catalog lists.",
    "promise": "status says, after any bare version line scripts may read, one of: 'the newest released (X), read from its catalog at TIME'; 'newer released: Y (you have X)'; 'the catalog could not be read at TIME: not known'; 'the catalog's copy, read at TIME, lists X, older than this copy (Y): not known'; for a copy with no catalog entry (a clone, a copy by hand, and setup's own copy in the data folder, which no catalog installs), 'installed without a catalog: no release check'; and 0.0.0 says 'not released'. Never 'newest' on a failed, partial or old read. TIME is local time with its zone. It reads only the local catalog copy, as Claude Code keeps it, and prints that copy's age; it fetches nothing and changes nothing. The installed version is read from the copy's own manifest, never from its folder's name. One test plants each answer.",
-   "filed": "By the maintainer's word, 2026-12-06: waits for a real report. A want from reading the plan; no fault on a person's road has been shown."
+   "filed": ""
   },
   {
    "owner": "maintainer",
@@ -4368,6 +4368,22 @@
    "codon": "G9.35",
    "seen": "2026-12-13 UTC, read in the code of 0.1.1 and of 0.1.2 before its release: setup puts a copy of the tool in the skill's data folder, the two services run that copy, and only setup or self-update, each run by hand, changes it. So after an update of the plugin the syncs run the older release until a person acts, and a cure in the newer one does not reach them. M269 makes status say it; nothing mends it by itself.",
    "promise": "Once Claude Code holds a newer release of the plugin, the copy the syncs run is that release after the next timed sync, put there whole: every check is made on one temporary file, which then takes the copy's name in one rename, under the sync's own lock. It is done only where the plugin's list was read and names one folder, inside this account's own Claude Code plugin folder; where the plugin is read as enabled in the scope that installed it; where the file is a plain file that no other account can change; where its release is newer, its Gitea is the one the forge runs and its service files are the ones in place; and where it runs. Else nothing is changed, and status says why, with the one next step. It never goes back to an older release, never changes a service file, fetches nothing, and never changes the sync's own result."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#358",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "test": "",
+   "stand_in": "Claude Code (the hook's own command is run by the test, with the facts Claude Code 2.1.346 gives a hook); the state of each fault, planted in a made home",
+   "moved_why": "",
+   "id": "M272",
+   "codon": "G6.48",
+   "seen": "2026-12-13 UTC, a reading of every part of the skill that works in the background: a timer that stopped, copies that are no longer refreshed, a key that ended, syncs that stay at an older release and lingering that went off are each said by status and in a log, and by nothing else. A person who does not run status learns it on the day the copies are needed.",
+   "promise": "When a Claude Code session starts or is resumed on an account where the plugin is loaded, the person is shown at most one line, and only for something that stands wrong: no sync for a day the computer was awake in, copies not refreshed for a day, a GitHub key that has ended or ends within 14 days, syncs that stay at an older release than the plugin's for a day, lingering off for a day; else that a newer release is out, by the catalog's copy on this computer. The line names the first, how many more, and the command that says the one next step. It is shown to the person and never handed to the model; in a session with no person (Claude Code's own facts say so) nothing is said. It reads only files on this computer: it starts no program or service, asks nothing of a network and writes nothing. It ends within 5 seconds of its start whatever it reads, with code 0, and says nothing where it cannot tell. The README says its limit: only where the plugin is loaded, and not on Windows."
   }
  ],
  "declined": []
