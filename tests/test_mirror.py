@@ -25,6 +25,130 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import uuid
+
+# T11 (M229): the gate's own time limit. Every run but the join is a child of a small first process, which reads nothing
+# and makes nothing of its own. At the limit, and when it is told to stop, that process ends the child and everything the
+# child started. The longest whole run seen took 133 minutes (a shared Mac runner); GitHub ends a job at 360.
+GATE_MINUTES = 240
+GATE_LIMIT, GATE_INSIDE = "WSM_GATE_MINUTES", "WSM_GATE_INSIDE"       # the limit in minutes; set for the child alone
+GATE_GRACE = 10                                                     # seconds to end by itself, before force
+
+
+def _suites_processes(child, mark, groups):
+    """{pid: its process group} of everything that runs of the suite, on Linux and macOS, as ps lists it: the child, each
+    process started by one of these, each in one of their groups, and each that still carries the child's mark in its
+    environment. So a process whose own parent has ended is found by its group or by the mark. One that left the group,
+    lost its parent and was given an environment without the mark is not found. `groups` grows by what is seen."""
+    shown = ["ps", "-A", "-E", "-ww"] if sys.platform == "darwin" else ["ps", "axeww"]
+    got = subprocess.run(shown + ["-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "stat=", "-o", "command="],
+                         stdin=subprocess.DEVNULL, capture_output=True, timeout=60).stdout      # never printed
+    rows, found, mine = [], {}, (os.getpid(), os.getpgrp())
+    for line in got.splitlines():
+        part = line.split(None, 4)
+        if len(part) > 3 and not part[3].startswith(b"Z") and int(part[0]) != mine[0]:
+            rows.append((int(part[0]), int(part[1]), int(part[2]), mark.encode() in line))
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent, group, marked in rows:
+            if pid not in found and (pid == child.pid or marked or parent in found or group in groups):
+                found[pid], grew = group, True
+                if group != mine[1]:
+                    groups.add(group)
+    return found
+
+
+def _end_the_suite(child, mark, sig):
+    """Ends the whole tree on Linux and macOS: first asked with `sig`, then by force. Gives (how many, pids left)."""
+    groups = {child.pid}
+    def tell(found, with_):
+        for g in {g for g in found.values() if g in groups}:
+            with contextlib.suppress(OSError):
+                os.killpg(g, with_)
+        for pid in (p for p, g in found.items() if g not in groups):      # in this process's own group: one by one
+            with contextlib.suppress(OSError):
+                os.kill(pid, with_)
+    found = _suites_processes(child, mark, groups)
+    seen, end, forced = set(found), time.monotonic() + GATE_GRACE, 0
+    tell(found, sig)
+    while found and forced < 20:
+        time.sleep(0.25)
+        child.poll()
+        found = _suites_processes(child, mark, groups)
+        seen |= set(found)
+        if found and time.monotonic() >= end:
+            tell(found, signal.SIGKILL)
+            forced += 1
+    return len(seen), sorted(found)
+
+
+def _job_object():
+    """Windows has no process group to end: this process puts itself in a Job Object before it starts the suite, so all
+    that the suite starts is in it too, whoever its parent is. Gives the function that ends everything in the job, this
+    process with it, or None where Windows refused."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    job = k.CreateJobObjectW(None, None)
+    if not job or not k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        return None
+    return lambda code: k.TerminateJobObject(job, code)
+
+
+def gate_within_its_limit(argv):
+    """Runs the gate, `argv`, as a child, and gives its exit code; 1 at the limit, 128 and the signal when stopped."""
+    word = os.environ.get(GATE_LIMIT) or str(GATE_MINUTES)
+    try:
+        minutes = float(word)
+    except ValueError:
+        minutes = 0
+    if not 0 < minutes < 1e6:
+        print(f"GATE: {GATE_LIMIT} is {word!r}, and it must be a number of minutes above 0.", file=sys.stderr)
+        return 2
+    end_the_job = _job_object() if os.name == "nt" else None
+    if os.name == "nt" and not end_the_job:
+        print("GATE: Windows gave no Job Object, so a limit could not end what the suite starts. Nothing was run.",
+              file=sys.stderr)
+        return 1
+    told, mark = [], uuid.uuid4().hex
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):                     # Windows has no SIGHUP
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda sig, frame: told.append(sig))
+    began = time.monotonic()
+    child = subprocess.Popen([sys.executable, *subprocess._args_from_interpreter_flags(), *argv],
+                             env=dict(os.environ, **{GATE_INSIDE: mark}), start_new_session=os.name == "posix")
+    def until(end):
+        while child.poll() is None and time.monotonic() < end and (not told or stopping):
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(1)
+    stopping = False
+    until(began + minutes * 60)
+    if child.returncode is not None and not told:
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+    code, stopping = 128 + told[0] if told else 1, True
+    why = (f"the gate was told to stop (signal {told[0]})" if told else
+           f"the suite did not end within the gate's limit of {minutes:g} minutes ({GATE_LIMIT})")
+    if end_the_job:
+        if told:                                                    # Ctrl+C reached the child as well
+            until(time.monotonic() + GATE_GRACE)
+        print(f"GATE: {why}. Everything it started is ended now, this process with it.", flush=True)
+        end_the_job(code)
+        return code
+    print(f"GATE: {why}. Everything it started is being ended.", flush=True)
+    many, left = _end_the_suite(child, mark, told[0] if told else signal.SIGTERM)
+    print(f"GATE: {many} processes of the suite were asked to end"
+          + (f"; still there after force: {', '.join(map(str, left))}" if left else ", and none of them runs."), flush=True)
+    return code
+
+
+if __name__ == "__main__" and GATE_INSIDE not in os.environ and sys.argv[1:2] != ["--join"]:
+    sys.exit(gate_within_its_limit(sys.argv))
+
 
 GIT_TRAP = "[[[ this home's git config is a trap: a git call of the suite read it instead of GIT_CONFIG_GLOBAL\n"
 
@@ -15375,6 +15499,109 @@ class Strand(unittest.TestCase):
         self.assertNotIn("needs:", job["rule-3-gate"])
         self.assertEqual(wf.count(APART_FLAG), 2)
 
+    def test_T11_the_gate_limit_ends_the_whole_tree(self):
+        """M229: the gate's own limit, on every system the gate runs on. The real gate is started on this same test, which
+        then plays the suite that hangs: it leaves processes running and waits. At the limit the gate fails with words
+        that name the limit, and nothing of what was left runs: not a process whose own parent has ended, not one in a
+        session of its own, not one that does not end when asked. Told to stop, the gate ends the same tree."""
+        plant = os.environ.get("WSM_T11_PLANT")
+        if plant:
+            self._hang_like_a_suite(plant)
+        posix = os.name == "posix"
+        name = "test_T11_the_gate_limit_ends_the_whole_tree"
+        base = {k: v for k, v in os.environ.items() if k not in (GATE_INSIDE, GATE_LIMIT, "WSM_TEST_REPORT", "WSM_OUTCOME")}
+        cmd = [sys.executable, "-I", os.path.abspath(__file__), "--gate-only", name]
+        left = ["orphan", "own-session", "own-session-orphan"] if posix else ["orphan", "child"]
+
+        def trial(seconds, stop=None):
+            """The gate with that limit, told to stop by `stop` once the plants run. None: the limit came before they did."""
+            with tempfile.TemporaryDirectory(prefix="wsm-limit-") as d:
+                said = os.path.join(d, "said")
+                planted = lambda names: {f: int(fread(os.path.join(d, f))) for f in names if os.path.exists(os.path.join(d, f))}
+                began = time.monotonic()
+                try:
+                    with open(said, "w") as fh:
+                        pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
+                                              env=dict(base, WSM_T11_PLANT=d, **{GATE_LIMIT: repr(seconds / 60)}))
+                    while stop and pr.poll() is None and not os.path.exists(os.path.join(d, "ready")):
+                        time.sleep(0.1)
+                    if stop:
+                        pr.send_signal(stop)
+                    try:
+                        code = pr.wait(90 if stop else seconds + 90)
+                    except subprocess.TimeoutExpired:
+                        pr.kill()
+                        pr.wait(30)
+                        self.fail(f"the gate did not end {'when told to stop' if stop else f'within its limit of {seconds} s'}:\n{fread(said)[-2000:]}")
+                    took, words = time.monotonic() - began, fread(said)
+                    pids = planted(left)
+                    if not os.path.exists(os.path.join(d, "ready")):
+                        self.assertIsNone(stop, words[-2000:])
+                        return None
+                    self.assertEqual(sorted(pids), sorted(left), words[-2000:])
+                    end = time.monotonic() + 10
+                    while time.monotonic() < end and any(mirror.process_state(p)[0] != "gone" for p in pids.values()):
+                        time.sleep(0.2)
+                    self.assertEqual({f: mirror.process_state(p)[0] for f, p in pids.items()}, dict.fromkeys(left, "gone"),
+                                     words[-2000:])
+                    return code, took, words
+                finally:
+                    for p in planted(["suite"] + left).values():  # its own plants, by exact pid, if the gate left one
+                        if mirror.process_state(p)[0] == "runs":
+                            os.kill(p, signal.SIGTERM if not posix else signal.SIGKILL)
+
+        for seconds in (8, 40, 160):                              # a slow machine may need more than the first to begin
+            got = trial(seconds)
+            if got:
+                break
+        self.assertTrue(got, "the planted suite never began")
+        code, took, words = got
+        self.assertEqual(code, 1, words[-2000:])
+        self.assertGreaterEqual(took, seconds, "it ended before its limit")
+        self.assertIn(f"GATE: the suite did not end within the gate's limit of {seconds / 60:g} minutes ({GATE_LIMIT})", words)
+        if posix:
+            self.assertRegex(words, r"GATE: [0-9]+ processes of the suite were asked to end, and none of them runs\.")
+            code, took, words = trial(600, signal.SIGTERM)
+            self.assertEqual(code, 128 + signal.SIGTERM, words[-2000:])
+            self.assertIn("GATE: the gate was told to stop (signal 15)", words)
+        for wrong in ("0", "-1", "nan", "inf", "soon"):
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", text=True, timeout=120,
+                               env=dict(base, **{GATE_LIMIT: wrong}))
+            self.assertEqual((r.returncode, r.stdout), (2, ""), wrong)
+            self.assertIn(f"GATE: {GATE_LIMIT} is {wrong!r}, and it must be a number of minutes above 0.", r.stderr)
+        # What the gate's child gives is the gate's own code, and the workflow leaves the limit as it is.
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertNotIn(GATE_INSIDE, wf)
+        self.assertNotIn(GATE_LIMIT, wf)
+
+    def _hang_like_a_suite(self, plant):
+        """T11's planted suite: it runs inside the gate that T11 started, and never passes."""
+        stay = ("import os, signal, sys, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "f = sys.argv[1]\n"
+                "open(f + '.new', 'w').write(str(os.getpid()))\n"
+                "os.replace(f + '.new', f)\n"
+                "time.sleep(900)\n")
+        leave = "import subprocess, sys; subprocess.Popen(sys.argv[2:], start_new_session=sys.argv[1] == 'own')"
+        quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stays = lambda f: [sys.executable, "-I", "-c", stay, os.path.join(plant, f)]
+        subprocess.run([sys.executable, "-I", "-c", leave, "same", *stays("orphan")], timeout=60, **quiet)
+        plants = ["orphan"]
+        if os.name == "posix":
+            subprocess.run([sys.executable, "-I", "-c", leave, "own", *stays("own-session-orphan")], timeout=60, **quiet)
+            subprocess.Popen(stays("own-session"), start_new_session=True, env={"PATH": os.defpath}, **quiet)
+            plants += ["own-session-orphan", "own-session"]
+        else:
+            subprocess.Popen(stays("child"), **quiet)
+            plants += ["child"]
+        while not all(os.path.exists(os.path.join(plant, f)) for f in plants):
+            time.sleep(0.05)
+        for f, text in (("suite", str(os.getpid())), ("ready", "")):
+            with open(os.path.join(plant, f), "w") as fh:
+                fh.write(text)
+        time.sleep(900)
+        self.fail("the planted suite was never ended")
+
     @plants(5)
     def test_T12_the_windows_job_is_counted_test_by_test_in_the_join(self):
         """M208: GitHub's Windows runner (windows-2025, Python 3.9 and 3.13) runs the tests named for it, by a flag
@@ -15880,7 +16107,8 @@ WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there
                "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
                "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
                "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers",
-               "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python")
+               "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python",
+               "test_T11_the_gate_limit_ends_the_whole_tree")
 
 
 def join_reports(paths, expect, windows=0):
