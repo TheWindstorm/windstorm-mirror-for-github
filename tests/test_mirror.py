@@ -7162,6 +7162,106 @@ class G5(unittest.TestCase):
                 self.assertNotEqual(out.returncode, 0)
             self.assertEqual(w.gh.writes(), [])
 
+    def test_G5_11_names_git_could_not_read_here_move_nothing_and_delete_nothing_in_the_copy(self):
+        """M307 (seen 2026-12-13 here, with a real git that failed at one call): a sync read "no names" where git had failed
+        to read them, and the push then took old commits away with nothing kept, or every kept commit the copy held, while
+        the sync said it had kept them and ended well; the next sync mended nothing. Each read of names of one sync fails
+        once, each in a project of its own, all changed on GitHub in the same way; so do a list that breaks off after its
+        first line, the look whether a kept name is taken, and the write of git's settings. The copy then holds exactly
+        what it held, nothing is said to be kept, and the next sync keeps every old commit."""
+        from unittest import mock
+        reads = 12
+        names = [f"p{i}" for i in range(reads)] + ["part", "taken", "locked"]
+        with World(self) as w:
+            sha = {}
+            for n in names:
+                full = "someone/" + n
+                w.gh.add_repo("someone", n)
+                sha[n] = [w.gh.commit(full, {"a.txt": f"{n} {k}\n".encode()}) for k in range(3)]
+                w.gh.commit(full, {"b.txt": b"side\n"}, branch="side")
+                w.gh.git(full, "tag", "v1", sha[n][2])
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            for n in names:                                                    # each copy has a kept commit from before
+                w.gh.git("someone/" + n, "update-ref", "refs/heads/main", sha[n][1])
+            self.assertEqual(w.sync()[0], 0)
+            before = {n: w.forge_refs("someone--" + n) for n in names}
+            for n in names:
+                self.assertEqual([r for r in before[n] if r.startswith("refs/heads/kept/")], [
+                    f"refs/heads/kept/{time.strftime('%Y-%m-%d', time.gmtime())}/main"])
+                w.gh.git("someone/" + n, "update-ref", "refs/heads/main", sha[n][0])
+                w.gh.git("someone/" + n, "update-ref", "-d", "refs/heads/side")
+                w.gh.git("someone/" + n, "tag", "-f", "v1", sha[n][0])
+            which = {g + ".git": r["full_name"].split("/")[1] for g, r in mirror.load_json(w.p["state"], {})["repos"].items()}
+            real, seen, failed = mirror.git, {}, {}
+
+            def broken(cache, *a, **k):
+                """The real git, at this one call, in a folder that is no git repository for that moment."""
+                os.rename(os.path.join(cache, "HEAD"), os.path.join(cache, "HEAD.away"))
+                try:
+                    out = real(cache, *a, **k)
+                finally:
+                    os.rename(os.path.join(cache, "HEAD.away"), os.path.join(cache, "HEAD"))
+                self.assertEqual(out.returncode, 128, out)
+                return out
+
+            def git(cache, *a, **k):
+                n = which.get(os.path.basename(cache or ""))
+                if n and a[:2] == ("for-each-ref", "--format=%(objectname) %(refname)"):
+                    seen[n] = seen.get(n, 0) + 1
+                    if n == f"p{seen[n]}":
+                        failed[n] = " ".join(a[2:])
+                        return broken(cache, *a, **k)
+                    if n == "part" and a[2:] == ("refs/forge/heads", "refs/forge/tags") and n not in failed:
+                        failed[n] = "a part of the list"
+                        out = real(cache, *a, **k)
+                        return subprocess.CompletedProcess(out.args, -9, out.stdout.splitlines(True)[0], "")
+                if n == "taken" and a[:3] == ("rev-parse", "--verify", "-q") and a[3].startswith("refs/kept/") and n not in failed:
+                    failed[n] = a[3]
+                    return broken(cache, *a, **k)
+                return real(cache, *a, **k)
+            locked = os.path.join(w.p["cache"], next(g for g, n in which.items() if n == "locked"), "config.lock")
+            with open(locked, "w", encoding="utf-8"):
+                pass
+            with mock.patch.object(mirror, "git", git):
+                rc, out = w.sync()
+            os.remove(locked)
+            self.assertEqual(rc, 1, out)
+            self.assertLess(seen["p0"], reads, "more reads than projects that fail one: add some")
+            self.assertEqual(len(failed), seen["p0"] + 2, failed)
+            lists = {"refs/heads refs/tags", "refs/forge/heads refs/forge/tags", "refs/kept"}
+            self.assertEqual(set(failed.values()) & lists, lists)
+            for n in list(failed) + ["locked"]:
+                with self.subTest(n, read=failed.get(n, "git's settings not written")):
+                    self.assertEqual(w.forge_refs("someone--" + n), before[n], out)
+                    said = [x for x in out.splitlines() if f"someone/{n}:" in x]
+                    self.assertEqual(len(said), 1, out)
+                    self.assertIn({"taken": "an old commit could not be kept, so the copy was not moved",
+                                   "locked": "git could not write its settings in "}.get(
+                                       n, "its branches and tags could not be read on this computer (git's words: "), said[0])
+                    self.assertIn("the copy was not moved" if n in ("taken", "locked") else "so its copy was not moved", said[0])
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            for n in names:
+                now = w.forge_refs("someone--" + n)
+                self.assertEqual(now["refs/heads/main"], sha[n][0])
+                self.assertNotIn("refs/heads/side", now)
+                self.assertEqual(set(before[n].values()) - set(now.values()), set(), n)
+
+            # the same read in restore --check and restore --to: never a difference, and nothing is sent
+            def unread(cache, *a, **k):
+                return broken(cache, *a, **k) if cache and a[0] == "for-each-ref" else real(cache, *a, **k)
+            home = bare_home(w.home.tmp, "a new home")
+            with mock.patch.object(mirror, "git", unread):
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{len(names)} copies, 0 whole, 0 difference(s), {len(names)} could not be read", out)
+                rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/p0"])
+            self.assertEqual(rc, 1, out)
+            self.assertIn("someone/p0: its branches and tags could not be read on this computer (git's words: fatal: ", out)
+            self.assertIn("Nothing was pushed. Run restore --check, then restore --to again.", out)
+            self.assertEqual(lsremote(home), {})
+
     def test_G5_4_a_read_that_failed_is_never_taken_for_a_no(self):
         """A read that failed is a third answer, "could not be read", never a no (the family's rule, after a
         sister skill read GitHub's 502 as "not listed"). Every read of GitHub and of the forge is failed in turn,

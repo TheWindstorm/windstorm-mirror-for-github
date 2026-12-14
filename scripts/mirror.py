@@ -3401,6 +3401,9 @@ FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/
 # as kept/... branches) and its tags, by name, with no plus, so nothing at the far side is taken away or forced.
 PUT_BACK_SPEC = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
 NO_PUSH = "no-push://the-skill-never-writes-to-github"
+FORGE_SPEC_UNWRITTEN = ("git could not write its settings in {file}, so what the copy holds was not read and the copy was not "
+                        "moved; it stays as it was. See that the disk has room and that no file named config.lock stands "
+                        "beside it while no sync runs; the next sync tries again")
 GIT_TIMEOUT = 600
 
 
@@ -3486,6 +3489,11 @@ class HardStop(Exception):
 
 class CouldNotRead(RuntimeError):
     """G5.4: a read that failed. It is a third answer, never taken for "not there"."""
+
+
+class NamesUnread(CouldNotRead):
+    """M307 (G5.11): git could not read the branches and tags in a project's folder on this computer. Said of a sync it
+    is said of a copy that was not moved: every list is read before the push."""
 
 
 # ---------------------------------------------------------------- G8.7 the forge's door (M102)
@@ -4028,8 +4036,7 @@ def uses_lfs(cache):
 
 def refs_of(cache):
     """The branches and tags as written down in the state (written(): one form under any language)."""
-    out = git(cache, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags")
-    return {written(r): s for s, r in (line.split(" ", 1) for line in lines_of(out.stdout))}
+    return {written(r): s for r, s in refs_under(cache, "refs/heads", "refs/tags").items()}
 
 
 def place_copy(forge, rec, full, gid, report):
@@ -4076,7 +4083,12 @@ def twice(step):
 
 
 def refs_under(cache, *prefixes):
+    """{name: its commit} as git lists them, or NamesUnread where git did not end well, also after it gave a part of the
+    list. M307: an empty or a shorter list would be read as names that are gone, and the push takes those away."""
     out = git(cache, "for-each-ref", "--format=%(objectname) %(refname)", *prefixes)
+    if out.returncode != 0:
+        raise NamesUnread("its branches and tags could not be read on this computer (git's words: "
+                          f"{last_line(out.stderr) or f'none; it ended with {out.returncode}'})")
     return {r: s for s, r in (line.split(" ", 1) for line in lines_of(out.stdout))}
 
 
@@ -4116,12 +4128,15 @@ def keep_before_moving(cache, report, full, listed=None):
             keep = peeled.stdout.strip()
         dest, n = f"refs/kept/{day}/{short}", 1
         while True:
-            have = git(cache, "rev-parse", "--verify", "-q", dest).stdout.strip()
+            at = git(cache, "rev-parse", "--verify", "-q", dest)
+            if at.returncode not in (0, 1):                    # 1: not there; else unread, and a kept ref may stand there
+                return None
+            have = at.stdout.strip()
             if not have or have == keep:
                 break
             n += 1
             dest = f"refs/kept/{day}/{short}-{n}"
-        if git(cache, "update-ref", dest, keep).returncode != 0:
+        if git(cache, "update-ref", dest, keep, have).returncode != 0:     # git itself refuses where another stands there
             return None
         said, note = shown_one(short)
         kept, more = shown_one(dest[len("refs/kept/"):])
@@ -4341,9 +4356,10 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
     if not check or check.get("name") != copy_name(full):
         return "the copy's name could not be confirmed before the push"
     url = f"{forge.base}/{forge.user}/{check['name']}.git"
-    git(cache, "config", "remote.forge.url", url)
-    for i, spec in enumerate(FORGE_SPEC):
-        git(cache, "config", "--replace-all" if i == 0 else "--add", "remote.forge.fetch", spec)
+    # M307: with one of these not written, the fetch below brings a part of what the copy holds, and the rest is taken for gone
+    if any(git(cache, *x).returncode != 0 for x in [("config", "remote.forge.url", url)] + [
+            ("config", "--replace-all" if i == 0 else "--add", "remote.forge.fetch", spec) for i, spec in enumerate(FORGE_SPEC)]):
+        return FORGE_SPEC_UNWRITTEN.format(file=shown_as_is(os.path.join(cache, "config")))
     # M125: --no-tags, so git does not follow tags and write the forge's tags back into the cache's refs/tags, where
     # the fetch from GitHub has just taken away every tag GitHub deleted. This fetch writes refs/forge/ and refs/kept/ only.
     out = twice(lambda: forge_call(forge, cache, "fetch", "--quiet", "--prune", "--no-tags", "forge", timeout=limit))
@@ -4357,7 +4373,8 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
                    if r.startswith("refs/heads/kept/") and "refs/forge/heads/" + r[len("refs/heads/"):] in there)
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
-    kept = keep_before_moving(cache, report, full, rec.get("refs"))
+    moved = []                                  # M307: what is kept and why is said once the push has put it there
+    kept = keep_before_moving(cache, moved, full, rec.get("refs"))
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
     dropped = drop_old_kept(cache, kept_days)
@@ -4376,6 +4393,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
         if out.returncode != 0:
             return "the push into the forge failed, so nothing in its copy was moved (the push is all or nothing): " + (
                 forge_refusal(out.stderr))
+    report.extend(moved)
     if dropped:
         report.append(f"{full}: {len(dropped)} kept ref(s) older than the kept period were dropped")
     back = forge_refs_of(forge, check["name"])                    # M123: the copy is the forge; read it back
@@ -5247,6 +5265,8 @@ def sync(p, args):
             save_state(p, st)
             say(f"STOPPED: {e}")
             return 1
+        except NamesUnread as e:
+            why = f"{e}, so its copy was not moved; it stays as it was until a sync can read them"
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             why = str(e)
         except Exception:                    # M120: nothing one project holds ends the sync for every other project
@@ -7105,8 +7125,12 @@ def cmd_restore(args):
                 diffs.append(f"{name}: {why}")
                 continue
             mine = 0
-            have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
-                    if not r.startswith("refs/heads/kept/")}
+            try:
+                have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
+                        if not r.startswith("refs/heads/kept/")}
+            except NamesUnread as e:                                       # M307: not a difference
+                unread.append(f"{name}: {e}")
+                continue
             seen = last_seen_list(rec) or {}                               # written(): the state's one form
             for ref in sorted(set(have) | set(seen)):
                 if have.get(ref) != seen.get(ref):
@@ -7213,6 +7237,11 @@ def restore_to(p, st, forge, url, repository):
         if why:
             say(f"{who}{note}: {why}. Nothing was pushed. Run restore --check to see what the copy needs.")
             return 1
+        try:                                        # M307: read before the push: what is sent is known, or nothing is sent
+            mine_all = refs_under(into, "refs/heads", "refs/tags")
+        except NamesUnread as e:
+            say(f"{who}{note}: {e}. Nothing was pushed. Run restore --check, then restore --to again.")
+            return 1
         mine = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         run(["git", "--git-dir", into, "remote", "add", "home", url], env=mine)
         said = uses_lfs(into)
@@ -7236,7 +7265,7 @@ def restore_to(p, st, forge, url, repository):
                 + ". Run restore --to again into a new, empty repository; if it fails the same way, git's words are "
                   "the reason.")
             return 1
-        sent = {r: s for r, s in refs_under(into, "refs/heads", "refs/tags").items() if not r.startswith("refs/heads/kept/")}
+        sent = {r: s for r, s in mine_all.items() if not r.startswith("refs/heads/kept/")}
         back = run(["git", "ls-remote", url], env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=120)
         there = {r: s for s, r in (l.split("\t", 1) for l in lines_of(back.stdout) if "\t" in l)
                  if r.startswith(("refs/heads/", "refs/tags/")) and not r.endswith("^{}")}
@@ -7250,7 +7279,7 @@ def restore_to(p, st, forge, url, repository):
         # M128: a name GitHub held, in the copy, that the new home did not get is said by name, and the exit is not 0.
         # Only a GitHub branch named kept/... can be one (it shares its name with the copy's own kept refs, M127):
         # every tag and every other branch was sent, and "there != sent" above stops restore before this otherwise.
-        held = {written(r) for r in refs_under(into, "refs/heads", "refs/tags")}
+        held = {written(r) for r in mine_all}
         home = {written(r) for r in there}
         left = sorted(r for r in (rec.get("refs") or {}) if r in held and r not in home)
         # M135: a name GitHub's list held when the sync last read it, which the copy does not hold and so the new home
