@@ -59,7 +59,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWindstorm/windstorm-mirror-for-github)"
 
 # G1.1: the forge is stock Gitea at one pinned version. The checksums were read on 2026-11-22 from Gitea's own
@@ -1071,15 +1071,59 @@ USE_FOLDER_STEP = "If this folder is your mirror and you want to go on with it, 
 
 def lost_record_stop(p, lost):
     """M158 (G6.25): setup's stop on a folder that holds a mirror whose record is lost: the record named with why,
-    then the need-you block, printed last, with the one step that is the person's own."""
+    then the need-you block, printed last, with the one step that is the person's own. M277 (G7.11): that step never
+    holds --from, which would write the backup over this mirror; where --from was given, the block says it is left
+    out, why, and how to have the backup instead."""
+    instead = backup_instead(p) if "--from" in _SETUP_HELD else []
+    n = 2 + len(instead)
     return (f"Stopped: {lost}, and {p['data']} holds a mirror (the forge's own files, and the copies in them). So "
             "setup cannot tell which files there are the skill's own, and changes nothing: nothing was copied, written "
             "or taken away, and the copies, the forge's settings and your keys are still there as they were.\n"
             "Needs you: going on with this folder is the person's own word.\n"
-            f"tell the person 1 of 2: {USE_FOLDER_STEP}{setup_again(p, '--use-this-folder')}\n"
-            "tell the person 2 of 2: It keeps that record, set aside under a name of its own, and makes a new one of "
+            f"tell the person 1 of {n}: {USE_FOLDER_STEP}{setup_again(p, '--use-this-folder', drop=('--from',))}\n"
+            f"tell the person 2 of {n}: It keeps that record, set aside under a name of its own, and makes a new one of "
             "what setup can show by its place and its form to be the skill's own; anything else in these folders "
-            "stays where it is, off that record, and is named. Nothing is deleted or written over.")
+            "stays where it is, off that record, and is named. Nothing is deleted or written over."
+            + (" That step leaves --from out, which would write the backup over this mirror." if instead else "")
+            + "".join(f"\ntell the person {i} of {n}: {x}" for i, x in enumerate(instead, 3)))
+
+
+def backup_instead(p):
+    """M277 (G7.11): the way to a backup's copies on a computer whose folder holds a mirror already, walked to a restored
+    forge: uninstall first (another home's service stops a setup), with what it takes said before it; then the restore,
+    into a folder of its own. Uninstall may take the skill's own copy away, so the second line names the copy that
+    runs now, and where that is the skill's own one, words say from where to run it."""
+    here = os.path.abspath(__file__)
+    again = (f"run: {setup_again(dict(p, script=here), drop=('--use-this-folder',))}"
+             if os.path.realpath(here) != os.path.realpath(p["script"]) else
+             "run this same command from the skill's plugin or downloaded folder.")
+    return ["To have the backup instead, uninstall comes first. It takes this mirror's service off this computer, and the "
+            "GitHub keys, the forge's password and the copy of the skill kept here may go with it; the copies stay in this "
+            f"folder. Run: {own_command(p, 'uninstall')}",
+            "Then set WSM_HOME to a folder of your own that does not exist yet (it stays set for every later command), and "
+            + again]
+
+
+def restore_over_stop(p, st):
+    """M277 (G7.11): setup --from never writes a backup over a mirror that is there: None, or the sentence that stops it,
+    before its first write. Three answers: where it could not be read whether one is there, it stops too. Only a folder
+    that a restore of this tool began on, and did not finish, goes on: its mark ("restoring") stands in the state."""
+    there = [entry_there(f) for f in (p["app_ini"], os.path.join(p["forge"], "data"))]
+    if None in there:
+        return (f"Stopped: whether {p['forge']} holds a mirror could not be read, and setup --from would write the backup "
+                "over one. Nothing was changed. The one next step: make that folder one this account can read, then run "
+                f"{setup_again(p)}")
+    if True not in there or isinstance(st.get("restoring"), dict):
+        return None
+    use = ("--use-this-folder",) if read_made(p)[1] else ()
+    return (f"Stopped: {p['data']} holds a mirror already (the forge's own files, and the copies in them), and setup "
+            "--from would write the backup over it. Nothing was changed: nothing was copied, written or taken away.\n"
+            "Needs you: which of the two to have is the person's own choice.\n"
+            "tell the person 1 of 3: To go on with the mirror that is there: its address and both Gitea accounts are found "
+            "again, and nothing is deleted. Its record of the copies is gone, so each project is copied again from GitHub "
+            "on your go, beside its old copy, which stays under a new name; the disk the copies take doubles. Run: "
+            f"{setup_again(p, *use, drop=('--from', '--use-this-folder'))}\n"
+            + "\n".join(f"tell the person {i} of 3: {x}" for i, x in enumerate(backup_instead(p), 2)))
 
 
 def home_is_not_ours(p, use=False, dry=False):
@@ -1114,7 +1158,7 @@ def home_is_not_ours(p, use=False, dry=False):
         if not use:
             return lost_record_stop(p, lost)
         rec = made_by_place(p)        # written only once every check below has passed
-        if dry:
+        if dry and "--from" not in _SETUP_HELD:         # with --from, setup stops next (M277)
             say(f"With --use-this-folder, setup would set {os.path.join(p['data'], MADE_RECORD)} aside (kept, as it "
                 f"is) and make a new record of {len(rec)} entries, of what it can show by its place and its form to "
                 "be the skill's own; nothing would be deleted or written over.")
@@ -2404,7 +2448,8 @@ def setup_again(p, *extra, drop=()):
     """M246 (G1.32): setup again, as a step to run: this run's own arguments kept (none outside a run of setup), the
     options in `drop` left off, and `extra` added: a linger answer in it replaces the one held, --download-minutes in
     it replaces the held one, an option already held is not named twice. A held argument that cannot be shown as it
-    is (a backup's path) is never printed: the line then says the options are the ones given, and gives no command."""
+    is (a backup's path) is never printed: the words then name what `extra` adds, say the others are the ones given,
+    and give no command."""
     held, i = [], 0
     while i < len(_SETUP_HELD):
         x = _SETUP_HELD[i]
@@ -2417,7 +2462,8 @@ def setup_again(p, *extra, drop=()):
         held += part
     args = held + list(extra)
     if not all(shows_as_is(a) for a in args):
-        return f"setup again with the options you gave it ({SHOWN_CHANGED} in them, so no line is given)"
+        own = f"{' '.join(extra)} and the other options" if extra else "the options"     # what this stop adds itself is said
+        return f"setup, with {own} you gave it ({SHOWN_CHANGED} in them, so no line is given)"
     return own_command(p, "setup", *[shlex.quote(a) for a in args])
 
 
@@ -3603,14 +3649,14 @@ def free_port():
     hi = short_lived_start()
     if hi - PORT_FLOOR < 200:
         raise SystemExit(f"This computer hands out every port from {hi} up to any program that asks, which leaves "
-                         f"too little room between {PORT_FLOOR} and {hi} for the forge's own. Nothing was changed. "
-                         "Open an issue with this line.")
+                         f"too little room between {PORT_FLOOR} and {hi} for the forge's own, so the forge was given "
+                         "none. Open an issue with this line.")
     for _ in range(200):
         port = random.randrange(PORT_FLOOR, hi)
         if port_is_free(port):
             return port
-    raise SystemExit(f"No free port was found between {PORT_FLOOR} and {hi} in 200 tries. Nothing was changed. Run "
-                     "setup again.")
+    raise SystemExit(f"No free port was found between {PORT_FLOOR} and {hi} in 200 tries, so the forge was "
+                     "given none. Run setup again.")
 
 
 class Forge:
@@ -5340,7 +5386,8 @@ def no_password_line(p, name):
             f"{setup_again(p, '--new-password')} (a password you set for it yourself then stops working).")
 
 
-def setup_plan(p, st, new_password=False):
+def setup_plan(p, st, new_password=False, backup=None):
+    """What setup would do, step by step; with `backup` (the file's name as shown), what setup --from would (M278)."""
     plan = []
     made = folders_setup_makes(p)
     if made:
@@ -5349,6 +5396,12 @@ def setup_plan(p, st, new_password=False):
     if not (os.path.exists(p["bin"]) and sha256_of(p["bin"]) == pin_for_this_system()[1]):
         plan.append(f"download Gitea {GITEA_VERSION} for {'/'.join(system())} from {GITEA_BASE} and check its "
                     "pinned SHA-256 before running it")
+    if backup:
+        return plan + [f"bring back the forge, its copies and its settings from {backup} into {p['forge']}, reachable at "
+                       "127.0.0.1 only, on a free port",
+                       f"give the account that owns the copies a new key of its own in {p['mirror_key']}, readable only "
+                       "by your account and this computer's administrators (your GitHub keys are not in a backup)"
+                       ] + service_plan(p)
     if not os.path.exists(p["app_ini"]):
         plan.append("write the forge's settings: 127.0.0.1 only, a free port, SSH off, sign-up closed, sign-in "
                     "needed to see anything, Actions off, Gitea's own mirrors and migrations off, no update check")
@@ -5377,7 +5430,12 @@ def setup_plan(p, st, new_password=False):
             plan.append(f"give the '{st['mirror_user']}' account that owns the copies a new key of its own in "
                         f"{p['mirror_key']}, readable only by your account and this computer's administrators, in place of the key file there now, which could not "
                         f"be read: {why}; that file is written over")
-    plan.append(f"copy this script to {p['script']}")
+    return plan + service_plan(p)
+
+
+def service_plan(p):
+    """The plan's last steps, setup's and setup --from's alike."""
+    plan = [f"copy this script to {p['script']}"]
     if system()[0] == "darwin" and mac_no_screen():                    # M143: a step that works there
         plan.append("install the forge as your own service (a launch agent), which cannot start now: this account is "
                     "not logged in at this Mac's screen, and on a Mac the forge starts only in a login session at the "
@@ -5480,7 +5538,6 @@ def cmd_setup(args):
         say(other)
         return 2
     if getattr(args, "from_file", None):
-        take_on_now()
         return setup_from(p, args)
     have = load_state(p).get("gitea")
     if have and have != GITEA_VERSION:
@@ -5525,6 +5582,7 @@ def cmd_setup(args):
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
+    st.pop("restoring", None)                  # M277: what stands here from now on is this setup's, not a restore's half
     record_made_folders(p, st, made)
     if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
@@ -6473,6 +6531,10 @@ def safe_extract(archive, into):
             if not dest.startswith(root + os.sep) or m.issym() or m.islnk() or m.isdev():
                 raise SystemExit(f"The backup holds an entry that points outside it ({m.name}); nothing was restored. "
                                  "Name a backup made by this skill's own backup command.")
+            if m.isreg():
+                # M277 (G7.11): as the filter above does, or a restore that broke off could not go on: git keeps its
+                # objects read-only. Apple's python3 3.9.6, read 2026-12-13, has none
+                m.mode |= 0o600
         tf.extractall(into)
 
 
@@ -6630,7 +6692,12 @@ def setup_from(p, args):
         say("This computer already has a forge of this skill; setup --from is for a new one. Nothing was changed. "
             "Run setup --from on the new computer; this one keeps its own forge.")
         return 2
-    if linger_unchosen(args, {}):
+    over = restore_over_stop(p, had)
+    if over:
+        say(over)
+        return 2
+    dry = getattr(args, "dry_run", False)
+    if not dry and linger_unchosen(args, {}):
         tell([f"After a restart: {linger_step(None, dry=True)[1]}"])
         say(linger_choice(p))
         return 2
@@ -6650,20 +6717,35 @@ def setup_from(p, args):
         say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own backup "
             "command made.")
         return 2
+    pin_for_this_system()                      # M95: a system with no pinned Gitea stops here, before the first write
+    if dry:                                    # M278 (G7.12): the same stops, then what it would do, and no write
+        say("setup --from --dry-run: nothing is changed.")
+        back, note_ = (comes_back_by_itself(dry=True) if system()[0] == "darwin"
+                       else linger_step(None, dry=True, allow=not getattr(args, "no_linger", False)))
+        tell([f"Setup would {step}." for step in setup_plan(p, {}, backup=shown + note)]
+             + [f"After a restart: {note_}" if note_ else "After a restart it starts by itself."])
+        return 0
+    take_on_now()                              # M158: the folder is taken on after the last stop before the first write
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
-    record_made_folders(p, {}, made)
+    # M277 (G7.11): the mark that a restore began here, kept whole before the first write into the forge's folder and
+    # dropped by the save that ends it, the one that puts the port in. While it stands, --from may run again.
+    begun = {"made_folders": had.get("made_folders") or [], "restoring": {"file": os.path.basename(src), "at": now_utc()}}
+    record_made_folders(p, begun, made)
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
     try:
         safe_extract(src, work)
         old_st = load_json(os.path.join(work, "skill", "state.json"), None)
         if not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
-            say("That file is not a backup of this skill. Nothing was changed. Name the file this skill's own "
-                "backup command made.")
-            return 2
+            # M95: this is after the first writes, so what stays is said, never "Nothing was changed"
+            say("The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
+                "this skill and nothing was restored from it. Name another file this skill's own backup command made. "
+                "What setup made here by then, its folders and the forge's program, stays and is used by the next "
+                "setup; uninstall takes it off.")
+            return 1
         dump = os.path.join(work, "dump")
         os.makedirs(dump)
         safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
@@ -6706,8 +6788,9 @@ def setup_from(p, args):
                          "is in place, and the sync cannot reach it: open an issue with this line.")
     write_private(p["mirror_key"], secret(out.stdout.strip()) + "\n")
     st = dict(old_st, port=port, version=VERSION, gitea=GITEA_VERSION, restored_from=os.path.basename(src),
-              restored_at=now_utc(), made_folders=made)
+              restored_at=now_utc(), made_folders=begun["made_folders"])
     st.pop("keys", None)
+    st.pop("restoring", None)
     save_state(p, st)
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
