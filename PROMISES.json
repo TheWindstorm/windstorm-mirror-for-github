@@ -4641,6 +4641,22 @@
    "stand_in": "none",
    "seen": "2026-12-13, read in the code of 0.1.3 before its tag, not run: upgrade-forge keeps the old database in the folder upgrade-rollback while it works, and a failed upgrade can leave that folder. The next upgrade deletes it whole and does not look for a file a person put there by hand, though it does look for a folder or disk mounted in it. uninstall --delete-copies does look there (row M301); that was tried in the suite only. Not seen on a person's computer.",
    "promise": "Before upgrade-forge takes the folder an earlier upgrade kept its old copy in, it looks at the top of that folder as uninstall --delete-copies does, and names and keeps what the tool did not put there."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "moved_why": "",
+   "id": "M306",
+   "codon": "G7.18",
+   "test": "test_G7_18_a_restore_says_each_branch_the_disk_did_not_keep_as_the_backup_holds_it",
+   "stand_in": "a disk that folds two names into one (made by hand in what was taken out, since this system's disk keeps them apart; a second test runs on the disk it finds, and on a Mac that one folds), and GitHub (the forge and git are real)",
+   "seen": "2026-12-14 02:24Z, on a Windows 11 test computer, with a trial of this tool for Windows whose setup --from is the released one there, and a backup made on Linux: of the branches Case and case the disk kept one, at the other's commit; setup --from said \"2 copies are back ... counted in the forge itself\" and ended with 0 (log sha256 1d9002cfce9bfdc0). restore --check, run after it, named both. 0.1.0, 0.1.1 and 0.1.2 have the same lines. A Mac's usual disk folds such names into one the same way: read in the code, not seen on a Mac until this repository's macOS run shows it. A backup made on a Mac holds no such pair: the sync names the project there as a problem. Nothing is lost while the backup file is kept; the harm is that the words say it is not needed any more.",
+   "promise": "After setup --from, the branches and tags of every copy are read on the disk and compared with the backup file's own list. A copy is called back whole only where each is there at the commit the file holds. Else the copy is counted as not whole, each name is said with what is wrong, with the usual cause, and that nothing of it is lost while the backup file is kept. A copy whose names git could not read is said as that, with git's own words and the one next step, and never as names that are missing. In both cases the command ends with 1."
   }
  ],
  "declined": []
