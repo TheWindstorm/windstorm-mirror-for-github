@@ -2915,8 +2915,8 @@ class G1(unittest.TestCase):
             "sys.platform = 'win32'; sys.modules.update(fcntl=None, pwd=None, grp=None, termios=None, resource=None)"])
             + [""])
         words = (f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet; none of its "
-                 "commands works there. Nothing was made. Windows is planned for version 0.2.0; its date is not "
-                 "set yet. Until then, run it on Linux or a Mac.")
+                 "commands works there. Nothing was made. Windows is planned for version 0.2.0; the README's "
+                 "Windows part says when. Until then, run it on Linux or a Mac.")
 
         def run(home, cmd, direct=False):
             env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
@@ -18027,8 +18027,8 @@ class G10(unittest.TestCase):
         paras = [p for p in every if " ".join(p.split()).startswith("First, git:")]
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
         self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
-                         "On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and "
-                         "makes nothing.")
+                         "On Windows no part of the mirror works yet: every command says so in one line and makes nothing. "
+                         "Windows is planned for version 0.2.0, due Tuesday 2026-12-22.")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):

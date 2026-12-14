@@ -13,7 +13,8 @@ was seen set up there; with any other agent: not seen. It has not been tried ins
 through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
 for someone else.
 
-On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and makes nothing.
+On Windows no part of the mirror works yet: every command says so in one line and makes nothing. Windows is planned
+for version 0.2.0, due Tuesday 2026-12-22.
 
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
@@ -348,8 +349,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     by us;
   - Debian, Fedora and other Ubuntu versions;
   - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.3 prints one line there,
-    in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, with
-    the same words but the version: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
+    in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, in
+    that line's earlier words: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
     page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
     reach by us for that session. This release's own code: on GitHub's Windows runner, as above. Not seen: Windows 11
     Home, and the plugin installed by Claude Code on Windows. On Windows, 0.1.0 and 0.1.1 end with Python's own error

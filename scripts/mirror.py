@@ -9645,8 +9645,8 @@ def main(argv=None):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors=errors)
         say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
-            "there. Nothing was made. Windows is planned for version 0.2.0; its date is not set yet. Until then, run "
-            "it on Linux or a Mac.")
+            "there. Nothing was made. Windows is planned for version 0.2.0; the README's Windows part says when. Until "
+            "then, run it on Linux or a Mac.")
         return 3
     take_what_comes_in()            # G6.38 (M222), before any command reads what the person types or pipes in
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
