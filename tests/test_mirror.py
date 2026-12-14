@@ -709,10 +709,17 @@ class Home:
             label = os.path.basename(cmd[3])[:-len(".plist")]
             if label in self.loaded or label in self.tearing:
                 return done(5, "", "Bootstrap failed: 5: Input/output error\n")
+            if self.forge_follows and cmd[3] == mirror.paths()["plist"] and self.forge_slow == "fails":
+                return done(5, "", "Bootstrap failed: 5: Input/output error\n")   # launchd's words, as above
             self.loaded.add(label)
             self.gone.discard(label)
             if self.forge_follows and cmd[3] == mirror.paths()["plist"]:
-                self.start_forge()
+                # M279 (G7.13): the forge late, as on systemd's road below; until 2026-12-14 this road started it at
+                # once, so the Mac legs never made a forge that does not answer in time
+                if self.forge_slow is not None:
+                    self.start_forge_later(self.forge_slow)
+                else:
+                    self.start_forge()
             return done(0)
         if cmd[:2] == ["launchctl", "bootout"] and len(cmd) == 3 and cmd[2].startswith(dom + "/"):
             label = cmd[2][len(dom) + 1:]
@@ -16362,11 +16369,21 @@ class G9(unittest.TestCase):
             with mock.patch.object(mirror.os, "lstat", another_disk):
                 self.assertEqual(mirror.mounts_inside(data), [same])
             if os.getuid():
-                os.chmod(same, 0)
+                # ruled 2026-12-14: a folder inside that cannot be entered is not "could not be read": nothing in it
+                # can be deleted either, so the removal stops there with its own words, as on Linux (G9.32, G9.34)
+                forge = os.path.dirname(same)
+                for at, mode in ((same, 0), (forge, 0o400)):          # not listed; listed, its names not looked at
+                    os.chmod(at, mode)
+                    try:
+                        self.assertEqual(mirror.mounts_inside(data), [], (at, mode))
+                    finally:
+                        os.chmod(at, 0o700)
+                # the folder itself too: the removal stops at it with its own words (G9.34's cache folder is one)
+                os.chmod(data, 0)
                 try:
-                    self.assertIsNone(mirror.mounts_inside(data))
+                    self.assertEqual(mirror.mounts_inside(data), [])
                 finally:
-                    os.chmod(same, 0o700)
+                    os.chmod(data, 0o700)
         self.assertEqual(mirror.mounts_inside(data), [], "this computer's own table, read for real")
 
         def mounted(at):

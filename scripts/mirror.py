@@ -8952,21 +8952,28 @@ def mounts_inside(folder):
         except OSError:
             return None
         return sorted(set(found))
-    unread, found = [], []
+    # Ruled 2026-12-14: a folder this account cannot enter, `folder` itself too, is not "could not be read" here.
+    # Nothing in it can be deleted either (the removal lists and enters a folder by the same calls), so the removal
+    # stops there and names it with the system's reason, in the words it uses on Linux. The walk goes on past it.
+    top, found = os.path.abspath(folder), []
     try:
-        dev = {os.path.abspath(folder): os.lstat(folder).st_dev}
-        for root, dirs, _ in os.walk(os.path.abspath(folder), onerror=unread.append):
-            for n in dirs:
-                e = os.path.join(root, n)
-                dev[e] = os.lstat(e).st_dev
-                if dev[e] != dev[root]:
-                    found.append(e)
-            dirs[:] = [n for n in dirs if os.path.join(root, n) not in found]
-    except FileNotFoundError:
-        return []
+        dev = {top: os.lstat(top).st_dev}
     except OSError:
-        return None
-    return None if unread and not found else sorted(found)
+        return []
+    for root, dirs, _ in os.walk(top):          # a folder it cannot list: os.walk leaves it, as the removal stops at it
+        keep = []
+        for n in dirs:
+            e = os.path.join(root, n)
+            try:
+                dev[e] = os.lstat(e).st_dev
+            except OSError:
+                continue
+            if dev[e] != dev[root]:
+                found.append(e)
+            else:
+                keep.append(n)
+        dirs[:] = keep
+    return sorted(found)
 
 
 def mounted_on(folder):
