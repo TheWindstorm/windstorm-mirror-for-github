@@ -7310,6 +7310,45 @@ def service(p, verb):
     return run(cmd).returncode == 0
 
 
+IN_DUMP = re.compile(r"repos/([^/]+/[^/]+\.git)/(logs/)?(refs/(?:heads|tags)/.+|packed-refs)")      # where the dump holds names
+
+
+def read_dump(tf):
+    """M306 (G7.18): every member of the forge's dump, in one pass forward, and {project's folder: {branch or tag: its
+    commit}} as the file itself holds them, since a disk that cannot keep two names apart shows one of them."""
+    members, names, packed = [], {}, {}
+    for m in tf:
+        members.append(m)
+        at = IN_DUMP.fullmatch(m.name)
+        if at and m.isreg() and not at.group(2):
+            text = tf.extractfile(m).read().decode("utf-8", "surrogateescape")
+            if at.group(3) == "packed-refs":
+                packed[at.group(1)] = {r: h for h, _, r in (x.partition(" ") for x in text.splitlines())
+                                       if r.startswith(("refs/heads/", "refs/tags/")) and not h.startswith(("#", "^"))}
+            else:
+                names.setdefault(at.group(1), {})[at.group(3)] = text.strip()
+    for repo, held in packed.items():
+        names[repo] = {**held, **names.get(repo, {})}           # a name's own file goes before the packed list
+    return members, names
+
+
+def names_not_back(p, names):
+    """M306 (G7.18): [(project's folder, [(branch or tag, why)])] for each project whose branches and tags, read on the
+    disk after a restore, are not what the backup file holds: read there, never taken from what was written."""
+    out = []
+    for repo, held in sorted(names.items()):
+        now = refs_under(os.path.join(p["forge"], "data", "gitea-repositories", *repo.split("/")), "refs/heads", "refs/tags")
+        wrong = [(r, "missing" if r not in now else "at another commit") for r, h in sorted(held.items()) if now.get(r) != h]
+        if wrong:
+            out.append((repo, wrong))
+    return out
+
+
+NOT_BACK = ("problem: {name}: {n} branch or tag name(s) the backup holds are not in the copy that came back ({names}): this "
+            "computer's disk cannot keep them as they are. Nothing of them is lost while you keep the backup file: setup "
+            "--from with it brings them back on a computer whose disk can, a Linux computer say.")
+
+
 def safe_extract(archive, into):
     with tarfile.open(archive) as tf:
         if hasattr(tarfile, "data_filter"):
@@ -7695,6 +7734,8 @@ def setup_from(p, args):
             return 1
         dump = os.path.join(work, "dump")
         os.makedirs(dump)
+        with tarfile.open(os.path.join(work, "gitea-dump.tar.gz")) as tf:
+            in_file = read_dump(tf)[1]
         safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
         f = p["forge"]
         os.makedirs(f, mode=0o700, exist_ok=True)
@@ -7745,6 +7786,7 @@ def setup_from(p, args):
     if os.path.abspath(p["script"]) != here:
         with made_lock(p):
             copy_whole(here, p["script"])
+    not_back = names_not_back(p, in_file)                # read before the forge runs, on the disk itself
     ok, why = install_service(p)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
     # M88 (G7.4, rule 24): what restore says is what it read. The person acts on these lines after losing a
@@ -7767,8 +7809,8 @@ def setup_from(p, args):
             except CouldNotRead:
                 unread += 1
         if held == n:
-            say(f"Restored from {name}: {n} copies are back, on http://127.0.0.1:{port}/ (this computer only), "
-                "counted in the forge itself.")
+            say(f"Restored from {name}: {n} copies are back" + (f", {len(not_back)} of them not whole" if not_back else "")
+                + f", on http://127.0.0.1:{port}/ (this computer only), counted in the forge itself.")
         else:
             say(f"Restored from {name}: the forge holds {held} of the {n} copies in the restored record"
                 + (f", and {unread} could not be read" if unread else "") + f", on http://127.0.0.1:{port}/ (this "
@@ -7781,6 +7823,10 @@ def setup_from(p, args):
     else:
         say(f"Restored from {name}: {n} copies are in the restored data; the forge has not answered, so they are not "
             "counted there yet.")
+    whose = {str(r.get("forge_name")).lower() + ".git": r.get("full_name") for r in (st.get("repos") or {}).values()}
+    for repo, wrong in not_back:
+        shown, note = shown_one(whose.get(repo.split("/", 1)[1]) or repo[:-len(".git")])
+        say(not_as_listed_line(wrong, NOT_BACK.replace("{name}", (shown + note).replace("{", "{{").replace("}", "}}"))))
     say(RESTORED_NO_KEYS.format(owners=owners))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
@@ -7804,7 +7850,8 @@ def setup_from(p, args):
         say("After a restart it starts by itself.")
     if note:
         say(note)
-    return 0 if up and held == n else 1       # 1: the forge did not answer, or it does not hold every copy
+    # 1: the forge did not answer, or it does not hold every copy, or one of them is not as the backup has it
+    return 0 if up and held == n and not not_back else 1
 
 
 # ---------------------------------------------------------------- G9 upgrades and uninstall

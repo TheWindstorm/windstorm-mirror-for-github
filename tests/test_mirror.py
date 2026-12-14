@@ -11578,6 +11578,60 @@ class G7(unittest.TestCase):
                 self.assertIn(mirror.NO_LOGIN_NOTE, out)
                 self.assertNotIn("After a restart it starts by itself.", out)
 
+    def test_G7_18_a_restore_says_each_branch_the_disk_did_not_keep_as_the_backup_holds_it(self):
+        """M306 (seen 2026-12-13 on a Windows 11 test computer with a backup made on Linux; a Mac's disk folds names the same way): of two branches whose names
+        differ only in case the disk kept one, at the other's commit, and setup --from said every copy was back and ended
+        0. Each copy's branches and tags on the disk are read against those in the file. What such a disk leaves is made
+        here by hand, with two names every disk keeps, in what the taking out left; the control is the same file with
+        nothing done to it."""
+        from unittest import mock
+        real = mirror.safe_extract
+
+        def folding(archive, into):
+            real(archive, into)
+            heads = os.path.join(into, "repos", mirror.MIRROR_USER, "someone--alpha.git", "refs", "heads")
+            if os.path.isdir(heads):
+                os.replace(os.path.join(heads, "one"), os.path.join(heads, "two"))
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a.txt": b"one\n"})
+            w.gh.plant("someone/alpha", "refs/heads/one", w.gh.commit("someone/alpha", {"a.txt": b"two\n"}))
+            w.gh.plant("someone/alpha", "refs/heads/two", w.gh.commit("someone/alpha", {"a.txt": b"three\n"}))
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+            backup = os.path.join(folder, os.listdir(folder)[0])
+            w.gh.stop()
+            for disk, want in ((real, 0), (folding, 1)):
+                with self.subTest(want), Home(linger="yes") as h, mock.patch.object(mirror, "safe_extract", disk):
+                    h.place_gitea()
+                    rc, out = restore_with_the_forge_answering(h, backup)
+                    self.assertEqual(rc, want, out)
+                    self.assertEqual("2 copies are back, 1 of them not whole, on http://127.0.0.1:" in out, bool(want), out)
+                    self.assertEqual("problem: someone/alpha: 2 branch or tag name(s) the backup holds are not in the copy that "
+                                     "came back (one: missing, two: at another commit): this computer's disk cannot keep them"
+                                     in out, bool(want), out)
+                    self.assertEqual("while you keep the backup file" in out, bool(want), out)
+        with tempfile.TemporaryDirectory(prefix="wsm-dump-") as d:
+            file, at = os.path.join(d, "dump.tar.gz"), "repos/mirror/someone--x.git/"
+            names = {at + "packed-refs": f"# pack-refs with: peeled\n{'1' * 40} refs/heads/old\n{'2' * 40} refs/tags/v1\n^{'3' * 40}\n",
+                     at + "refs/heads/old": "4" * 40 + "\n", at + "refs/heads/a<b": "5" * 40, at + "refs/heads/Case/x": "6" * 40,
+                     at + "refs/heads/case/x": "7" * 40, at + "logs/refs/heads/a<b": "x", at + "refs/heads/kept/aux": "8" * 40,
+                     at + "objects/ab/cd": "", "data/my notes: one.txt": "mine", "app.ini": ""}
+            with tarfile.open(file, "w:gz") as tf:
+                for n, text in names.items():
+                    m = tarfile.TarInfo(n)
+                    m.size = len(text)
+                    tf.addfile(m, io.BytesIO(text.encode()))
+            with tarfile.open(file) as tf:
+                members, held = mirror.read_dump(tf)
+            self.assertEqual(held, {"mirror/someone--x.git": {
+                "refs/heads/old": "4" * 40, "refs/tags/v1": "2" * 40, "refs/heads/a<b": "5" * 40, "refs/heads/Case/x": "6" * 40,
+                "refs/heads/case/x": "7" * 40, "refs/heads/kept/aux": "8" * 40}})
+
     def test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write(self):
         """M95 (read in the code, 2026-11-24): setup --from FILE made its folders and downloaded Gitea before it opened
         the file, then said "Nothing was changed." of a file that is not a backup. The file is read first, with three
