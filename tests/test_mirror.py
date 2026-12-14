@@ -17141,7 +17141,16 @@ class G9(unittest.TestCase):
                                       "because it holds what is not the skill's; in it now: late.log (not the "
                                       "skill's).", CLOSING], out)
                     continue
-                self.assertIn("To delete the folder of copies (2 copies,", out)
+                # M303: a copy the first run deleted is said as not found, and that the run which stopped may have done it
+                here = int(re.search(r"the folder of copies \((\d) copies\)", out).group(1))
+                k = 2 - here
+                self.assertEqual(here, 2 - int(gone.group(1)), out)
+                self.assertIn("To delete the folder of copies (2 copies," if not k else
+                              f"type the number of copies in the skill's record, 2. {k} of them {'was' if k == 1 else 'were'} "
+                              f"not found in it now, and this does not delete {'that one' if k == 1 else 'those'}: an uninstall "
+                              f"that stopped part-way may have deleted {'it' if k == 1 else 'them'} already, or ", out)
+                self.assertEqual(f"{k} of the 2 copies in the skill's record. If an uninstall before this one stopped "
+                                 f"part-way, that one may have deleted {'it' if k == 1 else 'them'}. If not, " in out, k > 0, out)
                 self.assertFalse(os.path.exists(p["data"]), out + "\nleft: " + ", ".join(left_in(p["data"])))
 
         # Only what is not the skill's is left in the folder of copies: exit 0, and the copies are said as deleted, the

@@ -8536,8 +8536,9 @@ def cmd_uninstall(args):
              if not away else
              f"To delete the folder of copies ({p['data']}), type the number of copies in the skill's record, {n}. {len(away)} "
              f"of them {'was' if len(away) == 1 else 'were'} not found in it now, and this does not delete "
-             f"{'that one' if len(away) == 1 else 'those'}: {'it' if len(away) == 1 else 'they'} may still be on a folder or "
-             "disk that was mounted there. Every copy that is in it ") +
+             f"{'that one' if len(away) == 1 else 'those'}: an uninstall that stopped part-way may have deleted "
+             f"{'it' if len(away) == 1 else 'them'} already, or {'it' if len(away) == 1 else 'they'} may still be on a folder "
+             "or disk that was mounted there. Every copy that is in it ") +
             "goes, with everything inside it, also what was added to it in the forge, and so does the forge's own database, "
             "with whatever was written there" + ("" if not made else ", and so does the backup upgrade-forge made"
                                                  if made == 1 else f", and so do the {made} backups upgrade-forge made") + ":")
@@ -8967,7 +8968,8 @@ def away_line(p, here, away):
         return ""
     n = len(away)
     return (f"Not found here now, and not touched by this: {n} of the {copies_word(n + len(here))} in the skill's record. "
-            f"{'It' if n == 1 else 'They'} may still be on a folder or disk that was mounted in the folder of copies and is "
+            f"If an uninstall before this one stopped part-way, that one may have deleted {'it' if n == 1 else 'them'}. If not, "
+            f"{'it' if n == 1 else 'they'} may still be on a folder or disk that was mounted in the folder of copies and is "
             f"unmounted now; look there before you take {'it' if n == 1 else 'them'} for gone. To have "
             f"{'it' if n == 1 else 'them'} gone, delete {'it' if n == 1 else 'them'} there yourself, as any folder of yours: "
             f"{named_folders(p, away)}.")
