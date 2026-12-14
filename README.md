@@ -126,7 +126,9 @@ away; not seen on a Mac.
 - **Only what it made.** The skill keeps a record of every file and folder it writes in its folders. Uninstall
   takes only what that record holds, a folder only once it is empty. Anything else it finds in its folders when it
   runs stays where it is: uninstall names it as yours, with each folder that stayed because of it, and still goes
-  to its end for everything that is the skill's. If that record is lost (it could not be read, or is not there)
+  to its end for everything that is the skill's. **Not so in this release inside the forge's own folder, nor for a folder
+  or disk mounted inside the mirror's folder:** see the first item of "Known, and not right yet".
+  If that record is lost (it could not be read, or is not there)
   while the folder holds your mirror, setup and uninstall say so and take nothing; setup names the way back,
   `setup --use-this-folder`, which is yours to type. It takes as the skill's what stands under the skill's own names
   in its own folders: the forge's program only with the pinned sum, and a key file only under a name the skill
@@ -321,6 +323,21 @@ steps give.
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
+  - **uninstall can delete files and projects of your own**, though its question says that only what the skill made goes
+    and that anything else stays. Three kinds, each seen by us on a virtual machine (Ubuntu 24.04), not on a person's
+    computer, and not tried on a Mac that carries Apple's developer tools. (1) A project you made yourself in the
+    forge, signed in there with the account setup gave you: `uninstall --delete-copies` deletes it with the copies,
+    does not count it in the number it asks for, and does not name it. Clone it to a folder outside the mirror first,
+    and check that your files are in that clone; issues and notes you wrote in the forge are in its database, which
+    goes too. (2) A file or folder you put by hand into the forge's data folder, the folder of the copies or one copy:
+    `uninstall --delete-copies` deletes it and does not name it. Move every file of your own out of the mirror's
+    folder first. (3) A folder or a disk of yours that is mounted inside the mirror's folder: uninstall, with or
+    without `--delete-copies`, can delete the files on it.
+    `mount | grep windstorm-mirror` shows one, on Linux and on a Mac (with `WSM_HOME` set, the name of that folder in
+    place of `windstorm-mirror`); take off each folder it names after "on" first, with `sudo umount "FOLDER"` on Linux or
+    `diskutil unmount "FOLDER"` on a Mac, but not the one that is the mirror's whole folder: that is the disk your mirror
+    lives on. A plain uninstall keeps the copies and the forge's data, so it deletes nothing of (1) and (2). The same in
+    0.1.0 and 0.1.1. Due 0.1.3;
   - uninstall, where something of your own on the computer starts the forge again after each stop (a keep-alive, say),
     rightly says the forge still runs and takes nothing away, but its step, to run uninstall again in a minute, comes
     back to the same answer. Take that off first, then run uninstall again. Due 0.1.3 (row M253);
@@ -331,6 +348,34 @@ steps give.
     does not answer. Nothing is lost, and the backup is whole. After a backup give the forge a few seconds; if a sync
     says the forge does not answer, run it again. Seen by us once, on a virtual machine; 0.1.1's code is the same
     there. Due 0.1.3;
+  - the mirror does not answer after a `backup` that stopped because the disk was full, and `status` may end in an error
+    that says `No space left on device`. First make room on the disk that holds your copies. On Linux the mirror then
+    starts again by itself: seen by us once (Ubuntu 24.04, 0.1.2), within two seconds, the copy and the older backup
+    whole. Not seen on a Mac that carries Apple's developer tools, in any account: if `status` still says there that
+    it does not answer, run `setup` again, which keeps every copy. One thing that can go is the work folder of the
+    backup that failed: while no backup runs, delete the folder whose whole path `backup`'s own message showed (it
+    ends in `backup-` and eight characters, like `backup-1vr67i2d`, before `/gitea-dump.tar.gz`). Due 0.1.3;
+  - `backup` ended in an error, and a new file lies in your backup folder all the same: it may be only a part of a
+    backup, though its name looks right. Do not delete an older backup before `tar -tzf FILE` has ended without an error
+    on the new one: a part can list the same first name and then end in an error. `setup --from` refuses such a part and
+    changes nothing (its advice there, to make the file readable, does not help: take another backup). Seen by us once on
+    a full disk (Ubuntu 24.04, 0.1.2); 0.1.0's and 0.1.1's code writes the file the same way. Due 0.1.3;
+  - folders named `backup-` and eight characters lie in the folder of copies (`~/.local/share/windstorm-mirror`; on a
+    Mac `~/Library/Application Support/windstorm-mirror`): each is what a `backup` that failed, for any reason, left
+    there, and it can be as large as your copies. While no backup runs, delete them by hand. The folder `backups` there
+    is another thing: it holds the backups `upgrade-forge` made, so keep it, and keep every backup file of your own,
+    whose name ends in `.tar.gz`. Seen by us in tests on Linux, not looked for on a Mac that carries Apple's developer
+    tools, in any account. Due 0.1.3;
+  - bringing a Linux backup back on a Mac: of two branches or tags whose names differ only in upper and lower case, or
+    only in how an accented letter is written, one does not come back, and `setup --from` does not say so. Keep the
+    backup file, and run `restore --check`: it names them. Read in the code, and not tried on a Mac that carries Apple's
+    developer tools, in any account. Due 0.1.3;
+  - a sync can lose an old commit that it should have kept. It keeps the old commit of a branch or tag that GitHub rewrote
+    or deleted, under a name that starts with `kept/`. Where git fails at the moment the sync reads the project's names on
+    your computer (it is out of memory, say), the sync can take such a commit, or every `kept/` branch of that project,
+    out of the copy, with no word of it. What GitHub holds now is right in the copy. A file made by `backup` holds what
+    the copies held when it was made, the `kept/` branches too. Made to happen by us in a test on Linux, never seen on a
+    person's computer; the same in 0.1.0 and 0.1.1. Due 0.1.3;
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -415,7 +460,9 @@ says it cannot open the file, and nothing is changed. The copy you ran setup fro
 a Mac, from the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall`), and it changes
 nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
-after you type how many copies it holds.
+after you type how many copies it holds. **Before you do: take your own things out first.** In this release it also deletes,
+without naming them, a project you made yourself in the forge and any file you put by hand into the forge's folder; the
+first item of "Known, and not right yet" says what to do.
 
 The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
 size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),
