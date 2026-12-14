@@ -11583,7 +11583,8 @@ class G7(unittest.TestCase):
         differ only in case the disk kept one, at the other's commit, and setup --from said every copy was back and ended
         0. Each copy's branches and tags on the disk are read against those in the file. What such a disk leaves is made
         here by hand, with two names every disk keeps, in what the taking out left; the control is the same file with
-        nothing done to it."""
+        nothing done to it. The third answer: a copy git cannot read (its HEAD is gone) is said as not read, with git's
+        own words, and never as a disk that cannot keep its names."""
         from unittest import mock
         real = mirror.safe_extract
 
@@ -11592,6 +11593,12 @@ class G7(unittest.TestCase):
             heads = os.path.join(into, "repos", mirror.MIRROR_USER, "someone--alpha.git", "refs", "heads")
             if os.path.isdir(heads):
                 os.replace(os.path.join(heads, "one"), os.path.join(heads, "two"))
+
+        def unreadable(archive, into):
+            real(archive, into)
+            head = os.path.join(into, "repos", mirror.MIRROR_USER, "someone--beta.git", "HEAD")
+            if os.path.exists(head):
+                os.remove(head)
         with World(self) as w:
             for n in ("alpha", "beta"):
                 w.gh.add_repo("someone", n)
@@ -11605,16 +11612,24 @@ class G7(unittest.TestCase):
             self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
             backup = os.path.join(folder, os.listdir(folder)[0])
             w.gh.stop()
-            for disk, want in ((real, 0), (folding, 1)):
-                with self.subTest(want), Home(linger="yes") as h, mock.patch.object(mirror, "safe_extract", disk):
+            for disk in (real, folding, unreadable):
+                with self.subTest(disk.__name__), Home(linger="yes") as h, mock.patch.object(mirror, "safe_extract", disk):
                     h.place_gitea()
                     rc, out = restore_with_the_forge_answering(h, backup)
-                    self.assertEqual(rc, want, out)
-                    self.assertEqual("2 copies are back, 1 of them not whole, on http://127.0.0.1:" in out, bool(want), out)
-                    self.assertEqual("problem: someone/alpha: 2 branch or tag name(s) the backup holds are not in the copy that "
-                                     "came back (one: missing, two: at another commit): this computer's disk cannot keep them"
-                                     in out, bool(want), out)
-                    self.assertEqual("while you keep the backup file" in out, bool(want), out)
+                    self.assertEqual(rc, 0 if disk is real else 1, out)
+                    for words, when in (
+                            ("2 copies are back, on http://127.0.0.1:", real),
+                            ("2 copies are back, 1 of them not whole, on http://127.0.0.1:", folding),
+                            ("problem: someone/alpha: 2 branch or tag name(s) are not in the copy that came back as the backup "
+                             "holds them (one: missing, two: at another commit). The usual cause is a disk that keeps Feature "
+                             "and feature as one name, ", folding),
+                            ("Nothing of them is lost while you keep the backup file: setup --from with it ", folding),
+                            ("2 copies are back, 1 of them not read, on http://127.0.0.1:", unreadable),
+                            ("problem: someone/beta: the branches and tags of the copy that came back could not be read, so it "
+                             "is not known whether each is there as the backup holds it (git's words: fatal: ", unreadable),
+                            ("Keep the backup file, and run restore --check, which reads every copy.", unreadable)):
+                        self.assertEqual(words in out, disk is when, words + "\n" + out)
+                    self.assertEqual(out.count("problem: "), 0 if disk is real else 1, out)
         with tempfile.TemporaryDirectory(prefix="wsm-dump-") as d:
             file, at = os.path.join(d, "dump.tar.gz"), "repos/mirror/someone--x.git/"
             names = {at + "packed-refs": f"# pack-refs with: peeled\n{'1' * 40} refs/heads/old\n{'2' * 40} refs/tags/v1\n^{'3' * 40}\n",
@@ -11631,6 +11646,66 @@ class G7(unittest.TestCase):
             self.assertEqual(held, {"mirror/someone--x.git": {
                 "refs/heads/old": "4" * 40, "refs/tags/v1": "2" * 40, "refs/heads/a<b": "5" * 40, "refs/heads/Case/x": "6" * 40,
                 "refs/heads/case/x": "7" * 40, "refs/heads/kept/aux": "8" * 40}})
+
+    def test_G7_18_on_this_disk_two_names_it_folds_into_one_are_never_said_to_be_back(self):
+        """M306, on the disk the test runs on, with nothing of the skill stood in for: the test first tries whether its own
+        temporary folder keeps two names apart that differ only in upper and lower case, and two that differ only in how
+        an accented letter is written. A backup holding such pairs is then brought back there: a pair the disk keeps
+        apart is back, and a pair it folds is named, with the exit 1. One accented name with no second beside it is back
+        on every disk."""
+        def apart(one, two):
+            with tempfile.TemporaryDirectory(prefix="wsm-fold-") as d:
+                for n in (one, two):
+                    with open(os.path.join(d, n), "w", encoding="utf-8") as f:
+                        f.write(n)
+                return len(os.listdir(d)) == 2
+        pairs = [("refs/heads/Case", "refs/heads/case", ""), ("refs/tags/\u00e9", "refs/tags/e\u0301", "tag ")]
+        folded = [(a, b, t) for a, b, t in pairs if not apart(os.path.basename(a), os.path.basename(b))]
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a.txt": b"one\n"})
+            tips = [w.gh.commit("someone/alpha", {"a.txt": b"two\n"}), w.gh.commit("someone/alpha", {"a.txt": b"three\n"})]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+            w.gh.stop()
+            backup = os.path.join(folder, os.listdir(folder)[0])
+            # The names are put into the file itself: a disk that folds them could not hold them in a copy of its own.
+            more = {ref: tip for a, b, _ in pairs for ref, tip in zip((a, b), tips)}
+            more["refs/heads/cafe\u0301"] = tips[0]
+            at = f"repos/{mirror.MIRROR_USER}/someone--alpha.git/"
+            changed = os.path.join(folder, "changed.tar.gz")
+            with tarfile.open(backup) as old, tarfile.open(changed, "w:gz") as new:
+                for m in old:
+                    data = old.extractfile(m).read() if m.isreg() else None
+                    if m.name == "gitea-dump.tar.gz":
+                        held = io.BytesIO()
+                        with tarfile.open(fileobj=io.BytesIO(data)) as was, tarfile.open(fileobj=held, mode="w:gz") as now:
+                            for x in was:
+                                now.addfile(x, was.extractfile(x) if x.isreg() else None)
+                            for ref, tip in more.items():
+                                x = tarfile.TarInfo(at + ref)
+                                x.size, x.mode = len(tip) + 1, 0o644
+                                now.addfile(x, io.BytesIO(tip.encode() + b"\n"))
+                        data = held.getvalue()
+                        m.size = len(data)
+                    new.addfile(m, io.BytesIO(data) if data is not None else None)
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                rc, out = restore_with_the_forge_answering(h, changed)
+            self.assertEqual(rc, 1 if folded else 0, out)
+            self.assertEqual("1 copies are back, on http://" in out, not folded, out)
+            self.assertEqual("1 copies are back, 1 of them not whole, on http://" in out, bool(folded), out)
+            if folded:
+                said = re.search(r"problem: someone/alpha: (\d+) branch or tag name\(s\) are not in the copy .*?\((.*)\)\. The", out)
+                self.assertTrue(said, out)
+                self.assertEqual(int(said.group(1)), 2 * len(folded), out)
+                self.assertEqual(said.group(2).count(": missing"), len(folded), out)
+                self.assertEqual(said.group(2).count(": at another commit"), len(folded), out)
+            else:
+                self.assertNotIn("problem: ", out)
 
     def test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write(self):
         """M95 (read in the code, 2026-11-24): setup --from FILE made its folders and downloaded Gitea before it opened

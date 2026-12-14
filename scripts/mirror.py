@@ -7333,20 +7333,31 @@ def read_dump(tf):
 
 
 def names_not_back(p, names):
-    """M306 (G7.18): [(project's folder, [(branch or tag, why)])] for each project whose branches and tags, read on the
-    disk after a restore, are not what the backup file holds: read there, never taken from what was written."""
+    """M306 (G7.18): for each project whose branches and tags, read on the disk after a restore, are not what the backup
+    file holds: (project's folder, [(branch or tag, why)], ""), or (project's folder, [], git's own words) where git
+    could not read them, which says nothing about the names (rule 6: a failed read is not a no). The names are read as
+    the disk has them, without the rewriting of accented letters that git does on a Mac."""
     out = []
     for repo, held in sorted(names.items()):
-        now = refs_under(os.path.join(p["forge"], "data", "gitea-repositories", *repo.split("/")), "refs/heads", "refs/tags")
+        got = git(os.path.join(p["forge"], "data", "gitea-repositories", *repo.split("/")), "-c",
+                  "core.precomposeunicode=false", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags")
+        if got.returncode != 0:
+            out.append((repo, [], last_line(got.stderr) or f"git ended with {got.returncode}"))
+            continue
+        now = {r: h for h, r in (x.split(" ", 1) for x in lines_of(got.stdout))}
         wrong = [(r, "missing" if r not in now else "at another commit") for r, h in sorted(held.items()) if now.get(r) != h]
         if wrong:
-            out.append((repo, wrong))
+            out.append((repo, wrong, ""))
     return out
 
 
-NOT_BACK = ("problem: {name}: {n} branch or tag name(s) the backup holds are not in the copy that came back ({names}): this "
-            "computer's disk cannot keep them as they are. Nothing of them is lost while you keep the backup file: setup "
-            "--from with it brings them back on a computer whose disk can, a Linux computer say.")
+NOT_BACK = ("problem: {name}: {n} branch or tag name(s) are not in the copy that came back as the backup holds them "
+            "({names}). The usual cause is a disk that keeps Feature and feature as one name, as a Mac's and Windows' do. "
+            "Nothing of them is lost while you keep the backup file: setup --from with it brings them back on a computer "
+            "whose disk keeps such names apart, a Linux computer say.")
+NAMES_UNREAD = ("problem: {name}: the branches and tags of the copy that came back could not be read, so it is not known "
+                "whether each is there as the backup holds it (git's words: {said}). Keep the backup file, and run restore "
+                "--check, which reads every copy.")
 
 
 def safe_extract(archive, into):
@@ -7808,9 +7819,11 @@ def setup_from(p, args):
                 held += forge.by_id(rid) is not None
             except CouldNotRead:
                 unread += 1
+        dark = sum(1 for _, _, said in not_back if said)
+        part = len(not_back) - dark
         if held == n:
-            say(f"Restored from {name}: {n} copies are back" + (f", {len(not_back)} of them not whole" if not_back else "")
-                + f", on http://127.0.0.1:{port}/ (this computer only), counted in the forge itself.")
+            say(f"Restored from {name}: {n} copies are back" + (f", {part} of them not whole" if part else "")
+                + (f", {dark} of them not read" if dark else "") + f", on http://127.0.0.1:{port}/ (this computer only), counted in the forge itself.")
         else:
             say(f"Restored from {name}: the forge holds {held} of the {n} copies in the restored record"
                 + (f", and {unread} could not be read" if unread else "") + f", on http://127.0.0.1:{port}/ (this "
@@ -7824,9 +7837,12 @@ def setup_from(p, args):
         say(f"Restored from {name}: {n} copies are in the restored data; the forge has not answered, so they are not "
             "counted there yet.")
     whose = {str(r.get("forge_name")).lower() + ".git": r.get("full_name") for r in (st.get("repos") or {}).values()}
-    for repo, wrong in not_back:
-        shown, note = shown_one(whose.get(repo.split("/", 1)[1]) or repo[:-len(".git")])
-        say(not_as_listed_line(wrong, NOT_BACK.replace("{name}", (shown + note).replace("{", "{{").replace("}", "}}"))))
+    for repo, wrong, said in not_back:
+        shown, so = shown_one(whose.get(repo.split("/", 1)[1]) or repo[:-len(".git")])
+        if said:
+            say(NAMES_UNREAD.format(name=shown + so, said=said))
+        else:
+            say(not_as_listed_line(wrong, NOT_BACK.replace("{name}", (shown + so).replace("{", "{{").replace("}", "}}"))))
     say(RESTORED_NO_KEYS.format(owners=owners))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
@@ -7850,7 +7866,7 @@ def setup_from(p, args):
         say("After a restart it starts by itself.")
     if note:
         say(note)
-    # 1: the forge did not answer, or it does not hold every copy, or one of them is not as the backup has it
+    # 1: the forge did not answer, or it does not hold every copy, or a copy is not as the backup has it or not read
     return 0 if up and held == n and not not_back else 1
 
 
