@@ -4705,6 +4705,22 @@
    "stand_in": "Python's own removal: the test makes it call the tool's error hook a second time, as Python 3.12.13 and later do, on every Python (the real one does so where the suite runs on such a Python, as G9.33 shows)",
    "seen": "Read with a probe on the maintainer's Linux computer, on Python 3.12.13, 3.13.13 and 3.14.5, in v0.1.2's code and in 0.1.3's line before the cure: Python calls the hook a second time, for the folder that held the refused file, with the error the hook raised and its file name changed to that folder, so the words named the folder above it, with a reason untrue there and no line that mends it. On 3.9.6, 3.10.20, 3.11.15 and 3.12.3 the hook is called once and the words were right. Not seen on a person's computer; nothing more is removed after the refusal, and the command still ends 1.",
    "promise": "Where the system refuses a removal the tool makes (uninstall, upgrade-forge), the words name the first thing it refused, with that refusal's reason and the one next step, on every Python the tool runs on. They never name the folder above it with a reason that is untrue there."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "moved_why": "",
+   "id": "M311",
+   "codon": "G6.55",
+   "test": "",
+   "stand_in": "ps: a program the test puts first on PATH, printing such a byte as a Mac's /bin/ps does (seen on a real Mac, macOS 13.7.8)",
+   "seen": "2026-12-14, on a Mac (macOS 13.7.8, /bin/ps): ps prints a byte of a process's command line that is not UTF-8 as it is, in args= and in comm=, with the locale the login has and with LC_ALL=en_US.UTF-8 alike. The same day on the maintainer's Linux computer, in 0.1.3's line before the cure (7cd08ed), with a stand-in ps printing such a byte as the Mac's does: the tool's read of the person's processes ended in Python's UnicodeDecodeError. The same reads are in v0.1.2 as released. Not seen in a command on a person's Mac.",
+   "promise": "On a Mac, a command that reads the system's list of processes (status, setup, backup, restore, upgrade-forge, and any command that meets another's lock) never ends in a traceback because a process's command line holds a byte that is not UTF-8: such a byte is read as a replacement character and the read goes on. Before the cure, a backup would end in a traceback and make no backup (read in the code, not seen)."
   }
  ],
  "declined": []
