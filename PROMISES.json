@@ -4657,6 +4657,22 @@
    "stand_in": "a disk that folds two names into one (made by hand in what was taken out, since this system's disk keeps them apart; a second test runs on the disk it finds, and on a Mac that one folds), and GitHub (the forge and git are real)",
    "seen": "2026-12-14 02:24Z, on a Windows 11 test computer, with a trial of this tool for Windows whose setup --from is the released one there, and a backup made on Linux: of the branches Case and case the disk kept one, at the other's commit; setup --from said \"2 copies are back ... counted in the forge itself\" and ended with 0 (log sha256 1d9002cfce9bfdc0). restore --check, run after it, named both. 0.1.0, 0.1.1 and 0.1.2 have the same lines. A Mac's usual disk folds such names into one the same way: read in the code, not seen on a Mac until this repository's macOS run shows it. A backup made on a Mac holds no such pair: the sync names the project there as a problem. Nothing is lost while the backup file is kept; the harm is that the words say it is not needed any more.",
    "promise": "After setup --from, the branches and tags of every copy are read on the disk and compared with the backup file's own list. A copy is called back whole only where each is there at the commit the file holds. Else the copy is counted as not whole, each name is said with what is wrong, with the usual cause, and that nothing of it is lost while the backup file is kept. A copy whose names git could not read is said as that, with git's own words and the one next step, and never as names that are missing. In both cases the command ends with 1."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "moved_why": "",
+   "id": "M307",
+   "codon": "G5.11",
+   "test": "test_G5_11_names_git_could_not_read_here_move_nothing_and_delete_nothing_in_the_copy",
+   "stand_in": "GitHub; and the moment of the failure (git and the forge are real; git is made to fail at one call, in a folder that is no git repository while it runs, and once its answer is cut after the first line)",
+   "seen": "2026-12-14 03:13Z, on the maintainer's Linux computer with the real git and the real forge, a stand-in for GitHub, and git made to fail at one call (the project's folder was no git repository for that moment): each read of names of one sync in turn, in projects where GitHub had rewritten one branch and deleted another. At the read of what the copy holds: the old commits of both were gone from the copy's branches and tags, nothing was kept and nothing was said. At the read of the kept commits, right before the push: every kept commit the copy held was taken away, those of earlier days too, while the sync said \"its old commit is kept as ...\" and counted the project as copied. The next sync mended neither and ended with 0. At the other reads nothing was lost. The same was run with the code of 0.1.0, of 0.1.1 and of 0.1.2 before its tag, each with the same two losses. What GitHub holds now was right in the copy each time. It needs one git call to fail while the next ones work, as when the computer is out of memory or the call is ended from outside. Not seen on a person's computer.",
+   "promise": "Where git fails, or breaks off, as the sync reads the branches and tags in a project's folder on this computer, nothing of that project's copy is moved or deleted: not a branch, not a tag, not a kept commit. The sync names the project, says that its names could not be read, with git's own words, goes on with the others and ends with 1. The same holds where the look whether a kept name is taken fails, and where git could not write its settings there. That an old commit is kept is said only once the push has put it into the copy. restore --check says of such a read that the copy could not be read, never that names are missing; restore --to then sends nothing."
   }
  ],
  "declined": []
