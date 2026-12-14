@@ -8308,7 +8308,7 @@ def cmd_uninstall(args):
     if args.delete_copies and not lost:
         # M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
         # cannot be moved
-        in_it = mount_stop(p) or not_the_mirrors_stop(p, st, False)
+        in_it = mount_stop(p, st) or not_the_mirrors_stop(p, st, False)
         if in_it:
             if os.path.exists(p["data"]):
                 drop_lock(p)
@@ -8505,6 +8505,8 @@ def cmd_uninstall(args):
         if os.path.exists(p["data"]):
             drop_lock(p)
     n = len([r for r in (st.get("repos") or {}).values() if r.get("forge_id")])
+    here, away = copies_read(p, st)        # M303: read from the disk: the record's number is not what is there
+    there = n if here is None else len(here)
     rc = 0
     copies_here = os.path.isdir(p["forge"]) and bool(set(os.listdir(p["forge"])) & FORGE_NAMES)
     if args.delete_copies and os.path.exists(p["data"]) and unreadable and copies_on_disk(p) == 0:
@@ -8519,8 +8521,8 @@ def cmd_uninstall(args):
             f"made, and deletes none of them. That folder, with every copy in it, is still at {p['data']}, and it is "
             "yours now, as it is.")
         rc = 1
-    elif args.delete_copies and os.path.exists(p["data"]) and mount_stop(p):
-        say(mount_stop(p))
+    elif args.delete_copies and os.path.exists(p["data"]) and mount_stop(p, st):
+        say(mount_stop(p, st))
         rc = 1
     elif args.delete_copies and copies_here:
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before the number is asked, so it is named first
@@ -8530,7 +8532,12 @@ def cmd_uninstall(args):
             say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
         made = upgrade_backups(p)
-        say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
+        say((f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
+             if not away else
+             f"To delete the folder of copies ({p['data']}), type the number of copies in the skill's record, {n}. {len(away)} "
+             f"of them {'was' if len(away) == 1 else 'were'} not found in it now, and this does not delete "
+             f"{'that one' if len(away) == 1 else 'those'}: {'it' if len(away) == 1 else 'they'} may still be on a folder or "
+             "disk that was mounted there. Every copy that is in it ") +
             "goes, with everything inside it, also what was added to it in the forge, and so does the forge's own database, "
             "with whatever was written there" + ("" if not made else ", and so does the backup upgrade-forge made"
                                                  if made == 1 else f", and so do the {made} backups upgrade-forge made") + ":")
@@ -8540,9 +8547,11 @@ def cmd_uninstall(args):
         if came:                                                                # something may have come while it waited
             stopped, rc = came, 1
         elif answer == str(n):
-            foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))   # read again: a file may
-            at, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "   # have
-                                   "copies (the forge's own folders in it)", foreign, theirs, refused)        # arrived
+            foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))
+            # read again: a file may have arrived
+            at, before = take_data(p, removed, f"the folder of copies ({there} copies)",
+                                   f"{p['forge']}: " + (f"the {there} copies (the forge's own folders in it)" if there else
+                                                        "the forge's own folders in it"), foreign, theirs, refused)
             if at is not None:
                 stopped, rc = not_deleted_line(p, at, before, n), 1
             elif os.path.exists(p["data"]):
@@ -8566,7 +8575,8 @@ def cmd_uninstall(args):
     rc = 1 if stuck else rc
     uninstall_census(p, removed, linger_said, n, st, record, foreign, unreadable, left_service,
                      unread_service=limit, kept_jobs=kept, told_off=told, not_deleted=bool(rc and stopped),
-                     stays=stays, owners=owners, stuck=stuck,
+                     stays=stays, owners=owners, stuck=stuck, there=there,
+                     away="" if unreadable or rc and stopped else away_line(p, here or [], away),
                      flags=["--delete-copies"] if args.delete_copies else [])
     if unreadable and holds_mirror(p):     # M158: the way to go on, named once, last
         say(USE_FOLDER_STEP + setup_again(p, "--use-this-folder"))
@@ -8824,8 +8834,8 @@ class MountedInside(OSError):
                     "deleted", "this computer's administrator finds why this computer's list of mounts cannot be read")
         shown = ", ".join(shown_as_is(m) for m in self.mounts)
         off = [f"sudo umount {shlex.quote(m)}" for m in reversed(self.mounts) if shows_as_is(m)]
-        why = (f"another folder or disk is mounted inside it, at {shown}, and what is in there is not the skill's, so "
-               "nothing in it was deleted")
+        why = (f"another folder or disk is mounted inside it, at {shown}, and what is in there is not the skill's to "
+               "delete, so nothing in it was deleted")
         return why, ("unmount it: " + "; then ".join(off) if len(off) == len(self.mounts) else
                      "this computer's administrator unmounts it")
 
@@ -8909,13 +8919,76 @@ def copies_on_disk(p):
         return None
 
 
-def mount_stop(p):
+def copies_read(p, st):
+    """M303 (G9.39): the copies the state counts, each looked for on the disk now: ([(its name on GitHub, its folder), ...]
+    of those that are there, the same of those that are not), under the name the forge keeps it by or the one it was moved
+    aside to; (None, None) when that could not be read. The state's number alone says nothing of what is there: the disk
+    that held the copies may be off."""
+    ours = os.path.join(p["forge"], "data", "gitea-repositories", MIRROR_USER)
+    here, away = [], []
+    try:
+        try:
+            names = set(os.listdir(ours))
+        except (FileNotFoundError, NotADirectoryError):
+            names = set()
+        for gid, r in sorted((st.get("repos") or {}).items()):
+            if not (isinstance(r, dict) and r.get("forge_id")):
+                continue
+            full = r.get("full_name") or ""
+            stems = [x.lower() for x in (r.get("forge_name"), copy_name(full) if "/" in full else None) if x]
+            found = ""
+            for n in [x + ".git" for x in stems] + sorted(x for x in names if x.endswith(f"--was-{gid}.git")):
+                if n in names and not found:
+                    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                        os.lstat(os.path.join(ours, n, "HEAD"))
+                        found = n
+            (here if found else away).append((full or (stems or [str(gid)])[0],
+                                              os.path.join(ours, found or (stems or [str(gid)])[0] + ".git")))
+    except OSError:
+        return None, None
+    return here, away
+
+
+def copies_word(n):
+    return f"{n} {'copy' if n == 1 else 'copies'}"
+
+
+def named_folders(p, some):
+    """M303: where copies lie, for a person who looks for them on a disk of theirs: from the owner's folder on."""
+    top = os.path.join(p["forge"], "data", "gitea-repositories")
+    names = [os.path.relpath(f, top) for _, f in some[:10]]
+    return (", ".join(shown_as_is(x) for x in names) + (f", and {len(some) - 10} more" if len(some) > 10 else "")
+            + ("" if all(shows_as_is(x) for x in names) else f" ({SHOWN_CHANGED})"))
+
+
+def away_line(p, here, away):
+    """M303: the copies the state counts that were not found, never said to be gone or deleted; "" when there are none."""
+    if not away:
+        return ""
+    n = len(away)
+    return (f"Not found here now, and not touched by this: {n} of the {copies_word(n + len(here))} in the skill's record. "
+            f"{'It' if n == 1 else 'They'} may still be on a folder or disk that was mounted in the folder of copies and is "
+            f"unmounted now; look there before you take {'it' if n == 1 else 'them'} for gone. To have "
+            f"{'it' if n == 1 else 'them'} gone, delete {'it' if n == 1 else 'them'} there yourself, as any folder of yours: "
+            f"{named_folders(p, away)}.")
+
+
+def mount_stop(p, st):
     """M300: the words that stop a delete of the copies before the number is asked, when another folder or disk is mounted
-    inside the folder of copies or that could not be read; "" when nothing is."""
+    inside the folder of copies or that could not be read; "" when nothing is. M303: copies that lie in what is mounted
+    are said to be there, to stay there, and how they go."""
     found = mounts_inside(p["data"]) if os.path.exists(p["data"]) else []
     if found == []:
         return ""
     why, step = MountedInside(p["data"], found).why_and_step()
+    on_it = [(x, f) for x, f in copies_read(p, st)[0] or [] if any(f == m or inside(f, m) for m in found or [])]
+    k = len(on_it)
+    if k:
+        why = (f"another folder or disk is mounted inside it, at {', '.join(shown_as_is(m) for m in found)}, and "
+               f"{copies_word(k)} of your projects {'lies' if k == 1 else 'lie'} in there, so nothing in it was deleted. "
+               f"{'That copy stays' if k == 1 else 'Those copies stay'} on that folder or disk when it is unmounted; to have "
+               f"{'it' if k == 1 else 'them'} gone too, delete {'it' if k == 1 else 'them'} there yourself, as any folder of "
+               f"yours: {named_folders(p, on_it)}")
     return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. "
             + ("" if found is None else "If you made that folder yourself, move it out of the mirror's folder then, with "
                "what is in it. ")
@@ -9301,7 +9374,7 @@ def kept_forge_words(p):
 
 def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign=(), unreadable=None,
                      left_service=(), unread_service=None, kept_jobs=(), told_off=(), not_deleted=False,
-                     stays=None, owners=None, stuck=None, flags=()):
+                     stays=None, owners=None, stuck=None, flags=(), there=None, away=""):
     """Rule 8: the last thing uninstall prints says what is gone now, what is kept, and (G9.8) what is still on this
     computer because of the skill that uninstall does not take. Run twice, it says so. Rule 23: "gone" only of what
     it removed by name; what it did not make is named as the person's, with each folder that stayed for it."""
@@ -9394,16 +9467,18 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
                "as you delete any folder of yours; the skill's own copy is gone now, and if another copy of this skill "
                "is on this computer, its uninstall --delete-copies does it, in a terminal window of your own")
         files, size, who = kept_forge_words(p)
-        say(f"Kept: the folder of copies, {p['data']} ({n} copies, {size}), with the record of what the skill did "
-            "here" + (" and the forge's own data: " + ", ".join(files[:-1]) + (" and " if files[:-1] else "") + files[-1]
+        say(f"Kept: the folder of copies, {p['data']} ({n if there is None else there} copies, {size}), with the record of "
+            "what the skill did here" + (" and the forge's own data: " + ", ".join(files[:-1]) + (" and " if files[:-1] else "") + files[-1]
                       if files else "") + f". {who} It "
             f"is yours; delete it only when you are sure, {how}. Setup run again later finds this folder and goes on "
             "from it: the mirror account gets a new key, and your Gitea account and its password are left as they "
             "are.")
     elif record_here:
         say(f"Kept: {p['data']}, the record of what the skill did here. It is yours.")
-    elif not foreign and not stuck:
+    elif not foreign and not stuck and not away:
         say("Kept: nothing; there is no folder of copies and no record of the skill's on this computer now.")
+    if away:                               # M303
+        say(away)
     left = still_here(p, st or {}, record, stuck or ())
     if left:
         say("Still on this computer, and not uninstall's to take:")

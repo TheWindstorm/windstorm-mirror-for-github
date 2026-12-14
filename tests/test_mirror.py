@@ -16080,7 +16080,7 @@ class G9(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["uninstall"])
             self.assertEqual((rc, left_in(one), os.path.exists(two)), (1, whole, False), out)
             self.assertIn(f"  {one}\n    Why: {one}: another folder or disk is mounted inside it, at {mine}, and what is in "
-                          "there is not the skill's, so nothing in it was deleted. The one next step: unmount it: sudo "
+                          "there is not the skill's to delete, so nothing in it was deleted. The one next step: unmount it: sudo "
                           f"umount {shlex.quote(mine)}.", out)
             # (2) the delete of the copies: nothing is asked and nothing goes
             copies = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
@@ -16153,6 +16153,96 @@ class G9(unittest.TestCase):
             os.rename(os.path.join(whole, "data"), p["data"])
             rc, out = delete("2\n")
             self.assertEqual((rc, os.path.exists(p["data"])), (0, False), out)
+
+    def lies_on_a_disk(self, case):
+        """A mirror of two projects, and what of it a mounted disk holds: the place, the copies in it as a person finds them."""
+        w = World(self).__enter__()
+        self.addCleanup(w.__exit__, None, None, None)
+        for n in ("alpha", "beta"):
+            w.gh.add_repo("someone", n)
+            w.gh.commit(f"someone/{n}", {"a": b"1"})
+        w.key_set()
+        self.assertEqual(w.first_sync()[0], 0)
+        top = os.path.join(w.p["forge"], "data", "gitea-repositories")
+        names = ["mirror/someone--alpha.git", "mirror/someone--beta.git"]
+        at = {"one copy": os.path.join(top, names[0]), "the forge's folder": w.p["forge"]}.get(case, top)
+        return w, top, at, names[:1] if case == "one copy" else names
+
+    def leaves_with_two(self, *flags):
+        saved, sys.stdin = sys.stdin, AtTerminal("2\n")
+        try:
+            return quiet(mirror.main, ["uninstall", *flags])
+        finally:
+            sys.stdin = saved
+
+    def test_G9_39_the_stop_at_a_mount_says_that_copies_lie_in_it_and_stay_there(self):
+        """M303 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): with the folder the copies lie in itself the mounted disk,
+        the delete called what is in there "not the skill's". Now the stop says how many copies lie in what is mounted,
+        that they stay there, and how they go. The mount is a stand-in here; the real ones are the guest's."""
+        from unittest import mock
+        for case in ("the copies' folder", "one copy", "the forge's folder"):
+            with self.subTest(case):
+                w, top, at, gone = self.lies_on_a_disk(case)
+                before, k = left_in(top), len(gone)
+                with mock.patch.object(mirror, "mounts_inside", lambda folder: [at] if mirror.inside(
+                        at, os.path.abspath(folder)) else []):
+                    rc, out = self.leaves_with_two("--delete-copies")
+                self.assertEqual((rc, left_in(top)), (1, before), out)
+                self.assertNotIn("not the skill's", out)
+                self.assertIn(f"mounted inside it, at {at}, and {k} {'copy' if k == 1 else 'copies'} of your projects "
+                              f"{'lies' if k == 1 else 'lie'} in there, so nothing in it was deleted. ", out)
+                self.assertIn(f"on that folder or disk when it is unmounted; to have {'it' if k == 1 else 'them'} gone too, "
+                              f"delete {'it' if k == 1 else 'them'} there yourself, as any folder of yours: {', '.join(gone)}. "
+                              "The one next step: unmount it: sudo umount ", out)
+                # a mount that holds none of the copies: whose it is stays said, with a copy around it or not
+                mine = os.path.join(top, "mirror/someone--beta.git", "objects", "my things")
+                with mock.patch.object(mirror, "mounts_inside", lambda folder: [mine]):
+                    self.assertIn("what is in there is not the skill's to delete",
+                                  mirror.mount_stop(w.p, mirror.load_json(w.p["state"], {})))
+
+    def test_G9_39_copies_not_found_on_the_disk_are_never_said_to_be_gone(self):
+        """M303 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): once the person had unmounted the disk the copies lay on,
+        as told, the same command said "Gone now: the folder of copies (2 copies)" and "Kept: nothing", while both copies
+        were on their disk. Now the copies are counted on the disk: those not found are said as not found, with where
+        they may be, never as gone, by a plain uninstall too; and a folder that cannot be listed is never "not found".
+        A disk taken off is a folder moved away here; the real mounts are the guest's."""
+        for case in ("the copies' folder", "one copy", "the forge's folder", "kept"):
+            with self.subTest(case):
+                w, top, at, gone = self.lies_on_a_disk(case)
+                p, k = w.p, len(gone)
+                away = tempfile.mkdtemp(prefix="wsm-disk-")
+                TEMPS.append(away)
+                os.rename(at, os.path.join(away, "disk"))          # what unmounting does: the files are elsewhere, and the
+                os.mkdir(at)                                       # folder it stood on is empty
+                rc, out = self.leaves_with_two(*([] if case == "kept" else ["--delete-copies"]))
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("Kept: nothing", out)
+                self.assertNotIn("(2 copies", out)
+                self.assertIn(f"\nNot found here now, and not touched by this: {k} of the 2 copies in the skill's record. ", out)
+                self.assertIn(f"there yourself, as any folder of yours: {', '.join(gone)}.\n", out)
+                if case == "kept":
+                    self.assertIn(f"Kept: the folder of copies, {p['data']} (0 copies, ", out)
+                else:
+                    self.assertFalse(os.path.exists(p["data"]), out)
+                if case in ("the copies' folder", "one copy"):
+                    self.assertIn(f"type the number of copies in the skill's record, 2. {k} of them "
+                                  f"{'was' if k == 1 else 'were'} not found in it now, and this does not delete ", out)
+                    self.assertIn(f"  {p['data']}: the folder of copies ({2 - k} copies) and the record", out)
+        w, top, _, names = self.lies_on_a_disk("read")
+        p, st = w.p, mirror.load_json(w.p["state"], {})
+        both = [(f"someone/{n}", os.path.join(top, f"mirror/someone--{n}.git")) for n in ("alpha", "beta")]
+        self.assertEqual(mirror.copies_read(p, st), (both, []))
+        gid = next(g for g, r in st["repos"].items() if r["full_name"] == "someone/alpha")
+        aside = os.path.join(top, f"mirror/someone--alpha--was-{gid}.git")       # moved aside for a name it lost: still there
+        os.rename(both[0][1], aside)
+        self.assertEqual(mirror.copies_read(p, st), ([("someone/alpha", aside), both[1]], []))
+        if os.getuid():
+            os.chmod(os.path.join(top, "mirror"), 0)
+            try:
+                self.assertEqual(mirror.copies_read(p, st), (None, None))
+            finally:
+                os.chmod(os.path.join(top, "mirror"), 0o700)
+        self.assertEqual(mirror.away_line(p, [], None), "")
 
     def test_G9_37_what_the_mirror_did_not_make_in_the_forges_folder_stops_the_delete_of_the_copies(self):
         """M301 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): uninstall --delete-copies deleted a folder of the person's
@@ -18314,12 +18404,12 @@ class G6Words(unittest.TestCase):
             self.assertTrue(self.NEXT.search(mirror.forge_not_back(p, 1, False)))                  # M279
             self.assertTrue(self.NEXT.search(mirror.not_answering_yet(p, 1, 1)))
             os.makedirs(os.path.join(p["forge"], "data", "a letter"))                              # M300, M301
-            self.assertEqual(mirror.mount_stop(p), "")
+            self.assertEqual(mirror.mount_stop(p, {}), "")
             for gone in (False, True):
                 self.assertTrue(self.NEXT.search(mirror.not_the_mirrors_stop(p, {}, gone)))
             real, mirror.mounts_inside = mirror.mounts_inside, lambda folder: None
             try:
-                self.assertTrue(self.NEXT.search(mirror.mount_stop(p)))
+                self.assertTrue(self.NEXT.search(mirror.mount_stop(p, {})))
             finally:
                 mirror.mounts_inside = real
         self.assertTrue(self.NEXT.search(mirror.git_missing_sentence()))
