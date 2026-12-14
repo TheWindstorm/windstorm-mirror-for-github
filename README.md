@@ -143,8 +143,11 @@ away; not seen on a Mac.
   to its end for everything that is the skill's. The forge's own folder is another thing: `--delete-copies` deletes it
   whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
   yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
-  out first. What is put deeper, inside a copy's own folders, goes with that copy. No folder is deleted while another
-  folder or disk is mounted inside it; uninstall names the mounted one, with the command that takes it off. If that record is lost (it could not be read, or is not there)
+  out first. What is put deeper, inside a copy's own folders, goes with that copy; inside a cache repository's own
+  folders (under `cache`), it goes with that repository, also at a plain uninstall; and `upgrade-forge` takes the folder
+  `upgrade-rollback` whole. So keep nothing of your own in there. No folder is deleted while another folder or disk is
+  mounted inside it; uninstall names the mounted one, with the command that takes it off.
+  If that record is lost (it could not be read, or is not there)
   while the folder holds your mirror, setup and uninstall say so and take nothing; setup names the way back,
   `setup --use-this-folder`, which is yours to type. It takes as the skill's what stands under the skill's own names
   in its own folders: the forge's program only with the pinned sum, and a key file only under a name the skill
