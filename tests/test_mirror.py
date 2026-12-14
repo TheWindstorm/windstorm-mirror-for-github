@@ -2,6 +2,7 @@
 """Tests for Windstorm Mirror for GitHub. Standard library only: python3 tests/test_mirror.py -v"""
 import atexit
 import contextlib
+import errno
 import hashlib
 import shlex
 import signal
@@ -15610,6 +15611,74 @@ class G9(unittest.TestCase):
             rc, out = quiet(mirror.main, ["upgrade-forge"])
             self.assertEqual(rc, 0, out)
             self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
+
+    def test_G9_41_a_refused_removal_is_named_by_the_first_thing_refused_on_every_python(self):
+        """M309 (read with a probe, 2026-12-14): Python 3.12.13, 3.13.13 and 3.14.5 call rmtree's error hook a second
+        time, for the folder that held the refused file, with the error the hook had raised and its file name changed to
+        that folder; the words then named the folder above it, with a reason untrue there and no line that mends it.
+        Here rmtree calls the hook twice that way on every Python, and once as older ones do; the words are the first
+        refusal's both times. A refusal of the top folder itself (one call on every Python) says what it said before."""
+        with World(self) as w:
+            data = w.p["data"]
+            top = os.path.join(data, "upgrade-rollback")
+            held = os.path.join(top, "held")
+            refused = os.path.join(held, "app.ini")
+            os.makedirs(held)
+            for f in (os.path.join(top, "gitea.db"), refused):
+                with open(f, "w") as fh:
+                    fh.write("old")
+            real_rmtree = shutil.rmtree
+            self.addCleanup(setattr, shutil, "rmtree", real_rmtree)
+
+            def stand_in(times):
+                def rmtree(path, *a, onexc=None, onerror=None, **k):
+                    self.assertEqual(path, top)
+                    if onexc:
+                        hook = onexc
+                    else:
+                        def hook(func, at, e):
+                            return onerror(func, at, (type(e), e, None))
+                    try:                              # rmtree's own error names the file as the folder it was in sees it
+                        hook(os.unlink, refused, PermissionError(errno.EACCES, "Permission denied", "app.ini"))
+                    except OSError as e:
+                        if times == 1:
+                            raise
+                        e.filename = held             # Python 3.12.13: the raised error, its file name changed
+                        hook(os.scandir, held, e)
+                    raise AssertionError("the hook let a refusal go by")
+                return rmtree
+
+            def said(rm):
+                shutil.rmtree = rm
+                try:
+                    with self.assertRaises(OSError) as c:
+                        mirror.rmtree_whole_path(top)
+                finally:
+                    shutil.rmtree = real_rmtree
+                e = c.exception
+                return (e.errno, e.filename), mirror.refusal_words(w.p, e)
+
+            os.chmod(held, 0o500)
+            first, words = said(stand_in(1))
+            self.assertEqual(first, (errno.EACCES, refused))
+            self.assertEqual(said(stand_in(2)), (first, words), "the second call changed what is said")
+            if os.getuid() != 0:                      # a folder's mode holds nobody back there
+                self.assertEqual(words, (held, "it is yours, and its mode does not let you (PermissionError)",
+                                         f"give it back its mode: chmod u+rwx {shlex.quote(held)}"))
+                self.assertEqual(said(real_rmtree), (first, words), "this Python's own rmtree")
+                self.assertTrue(os.path.exists(refused))
+                os.chmod(held, 0o700)                 # the top folder itself refused: one call, the words of before
+                os.chmod(data, 0o500)
+                try:
+                    top_said = said(real_rmtree)
+                finally:
+                    os.chmod(data, 0o700)
+                self.assertEqual(top_said, ((errno.EACCES, top), (
+                    data, "it is yours, and its mode does not let you (PermissionError)",
+                    f"give it back its mode: chmod u+rwx {shlex.quote(data)}")))
+                self.assertEqual(os.listdir(top), [])
+            else:
+                os.chmod(held, 0o700)
 
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:

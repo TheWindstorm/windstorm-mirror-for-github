@@ -8987,12 +8987,18 @@ def no_mount_inside(path):
 def rmtree_whole_path(path):
     """M179: shutil.rmtree, stopping at the first refusal with that error, its file name the whole path of what was
     refused (seen 2026-11-26 on Python 3.12: rmtree's own error names it relative to the folder it was in, so a line
-    built from it named the working directory)."""
+    built from it named the working directory). M309: the first refusal stays the one said, on every Python (seen
+    2026-12-14: Python 3.12.13, 3.13.13 and 3.14.5 call the hook a second time, for the folder that held the refused
+    file, after the hook had raised, with the error the hook raised and its file name changed to that folder; so the
+    words named the one above it). What the first refusal said is kept as values, and each call raises it anew."""
+    first = []
     def stop(func, at, exc):
-        e = exc if isinstance(exc, BaseException) else exc[1]
-        if isinstance(e, OSError) and e.errno is not None:
-            raise OSError(e.errno, e.strerror, at) from None
-        raise e
+        if not first:
+            e = exc if isinstance(exc, BaseException) else exc[1]
+            first.append((e.errno, e.strerror, at) if isinstance(e, OSError) and e.errno is not None else e)
+        if isinstance(first[0], tuple):
+            raise OSError(*first[0]) from None
+        raise first[0]
     no_mount_inside(path)
     if sys.version_info >= (3, 12):
         shutil.rmtree(path, onexc=stop)
