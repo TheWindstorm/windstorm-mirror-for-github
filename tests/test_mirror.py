@@ -707,10 +707,11 @@ class Home:
             return done(125, "", "Could not print domain: 125: Domain does not support specified action\n")
         if cmd[:3] == ["launchctl", "bootstrap", dom] and len(cmd) == 4 and self.service_ok:
             label = os.path.basename(cmd[3])[:-len(".plist")]
+            # "Bootstrap failed: 5: Input/output error": not recorded on a real Mac; the tool reads only the return code
             if label in self.loaded or label in self.tearing:
                 return done(5, "", "Bootstrap failed: 5: Input/output error\n")
             if self.forge_follows and cmd[3] == mirror.paths()["plist"] and self.forge_slow == "fails":
-                return done(5, "", "Bootstrap failed: 5: Input/output error\n")   # launchd's words, as above
+                return done(5, "", "Bootstrap failed: 5: Input/output error\n")   # the same words: not recorded either
             self.loaded.add(label)
             self.gone.discard(label)
             if self.forge_follows and cmd[3] == mirror.paths()["plist"]:
