@@ -16256,6 +16256,24 @@ class G9(unittest.TestCase):
                                    "on this computer that could.")
             self.assertNotIn(f"{made}: a folder setup made, left because other files are in it now", out)
 
+    def test_G9_3_uninstall_counts_only_the_cache_repositories_it_removed_whole(self):
+        """M239 (read in 0.1.1's code, 2026-12-08; not seen on a machine): a cache repository of the skill's that also
+        holds, at its top, a file that is not git's stays where it is with that file, and was still counted among the
+        cache repositories uninstall removed. Two projects' caches, one with a file of the person's at its top: a plain
+        uninstall counts the one it removed whole, and the other stays, with that file."""
+        with self.made_world("alpha", "beta") as w:
+            p = w.p
+            repos = sorted(os.path.join(p["cache"], x) for x in os.listdir(p["cache"]))
+            self.assertEqual(len(repos), 2, repos)
+            kept, gone = repos
+            mine = os.path.join(kept, "notes.txt")
+            with open(mine, "w") as f:
+                f.write("mine")
+            rc, out = self.leave()
+            self.assertIn(f"{p['cache']}: 1 cache repositories the skill made", out)
+            self.assertNotIn("2 cache repositories the skill made", out)
+            self.assertEqual((fread(mine), os.path.lexists(gone)), ("mine", False), out)
+
     def test_G9_32_uninstall_names_a_folder_it_could_not_read(self):
         """M264 (seen 2026-12-13 on 0.1.2's branch, not in 0.1.1: M248's list dropped the line of a folder that could
         not be read, and the last line still said what stayed "is named above"): the folder of the caches at a real

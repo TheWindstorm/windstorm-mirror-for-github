@@ -9326,9 +9326,11 @@ def remove_made(p, targets, removed, failed=None, keep=()):
                     as_dir.append(k)                  # still the skill's folder: it goes once it is empty
                 else:
                     rmtree_whole_path(k)
-                if kind == "tree:git":
+                if other or held:                     # M239 (G9.3): one that stays is not counted as removed
+                    pass
+                elif kind == "tree:git":
                     caches += 1
-                elif not other and not held:
+                else:
                     removed.append(k)
             elif kind == "dir" and os.path.isdir(k) and not os.path.islink(k) and not os.listdir(k):
                 os.rmdir(k)
