@@ -210,7 +210,9 @@ away; not seen on a Mac.
 
 Every branch and every tag of every repository that you own, or that the organisations you name own. To copy only
 some of them, name them with `config include`. Large files are copied too, when git lfs is installed. When GitHub
-rewrites or deletes a branch, the old commit is kept in the copy as `kept/<date>/<name>`, for 90 days.
+rewrites or deletes a branch, the old commit is kept in the copy as `kept/<date>/<name>`, for 90 days at least; one that
+nothing else in the copy holds stays after that too. A copy follows GitHub: what you add to one in the forge yourself goes
+under `kept/` at the next change on GitHub, so keep work of your own in a project of your own, not in a copy.
 When GitHub moves or deletes a tag, the copy's tags follow GitHub's at the next sync, and the commit the old tag
 pointed at is kept as `kept/<date>/tags/<name>`. For an annotated tag only that commit is kept, not the tag's own
 message; a tag that pointed at a file or a folder, not a commit, cannot be kept, and the sync says so.

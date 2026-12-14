@@ -9002,15 +9002,12 @@ def not_the_mirrors_stop(p, st, gone):
         lines.extend(f"  {shown_as_is(unread_at(p, e))} ({type(e).__name__}: {e.strerror})" for e in unread[:20])
     if not all(shows_as_is(x) for x in names):
         lines.append(f"In those names, {SHOWN_CHANGED}.")
-    step = []
-    if found:
-        step.append("move each of them out of that folder, to a place of your own"
-                    + (" (a project's folder holds its files and its whole history: git clone FOLDER NEW-FOLDER opens it, so "
-                       "check that first; issues and notes written in the forge, and files kept with Git LFS, lie elsewhere "
-                       "in the forge's folder and are deleted with the copies)"
-                       if any(k == "project" for _, k in found) else ""))
-    if unread:
-        step.append("make the folder it could not read readable for your account")
+    if any(kind == "project" for _, kind in found):
+        lines.append("A project's folder holds its files and its whole history: git clone FOLDER NEW-FOLDER opens it. Issues and "
+                     "notes written in the forge, and files kept with Git LFS, lie elsewhere in the forge's folder, and are "
+                     "deleted with the copies.")
+    step = (["move each of them out of that folder, to a place of your own"] if found else []) + (
+        ["make the folder it could not read readable for your account"] if unread else [])
     lines.append("The one next step: " + ", and ".join(step) + f". Then run the same command again: {again}")
     if not gone:
         lines.append(f"To take the mirror off and keep all of that where it is, with the copies: {plain}")
