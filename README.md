@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.2 (2026-12-14)
+Status: 0.1.3 (2026-12-16)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -31,7 +31,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.2 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.3 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -193,7 +193,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.2 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.3 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could, and
   says so there when a key ends sooner than two weeks. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
@@ -257,6 +257,21 @@ interval set to 1 minute to shorten the sitting: `status` counted its copy as cu
 unchanged, and as behind once the timer was stopped. The key was a broader one of ours, not the read-only one the
 steps give.
 
+As of 2026-12-14, on the Ubuntu guest below, each time with the tool of 0.1.3's line on that day, a stand-in for GitHub
+and the real Gitea. With the disk really full while a backup was written, and with not one byte free: backup ended 1,
+left no part of a file under a backup's name and no work folder of its own, said the disk is full and to keep every
+older backup, and the forge answered again; status and sync ended 1 and named the full disk first, with the next step
+(rows M281, M282 and M283; log sha256 76c9afc7ac9cc552). With a folder of the same disk, or another disk, mounted inside
+a copy, inside the forge's data folder, as the folder the copies lie in, and inside a cache repository: uninstall
+stopped, named the mounted folder and the command that takes it off, and the person's files were all there; run again
+once it was off, it went to its end (row M300; log sha256 1a6972bbd6eec2a7). With projects the person had made in the
+forge, and folders put there by hand: `uninstall --delete-copies` changed nothing and named each, and after the way out
+it gives the person's files were all there (row M301; logs sha256 0b8739d114a6031a and 0ff17108e8e1705c). `self-update`
+from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
+Seen only in the test suite, on this computer and on GitHub's runners below: where git fails as a sync reads a project's
+names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
+computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309).
+
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
   - setup;
@@ -269,9 +284,8 @@ steps give.
   - a restore onto a second computer.
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 243 tests in each run. These runs use a stand-in for
-  GitHub. A person's setup has not been seen on either. On GitHub's Windows runner (windows-2025, Python 3.9 and 3.13),
-  4 of those tests are run: the ones for what the tool says there, each passed; the other 239 are not run on Windows.
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 281 tests in each run. These runs use a stand-in for
+  GitHub. A person's setup has not been seen on either.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
   login on and FileVault off. The skill itself was not run there.
@@ -333,28 +347,18 @@ steps give.
     the copies and the record that uninstall keeps. That text is built and tested; an agent following it was not seen
     by us;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.2 prints one line there,
+  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.3 prints one line there,
     in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, with
     the same words but the version: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
     page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
     reach by us for that session. This release's own code: on GitHub's Windows runner, as above. Not seen: Windows 11
     Home, and the plugin installed by Claude Code on Windows. On Windows, 0.1.0 and 0.1.1 end with Python's own error
     instead (no module named fcntl);
-  - updating from 0.1.1 with `self-update`: not seen by us at this release's tag. The road that always works:
-    Claude Code's own plugin update, then `setup`;
+  - updating from 0.1.2 with `self-update`: not seen by us at this release's tag (from 0.1.1 to 0.1.2 it was seen,
+    above). The road that always works: Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
-  - uninstall, where something of your own on the computer starts the forge again after each stop (a keep-alive, say),
-    rightly says the forge still runs and takes nothing away, but its step, to run uninstall again in a minute, comes
-    back to the same answer. Take that off first, then run uninstall again. Due 0.1.3 (row M253);
-  - where something of your own starts the forge again at the moment uninstall stops it, uninstall could say "Gone now"
-    while the forge runs. Read in the code, not met by us outside a test. Take such a thing off first, then run
-    uninstall. Due 0.1.3 (row M254, and issue #339);
-  - `backup` ends before the forge it started again answers, so a sync run in the same moment can say that the forge
-    does not answer. Nothing is lost, and the backup is whole. After a backup give the forge a few seconds; if a sync
-    says the forge does not answer, run it again. Seen by us once, on a virtual machine; 0.1.1's code is the same
-    there. Due 0.1.3;
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -515,7 +519,7 @@ If setup has not run, on Linux or a Mac, in the folder you downloaded the skill 
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.2`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.3`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).
