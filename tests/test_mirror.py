@@ -16182,6 +16182,15 @@ class G9(unittest.TestCase):
             self.assertEqual(mirror.not_the_mirrors(p, mirror.load_json(p["state"], {})), ([], []),
                              "what stock Gitea, git and the tool make is never named")
 
+            # what upgrade-forge makes: its backups, and the old database while an upgrade is under way
+            for n in ("backups", "upgrade-rollback"):
+                os.makedirs(os.path.join(p["data"], n))
+                mirror.claim(os.path.join(p["data"], n), "tree:other")
+            for n in ("backups/windstorm-mirror-backup-20261201T010203Z.tar.gz", "upgrade-rollback/gitea.db",
+                      "upgrade-rollback/app.ini"):
+                mirror.write_file(os.path.join(p["data"], n), "x")
+            self.assertEqual(mirror.not_the_mirrors(p, mirror.load_json(p["state"], {})), ([], []))
+
             def put(x):
                 os.makedirs(x)
                 with open(os.path.join(x, "letter"), "w") as f:
@@ -16191,7 +16200,8 @@ class G9(unittest.TestCase):
             places = {in_mirrors: " (a project in the forge that is none of the copies the mirror counts)",
                       os.path.join(data, "my things"): "", os.path.join(top, "my things", "x"): "",
                       os.path.join(top, "mirror", "my things"): "", os.path.join(copy, "my things"): "",
-                      os.path.join(p["forge"], "custom", "templates"): "",
+                      os.path.join(p["forge"], "custom", "templates"): "", os.path.join(p["forge"], "log", "my things"): "",
+                      os.path.join(p["data"], "backups", "my things"): "", os.path.join(p["data"], "upgrade-rollback", "my things"): "",
                       os.path.join(p["forge"], "custom", "conf", "my things"): "",
                       project: " (a project in the forge that is none of the copies the mirror counts)"}
 
@@ -16264,7 +16274,7 @@ class G9(unittest.TestCase):
             rc, out = delete("2\n", lambda: put(late))
             self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isfile(os.path.join(late, "letter"))), (1, 2, True), out)
             self.assertIn("Every copy goes, with everything inside it, also what was added to it in the forge, and so does the "
-                          "forge's own database, with whatever was written there:", out)
+                          "forge's own database, with whatever was written there, and so does the backup upgrade-forge made:", out)
             self.assertNotIn("stays where it is, and is named:", out)
             tail = out[out.index("No copy was deleted. What uninstall took away before this is named above."):]
             self.assertIn(f"\n  {late}\n", tail)

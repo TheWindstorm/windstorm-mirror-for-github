@@ -8529,9 +8529,11 @@ def cmd_uninstall(args):
             names, changed = named_ten(theirs)
             say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
+        made = upgrade_backups(p)
         say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
             "goes, with everything inside it, also what was added to it in the forge, and so does the forge's own database, "
-            "with whatever was written there:")
+            "with whatever was written there" + ("" if not made else ", and so does the backup upgrade-forge made"
+                                                 if made == 1 else f", and so do the {made} backups upgrade-forge made") + ":")
         put(sys.stdout, "> ")
         answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
         came = not_the_mirrors_stop(p, st, True) if answer == str(n) else ""     # M301: again, right before the delete:
@@ -8918,10 +8920,24 @@ def mount_stop(p):
             "what is in that folder now, and run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
 
 
+BACKUP_NAME = re.compile(r"windstorm-mirror-backup-\d{8}T\d{6}Z\.tar\.gz(\.part)?")     # make_backup's own names
+
+
+def upgrade_backups(p):
+    """M301: how many backups upgrade-forge keeps in the skill's own folder: they go with the copies, so the question
+    says so. 0 where upgrade-forge made no such folder, and where it cannot be read (then the look has stopped it)."""
+    d = os.path.join(os.path.abspath(p["data"]), "backups")
+    try:
+        return len([n for n in os.listdir(d) if BACKUP_NAME.fullmatch(n)]) if (
+            (read_made(p)[0] or {}).get(d) == "tree:other") else 0
+    except OSError:
+        return 0
+
+
 def not_the_mirrors(p, st):
-    """M301 (G9.37): what stands in the forge's folder, which a delete of the copies takes whole, and was not made by the
-    mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts in the forge's data folder, its
-    settings folder, the folder of the projects, the folder of the copies or the top of one copy; and each project that is
+    """M301 (G9.37): what stands in the folders a delete of the copies takes whole, the forge's and the two upgrade-forge
+    makes, and was not made by the mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts
+    in one of those two, in the forge's data folder, its settings or its log folder, the folder of the projects, the folder of the copies or the top of one copy; and each project that is
     none of the copies the state counts (so the number asked for leaves out nothing that goes), under whatever account it
     stands. Gives ([(path, kind)], [the errors of the
     folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
@@ -8960,6 +8976,12 @@ def not_the_mirrors(p, st):
     look(os.path.join(p["forge"], "data"), FORGE_DATA_NAMES.__contains__)
     look(os.path.join(p["forge"], "custom"), {"conf"}.__contains__)
     look(os.path.join(p["forge"], "custom", "conf"), lambda n: n == "app.ini" or n.startswith("app.ini."))
+    look(os.path.join(p["forge"], "log"), re.compile(r".+\.log(\..+)?").fullmatch)
+    rec = read_made(p)[0] or {}                 # the two folders beside the forge's that go whole where upgrade-forge made them
+    if rec.get(os.path.join(os.path.abspath(p["data"]), "backups")) == "tree:other":
+        look(os.path.join(p["data"], "backups"), BACKUP_NAME.fullmatch)
+    if rec.get(os.path.abspath(rollback_dir(p))) == "tree:other":
+        look(rollback_dir(p), {f + x for f in ("gitea.db", "app.ini") for x in ("", *SQLITE_LEFT)}.__contains__)
     if real_folder(top):
         for owner in names_in(top):
             o = os.path.join(top, owner)
@@ -8991,8 +9013,8 @@ def not_the_mirrors_stop(p, st, gone):
     lines, names = ["No copy was deleted. What uninstall took away before this is named above." if gone else
                     "Nothing was changed."], [x for x, _ in found] + [unread_at(p, e) for e in unread]
     if found:
-        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and this in "
-                     "it was not made by the mirror, as far as it knows:")
+        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and the "
+                     "folders upgrade-forge made beside it, and this in there was not made by the mirror, as far as it knows:")
         lines.extend(f"  {shown_as_is(x)}" + (" (a project in the forge that is none of the copies the mirror counts)"
                                              if kind == "project" else "") for x, kind in found[:20])
         if len(found) > 20:
