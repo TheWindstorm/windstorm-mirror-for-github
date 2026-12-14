@@ -8937,10 +8937,10 @@ def upgrade_backups(p):
 def not_the_mirrors(p, st):
     """M301 (G9.37): what stands in the folders a delete of the copies takes whole, the forge's and the two upgrade-forge
     makes, and was not made by the mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts
-    in one of those two, in the forge's data folder, its settings or its log folder, the folder of the projects, the folder of the copies or the top of one copy; and each project that is
-    none of the copies the state counts (so the number asked for leaves out nothing that goes), under whatever account it
-    stands. Gives ([(path, kind)], [the errors of the
-    folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
+    in one of those two, in the forge's data folder, its settings or its log folder, the folder of the projects, the
+    folder of the copies or the top of one copy; and each project that is none of the copies the state counts (so the
+    number asked for leaves out nothing that goes), under whatever account it stands.
+    Gives ([(path, kind)], [the errors of the folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
     put there goes with the copy, and the question says so."""
     found, unread = [], []
     top = os.path.join(p["forge"], "data", "gitea-repositories")
@@ -9013,8 +9013,8 @@ def not_the_mirrors_stop(p, st, gone):
     lines, names = ["No copy was deleted. What uninstall took away before this is named above." if gone else
                     "Nothing was changed."], [x for x, _ in found] + [unread_at(p, e) for e in unread]
     if found:
-        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and the "
-                     "folders upgrade-forge made beside it, and this in there was not made by the mirror, as far as it knows:")
+        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and any "
+                     "folder upgrade-forge made beside it, and this in there was not made by the mirror, as far as it knows:")
         lines.extend(f"  {shown_as_is(x)}" + (" (a project in the forge that is none of the copies the mirror counts)"
                                              if kind == "project" else "") for x, kind in found[:20])
         if len(found) > 20:
