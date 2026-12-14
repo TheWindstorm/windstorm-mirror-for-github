@@ -4689,6 +4689,22 @@
    "stand_in": "GitHub; and the power cut (git and the forge are real; the name file is cut to nothing by the test)",
    "seen": "Seen 12-14 by us, planted, on Linux: with the released v0.1.2 (909f026409af9db4cfd531c7c1a2d7c2206526d8), the real git and the real forge and a stand-in for GitHub, one name file in the tool's git copy of a project was cut to nothing, of each of four kinds in turn (a branch the copy holds, a kept commit, a branch of the tool's own, a kept commit the copy holds). Every later sync of that project ended with \"problem: OWNER/NAME: the fetch from GitHub failed: fatal: bad object ...\" (for the tool's own branch: \"reference broken\"), counted it as a problem and ended with 1, and said nothing more. Nothing was lost: the copy stayed as it was. But nothing of that project was copied any more, and no line said what to do. Not seen on a person's computer.",
    "promise": "Where a name file in the tool's own git copy of a project on this computer is empty or broken, as a power cut can leave it, the sync names that file and says the one next step that mends it. It never stops every later sync of that project with git's own words alone."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "moved_why": "",
+   "id": "M309",
+   "codon": "G9.41",
+   "test": "",
+   "stand_in": "Python's own removal: the test makes it call the tool's error hook a second time, as Python 3.12.13 and later do, on every Python (the real one does so where the suite runs on such a Python, as G9.33 shows)",
+   "seen": "Read with a probe on the maintainer's Linux computer, on Python 3.12.13, 3.13.13 and 3.14.5, in v0.1.2's code and in 0.1.3's line before the cure: Python calls the hook a second time, for the folder that held the refused file, with the error the hook raised and its file name changed to that folder, so the words named the folder above it, with a reason untrue there and no line that mends it. On 3.9.6, 3.10.20, 3.11.15 and 3.12.3 the hook is called once and the words were right. Not seen on a person's computer; nothing more is removed after the refusal, and the command still ends 1.",
+   "promise": "Where the system refuses a removal the tool makes (uninstall, upgrade-forge), the words name the first thing it refused, with that refusal's reason and the one next step, on every Python the tool runs on. They never name the folder above it with a reason that is untrue there."
   }
  ],
  "declined": []
