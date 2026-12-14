@@ -4717,7 +4717,7 @@
    "moved_why": "",
    "id": "M311",
    "codon": "G6.55",
-   "test": "",
+   "test": "test_G6_55_a_mac_process_line_that_is_not_utf_8_never_ends_a_read_with_a_traceback",
    "stand_in": "ps: a program the test puts first on PATH, printing such a byte as a Mac's /bin/ps does (seen on a real Mac, macOS 13.7.8)",
    "seen": "2026-12-14, on a Mac (macOS 13.7.8, /bin/ps): ps prints a byte of a process's command line that is not UTF-8 as it is, in args= and in comm=, with the locale the login has and with LC_ALL=en_US.UTF-8 alike. The same day on the maintainer's Linux computer, in 0.1.3's line before the cure (7cd08ed), with a stand-in ps printing such a byte as the Mac's does: the tool's read of the person's processes ended in Python's UnicodeDecodeError. The same reads are in v0.1.2 as released. Not seen in a command on a person's Mac.",
    "promise": "On a Mac, a command that reads the system's list of processes (status, setup, backup, restore, upgrade-forge, and any command that meets another's lock) never ends in a traceback because a process's command line holds a byte that is not UTF-8: such a byte is read as a replacement character and the read goes on. Before the cure, a backup would end in a traceback and make no backup (read in the code, not seen)."

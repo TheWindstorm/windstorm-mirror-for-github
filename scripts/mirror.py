@@ -3636,8 +3636,9 @@ def mac_listeners(port, text):
 def mac_proc(pid):
     try:
         a = subprocess.run(["ps", "-ww", "-o", "uid=", "-o", "comm=", "-p", str(pid)], capture_output=True,
-                           text=True, timeout=10)
-        b = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+                           text=True, errors="replace", timeout=10)
+        b = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace",
+                           timeout=10)
     except (OSError, subprocess.SubprocessError):
         raise DoorUnread(False, "ps could not be asked")
     uid, _, exe = a.stdout.strip().partition(" ")
@@ -5710,7 +5711,7 @@ def own_forge_running(p):
     if system()[0] == "darwin":
         try:
             out = subprocess.run(["ps", "-ww", "-x", "-U", str(me), "-o", "args="], capture_output=True, text=True,
-                                 timeout=10)
+                                 errors="replace", timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
         if out.returncode != 0:

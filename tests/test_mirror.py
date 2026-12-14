@@ -7677,6 +7677,30 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_55_a_mac_process_line_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
+        """M311 (seen 2026-12-14 on a Mac, macOS 13.7.8: /bin/ps prints a byte of a process's command line that is not
+        UTF-8 as it is, in args= and in comm=). The tool read ps's words as strict UTF-8, so one such process of the
+        person ended the read of the system's list of processes in a traceback (status, setup, backup, restore,
+        upgrade-forge, a command that met a lock). A stand-in ps, a real program first on PATH, prints such a byte as
+        the Mac's does: each of the three reads goes on, the byte read as a replacement character."""
+        d = tempfile.mkdtemp(prefix="wsm-ps-")
+        TEMPS.append(d)
+        with open(os.path.join(d, "ps"), "wb") as f:
+            f.write(b'#!/bin/sh\ncase "$*" in\n  *uid=*) printf "  %s caf\\351\\n" "$(id -u)";;\n'
+                    b'  *) printf "/usr/bin/perl -e sleep caf\\351\\n";;\nesac\n')
+        os.chmod(os.path.join(d, "ps"), 0o755)
+        saved_path, saved_system = os.environ["PATH"], mirror.system
+        os.environ["PATH"] = d + os.pathsep + saved_path
+        mirror.system = lambda: ("darwin",) + tuple(saved_system()[1:])
+        try:
+            with self.subTest("every process of the person (own_forge_running)"):
+                self.assertIs(mirror.own_forge_running(mirror.paths()), False)
+            with self.subTest("one process (mac_proc: uid=,comm= and args=)"):
+                self.assertEqual(mirror.mac_proc(4242), (os.getuid(), "caf\ufffd", "/usr/bin/perl -e sleep caf\ufffd"))
+        finally:
+            os.environ["PATH"] = saved_path
+            mirror.system = saved_system
+
     def test_G6_38_a_byte_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
         """M222 (read in 0.1.0's code, seen 2026-12-12 on Linux: key set with one byte that is not UTF-8 in what was
         piped in ended with UnicodeDecodeError's traceback, and with UnicodeEncodeError's where the language lets the
