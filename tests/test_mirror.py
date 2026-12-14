@@ -18325,6 +18325,31 @@ class G10(unittest.TestCase):
             self.assertNotIn("Unreleased", heads[:1])
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), ver), "the README")
 
+    def test_G10_9_one_date_per_release_where_it_is_written(self):
+        """M217 (read 2026-12-05 on the tree of v0.1.0: the README's status line and the changelog's heading said
+        2026-11-25, and the tag was made 2026-12-04): one date per release. The README's status line and the changelog's
+        first heading name the same day. Where this checkout holds the version's tag, the tag's own date, in its own
+        offset, is that day too: rule 14's whole suite runs with the tag made locally, before any tag is pushed. A CI
+        checkout holds no tag, so there the README is read against the changelog only; rule 14's run adds the tag."""
+        ver = version()
+        heads = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        if ver == "0.0.0":                          # nothing released: no date is written anywhere (G10.9)
+            self.assertEqual(heads[:1], ["Unreleased"])
+            return
+        day = r" \((\d{4}-\d{2}-\d{2})\)"
+        readme = re.search(r"^Status: " + re.escape(ver) + day + r"$", fread(os.path.join(ROOT, "README.md")), re.M)
+        change = re.fullmatch(re.escape(ver) + day, heads[0]) if heads else None
+        self.assertTrue(readme, "the README's status line names no date for " + ver)
+        self.assertTrue(change, "the changelog's first heading names no date for " + ver)
+        self.assertEqual(readme[1], change[1], "the README's date and the changelog's")
+        if not os.path.exists(os.path.join(ROOT, ".git")):
+            return                                  # not a git checkout: no tag can be here
+        r = subprocess.run(["git", "-C", ROOT, "for-each-ref", "--format=%(creatordate:short)", f"refs/tags/v{ver}"],
+                           capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, "the tags could not be read: " + r.stderr)
+        if r.stdout.strip():
+            self.assertEqual(r.stdout.strip(), readme[1], f"the tag v{ver}'s own date")
+
     def test_G10_15_every_text_file_is_checked_out_with_lf_line_ends(self):
         """A clone on Windows keeps the bytes we tested. Git for Windows (and GitHub's Windows runners) check text
         out with CRLF unless the repository says otherwise; a carriage return in SKILL.md's frontmatter, or in a
