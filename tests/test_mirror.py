@@ -8240,6 +8240,7 @@ class G6(unittest.TestCase):
     def test_G6_52_a_command_says_what_it_has_to_say_though_the_disk_is_full(self):
         """M283 (seen 2026-12-13 on a stock guest whose disk had 4096 bytes free): status saved the state before it
         printed its first line, so on a full disk it ended in a raw error and said nothing of the disk or the forge."""
+        needs_a_home()                       # before the import: Windows has no resource module
         import errno
         import resource
         with World(self) as w:
@@ -12139,6 +12140,7 @@ class G7(unittest.TestCase):
         """M282 (seen 2026-12-13 in a made home, the kernel's own file-size limit cutting the write): backup ended in a
         raw error and left a part of a file under a good backup's exact name, where a person could take it for one and
         throw an older, good one away."""
+        needs_a_home()                       # before the import: Windows has no resource module
         import errno
         import resource
         with World(self) as w:
@@ -16321,6 +16323,7 @@ class G9(unittest.TestCase):
         gives them; then each command that deletes a tree, with a mount there and with a table that cannot be read:
         the tree stays whole, the mount is named with its step, and once nothing is mounted it goes as before. What
         is mounted is the suite's stand-in here (an account cannot mount); the real mounts are the guest's."""
+        needs_a_home()                       # the mounts read here are Linux's and macOS's; Windows keeps no mirror yet
         from unittest import mock
         d = os.path.realpath(tempfile.mkdtemp(prefix="wsm-mounts-"))
         TEMPS.append(d)
