@@ -8916,8 +8916,10 @@ def mount_stop(p):
     if found == []:
         return ""
     why, step = MountedInside(p["data"], found).why_and_step()
-    return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. Then look at "
-            "what is in that folder now, and run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
+    return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. "
+            + ("" if found is None else "If you made that folder yourself, move it out of the mirror's folder then, with "
+               "what is in it. ")
+            + "After that, run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
 
 
 BACKUP_NAME = re.compile(r"windstorm-mirror-backup-\d{8}T\d{6}Z\.tar\.gz(\.part)?")     # make_backup's own names

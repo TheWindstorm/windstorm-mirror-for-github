@@ -16096,6 +16096,9 @@ class G9(unittest.TestCase):
                 self.assertIn(f"Not deleted: the folder of copies is still at {p['data']}: ", out)
                 self.assertIn(why, out)
                 self.assertNotIn("The copies are deleted", out)
+                # what the mount stood on is named by M301's look at the next run, so its step is said here already
+                self.assertEqual("If you made that folder yourself, move it out of the mirror's folder then, with what is "
+                                 "in it. After that, run the same command again: " in out, where is not None, out)
             # one that is mounted only once the number was asked: the tree is read again right before it goes
             asked = []
 
