@@ -441,7 +441,8 @@ nothing more.
 after you type how many copies it holds. Every copy goes, with everything inside it, and the forge's own database with
 whatever was written in the forge, such as issues and notes, and what you added to a copy in the forge yourself. While a
 project you made in the forge is in there, or a file put there by hand, this command changes nothing and names it: move
-it out of that folder first. A project's folder opens with `git clone FOLDER NEW-FOLDER`; check that your files are in it.
+it out of that folder first. To open a project's folder, clone it with git into a new folder, and check that your files
+are in it.
 
 The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
 size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),
