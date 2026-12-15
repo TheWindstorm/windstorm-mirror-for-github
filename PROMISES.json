@@ -4314,6 +4314,22 @@
    "codon": "G7.12",
    "seen": "2026-12-13 UTC, run in made homes with 0.1.1 as released and with 0.1.2 before its release: setup --from FILE --dry-run did the whole restore. The forge's database, its service and the sync's timer were there after it, and it ended 0 with 'Restored from FILE'. The option's help says 'say what setup would do and change nothing', and the README that the dry run changes nothing. Not seen on a person's computer.",
    "promise": "setup --from FILE --dry-run makes each stop the restore itself would make before its first write, but for the lingering question, which it says as a line, then says step by step what the restore would do, and changes nothing: no file, no folder, no service, no download."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "Seen 2026-12-15 15:10Z on a real Windows 11 laptop (Windows 10.0.26300.0), in Windows PowerShell 5.1.26100.10248, as a test account over ssh; the README at 3025a173790218b3dc0eed1842286bea4bd5ea9b (sha256 8246e24ece8cb60a), mirror.py sha256 cd2da2c6bd8a1e6e; the script that ran (sha256 9c427eb2c3b0f7a1); log sha256 806a93eb8723015e. The README's two python lines were read from the README itself, byte for byte, and run as printed. With no Python on the account, PowerShell said that python is not recognized, and no program ran. With python.org's embeddable Python first on PATH (STEERED: unzipped, not installed), 3.14.11 and 3.9.13 alike: python --version printed its version and ended 0; python -I scripts\\mirror.py --version printed the tool's own stop for Windows and ended 3. The python -3 forms the README gave before ended 2 with both.",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G10_24_the_readmes_python_fallback_is_a_line_python_runs",
+   "stand_in": "Python on Windows: the README's python lines are run by the Python of the system the suite runs on; a real Windows PowerShell runs them before the tag",
+   "moved_why": "",
+   "id": "M320",
+   "codon": "G10.24",
+   "seen": "2026-12-15, by reading and by a run: the README's Report a problem gives, for Windows, py -3 --version and py -3 -I scripts\\mirror.py --version, and says \"If py is not found, use python in its place\". Taken as written, that gives python -3 ..., and Python 3 answers \"Unknown option: -3\" and ends with 2 (seen with Python 3.12 on Linux; every Python 3 has no -3). The tool's own lines are not touched: they name its Python by its full path.",
+   "promise": "Wherever the README gives a py -3 line, the line to type where py is not found is given whole, with python and without the -3, and it is a line Python runs."
   }
  ],
  "declined": []
