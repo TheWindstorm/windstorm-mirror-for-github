@@ -9413,17 +9413,19 @@ class G6(unittest.TestCase):
 
     def test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong(self):
         """M272: what goes wrong in the background reaches a person who runs nothing: at most one line when a session
-        starts, shown to the person and never handed to the model, from the files on this computer alone."""
+        starts, shown to the person and never handed to the model, from the files on this computer alone. The hook
+        that runs it is not registered in 0.1.3 (not seen in an unsigned session, 2026-12-15; M272 moved to 0.1.4):
+        its command is SESSION_HOOK_0_1_4 below, run here as Claude Code runs a hook."""
         from unittest import mock
         day, hour = 86400, 3600
-        hooks = jload(os.path.join(ROOT, "hooks", "hooks.json"))["hooks"]
+        hooks = SESSION_HOOK_0_1_4["hooks"]
         (group,), (hook,) = hooks["SessionStart"], hooks["SessionStart"][0]["hooks"]
         self.assertGreater(hook["timeout"], mirror.SESSION_LINE_LIMIT)
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
             w.gh.commit("someone/alpha", {"a": b"1"})
             plugin = os.path.join(w.home.tmp, "cc", "plugins", "cache", "shop", mirror.PLUGIN, "1")
-            for d in ("scripts", "hooks", ".claude-plugin"):
+            for d in ("scripts", ".claude-plugin"):
                 shutil.copytree(os.path.join(ROOT, d), os.path.join(plugin, d), ignore=shutil.ignore_patterns("__pycache__"))
             file = os.path.join(plugin, "scripts", "mirror.py")
 
@@ -17931,12 +17933,11 @@ class G9(unittest.TestCase):
                              f"Not now: a sync is still running (process {runs.pid}) after 10 minutes, and nothing "
                              "was removed. Run uninstall again once it has ended.")
             self.assertTrue(os.path.exists(p["forge"]))
-        # One thing of ours acts on the person's Claude Code sessions, the session-start line (M272, test_G10_18), and it
-        # is the plugin's own, so it goes with it: no hooks in the manifest, no status line, no launcher.
+        # Nothing of ours acts on the person's Claude Code sessions: no hooks, no status line, no launcher.
         manifest = jload(os.path.join(ROOT, ".claude-plugin", "plugin.json"))
         for k in ("hooks", "statusLine", "mcpServers", "commands", "agents"):
             self.assertNotIn(k, manifest)
-        self.assertEqual(hooks_found(ROOT), [])
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "hooks")))
         # Where the README says how to install (a release branch), it says what goes on running after Claude
         # Code's own plugin uninstall, and the one command that takes it off.
         readme = fread(os.path.join(ROOT, "README.md"))
@@ -18165,34 +18166,18 @@ class G10(unittest.TestCase):
                       "whose file is not there, it can make Python's install manager install a Python by itself.",
                       " ".join(pages["README.md"].split()).replace("A line on this page", "a line on this page"))
 
-    @plants(5)
+    @plants(1)
     def test_G10_18_no_hook_speaks_in_a_session_with_no_person(self):
         """M231 (read 2026-12-05): in a session with no person in it (print mode, an sdk entrypoint, no terminal), no
-        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships one hook, whose
-        one line is for the person and which says nothing in such a session (M272, test_G6_48); this reads that it
-        ships that one and no other, and refuses a planted one every run."""
+        hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook, so
+        nothing of it speaks there unasked; this reads that it ships none, and refuses a planted one every run."""
         planted = tempfile.mkdtemp(prefix="wsm-hook-")
         TEMPS.append(planted)
         os.makedirs(os.path.join(planted, ".claude-plugin"))
-        shipped = jload(os.path.join(ROOT, "hooks", "hooks.json"))
-
-        def plant(manifest=None, hooks=None, also=None):
-            for path, what in ((".claude-plugin/plugin.json", manifest or {}), ("hooks/hooks.json", hooks or shipped)):
-                os.makedirs(os.path.dirname(os.path.join(planted, path)), exist_ok=True)
-                with open(os.path.join(planted, path), "w", encoding="utf-8") as f:
-                    json.dump(what, f)
-            if also:
-                with open(os.path.join(planted, also), "w", encoding="utf-8") as f:
-                    f.write("x")
-            return hooks_found(planted)
-        self.assertEqual(plant(), [])
-        planted_refused("a manifest that names hooks", plant(manifest={"hooks": "./more.json"}))
-        one = shipped["hooks"]["SessionStart"]
-        planted_refused("a hook at another event", plant(hooks={"hooks": {"SessionStart": one, "Stop": one}}))
-        planted_refused("a second hook at the same event", plant(hooks={"hooks": {"SessionStart": one + one}}))
-        planted_refused("a hook with another command",
-                        plant(hooks={"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo hello"}]}]}}))
-        planted_refused("a file beside the hook's", plant(also="hooks/more.sh"))
+        with open(os.path.join(planted, ".claude-plugin", "plugin.json"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        os.makedirs(os.path.join(planted, "hooks"))
+        planted_refused("a plugin with a hooks folder", hooks_found(planted))
         self.assertEqual(hooks_found(ROOT), [])
 
     def test_G10_1_skill_md_fits_the_agent_skills_format(self):
@@ -19404,31 +19389,37 @@ def pin_held_wrong(rows, pin):
     return out
 
 
+# M272 (G6.48): the session-start hook as 0.1.4 registers it. Not shipped in 0.1.3, which ships no hook (M231,
+# test_G10_18); test_G6_48 runs its command as Claude Code runs a hook.
+SESSION_HOOK_0_1_4 = {
+    "hooks": {
+        "SessionStart": [
+            {
+                "matcher": "startup|resume",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ -n \"$WSM_HOME\" ] || [ -d \"${XDG_DATA_HOME:-$HOME/.local/share}/windstorm-mirror\" ] || [ -d \"$HOME/Library/Application Support/windstorm-mirror\" ] || exit 0; F=\"${CLAUDE_PLUGIN_ROOT}/scripts/mirror.py\"; [ -f \"$F\" ] || exit 0; python3 -I -c \"import sys; sys.exit(sys.version_info < (3, 9))\" </dev/null >/dev/null 2>&1 || exit 0; exec python3 -I \"$F\" session-line",
+                        "timeout": 10
+                    }
+                ]
+            }
+        ]
+    }
+}
+
+
 def hooks_found(root):
-    """M231 (G10.18): every hook a plugin's tree would give Claude Code beside the one this skill ships (M272: one
-    session-start hook in hooks/hooks.json that runs session-line): a 'hooks' entry in the manifest, another file or
-    folder named hooks or hooks.json, another event or command, a 'hooks:' line in a skill's front matter. [where]."""
+    """M231 (G10.18): every place in a plugin's tree that would give Claude Code a hook: a 'hooks' entry in the
+    manifest, a file or folder named hooks or hooks.json, a 'hooks:' line in a skill's front matter. Returns [where]."""
     out = []
-    ours = os.path.join(root, "hooks", "hooks.json")
-    if os.path.isdir(os.path.join(root, "hooks")):
-        out += [f"hooks/{n}" for n in sorted(os.listdir(os.path.join(root, "hooks"))) if n != "hooks.json"]
-        try:
-            events = jload(ours)["hooks"]
-            out += [f"hooks/hooks.json: {e}" for e in events if e != "SessionStart"]
-            for h in [h for g in events.get("SessionStart", []) for h in g["hooks"]]:
-                if h.get("type") != "command" or not h["command"].endswith('exec python3 -I "$F" session-line'):
-                    out.append(f"hooks/hooks.json: {h.get('type')}: {h.get('command')}")
-            if len([h for g in events.get("SessionStart", []) for h in g["hooks"]]) > 1:
-                out.append("hooks/hooks.json: more than one hook")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            out.append(f"hooks/hooks.json: not in the form this reads ({type(e).__name__})")
     manifest = os.path.join(root, ".claude-plugin", "plugin.json")
     if os.path.exists(manifest) and "hooks" in jload(manifest):
         out.append("the manifest names hooks")
     for top, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d != ".git"]
         for n in dirs + files:
-            if n in ("hooks", "hooks.json") and os.path.join(top, n) not in (os.path.dirname(ours), ours):
+            if n in ("hooks", "hooks.json"):
                 out.append(os.path.relpath(os.path.join(top, n), root))
             if n == "SKILL.md":
                 with open(os.path.join(top, n), encoding="utf-8") as f:
