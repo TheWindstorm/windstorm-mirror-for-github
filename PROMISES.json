@@ -4314,6 +4314,22 @@
    "codon": "G7.12",
    "seen": "2026-12-13 UTC, run in made homes with 0.1.1 as released and with 0.1.2 before its release: setup --from FILE --dry-run did the whole restore. The forge's database, its service and the sync's timer were there after it, and it ended 0 with 'Restored from FILE'. The option's help says 'say what setup would do and change nothing', and the README that the dry run changes nothing. Not seen on a person's computer.",
    "promise": "setup --from FILE --dry-run makes each stop the restore itself would make before its first write, but for the lingering question, which it says as a line, then says step by step what the restore would do, and changes nothing: no file, no folder, no service, no download."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "test": "test_G10_24_the_readmes_python_fallback_is_a_line_python_runs",
+   "stand_in": "Python on Windows: the README's python lines are run by the Python of the system the suite runs on; a real Windows PowerShell runs them before the tag",
+   "moved_why": "",
+   "id": "M320",
+   "codon": "G10.24",
+   "seen": "2026-12-15, by reading and by a run: the README's Report a problem gives, for Windows, py -3 --version and py -3 -I scripts\\mirror.py --version, and says \"If py is not found, use python in its place\". Taken as written, that gives python -3 ..., and Python 3 answers \"Unknown option: -3\" and ends with 2 (seen with Python 3.12 on Linux; every Python 3 has no -3). The tool's own lines are not touched: they name its Python by its full path.",
+   "promise": "Wherever the README gives a py -3 line, the line to type where py is not found is given whole, with python and without the -3, and it is a line Python runs."
   }
  ],
  "declined": []
