@@ -163,6 +163,7 @@ Commands: `setup`, `key set <owner>`, `sync`, `status`, `restore`, `backup`, `up
 | G1.36 | Where systemd names a running unit that keeps the forge up, uninstall says so before it stops anything, names that unit and the step that helps, stops nothing, removes nothing and ends 3: it never says "Gone now" of a forge that is started again behind it (M254). | `test_G1_36_uninstall_stops_nothing_while_a_running_unit_keeps_the_forge_up` |
 | G1.37 | After uninstall took the unit files, and before anything else goes, the forge is read once more: one that something started in between is stopped again, now that no file of it is there to start, and uninstall goes on only once it reads stopped; it never says "Gone now" of a forge that runs, and no copy goes under one (M256). | `test_G1_37_a_forge_started_while_the_unit_files_go_is_stopped_before_anything_else_goes` |
 | G1.38 | A download whose checksum is wrong is never run, and is said to be deleted only once its removal is read back; one that could not be removed is named, with where it is and why (M265). | `test_G1_38_a_wrong_download_is_said_deleted_only_once_it_is_read_gone` |
+| G1.43 | On an account where mirrors were set up and taken off before, a new mirror's setup, key set, sync --announce, go and sync each go to their end, or stop and say why, within the tool's own limits: none of them waits without a word (M312). | `test_G1_43_a_new_mirror_after_earlier_ones_never_waits_without_a_word` *(to build)* |
 
 ### G2 The GitHub keys: one read-only key per owner, each in its own file, each watched
 
