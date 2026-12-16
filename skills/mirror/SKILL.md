@@ -129,6 +129,9 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - `M status`: one line per problem, then `copies: your keys show N on GitHub, N copied, M behind, U unreadable`, the
   forge's version, each key's expiry, the free disk, the last good sync and the next. A copy is never shown as current
   unless it was seen current.
+- `M end-sync N`: the step `M status` prints for a sync that has finished no project for two hours. It ends process N
+  only while that is still this mirror's sync, and says what it did. Never use `kill` for this: the number can be
+  another program's by then.
 - `M left-out`: the names of the projects the include list and the exclude patterns leave out, when the person
   asks. `sync` and `status` give only their number, as a sync last counted it; do not print or repeat those names
   unasked.
@@ -138,9 +141,10 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   say so. On a new computer: `M setup --from <that file>`, then new keys.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
   a project back on GitHub, the person pushes it themselves (the skill prints how).
-- After an update of the plugin, `M status` says as a problem when the syncs still run the older version: setup made a
-  copy of the tool for them, and the update does not change it. Run the one step that line prints; it keeps every
-  copy.
+- After an update of the plugin, the next timed sync puts the newer version in place of the copy of the tool that the
+  syncs run, by itself. `M status` says when it did, or as a problem when the syncs stay at the older version, with
+  why. Run the one step that line prints; it keeps every copy. Where the plugin is not marked enabled in its scope's
+  settings, the syncs stay as they are: that is the person's choice, so never turn the plugin on to change it.
 - `M status` says when a newer release pins a newer Gitea. `M self-update`, then `M upgrade-forge`, is the
   person's choice; ask first. Upgrade-forge makes a backup before it changes anything.
 - `M expose` says what opening the forge to other computers would mean. The skill never does it.
@@ -148,7 +152,9 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   it ends with 1 and names each thing that stayed, why, and the one next step: show the person those lines, and
   never force a removal yourself. Deleting the copies needs `uninstall --delete-copies`, which the person runs
   themselves in a terminal window of their own and answers with the number of copies; the tool refuses it from
-  anywhere else.
+  anywhere else. It changes nothing and ends with 1 when it finds in the forge's folder what the mirror did not make (a
+  project the person made in the forge, a file put there by hand, a disk mounted in there): show the person its lines.
+  Moving those out, or unmounting them, is theirs to do, never yours.
 
 ## Never
 

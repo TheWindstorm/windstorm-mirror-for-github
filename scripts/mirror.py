@@ -49,6 +49,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import socket
 import threading
 import stat
@@ -58,8 +59,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWindstorm/windstorm-mirror-for-github)"
 
 # G1.1: the forge is stock Gitea at one pinned version. The checksums were read on 2026-11-22 from Gitea's own
@@ -67,6 +69,10 @@ USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWin
 # skill (plan: "How the pin moves").
 GITEA_VERSION = "28.4.0"
 GITEA_BASE = "https://dl.gitea.com/gitea"
+# M271 (G9.35): the form of what setup writes for the services and the forge (the units, the timer, the launch agents,
+# app.ini). It goes up by one in a release that writes any of them otherwise than the release before: a newer copy of
+# this file is put in the syncs' place by itself only where its number is the same, and else it waits for setup.
+SERVICE_FORM = 1
 PINS = {
     ("linux", "x86_64"): ("linux-amd64", "154e775bd6bb589fc14cd93a689d8fbc64090aaa3ec537f0e3af298b13c6d386"),
     ("darwin", "x86_64"): ("darwin-amd64", "c9538783c9df22d3527ba53ce2a14646fe9cd9dfa579829c51a9cf147c1f03fd"),
@@ -307,6 +313,9 @@ def state_wrong(st):
         v = st.get(k)
         if v is not None and not (isinstance(v, dict) and all(isinstance(x, dict) for x in v.values())):
             return f"'{k}' entry"
+    v = st.get("way_back")                          # M103: the mark of an upgrade's way back that is still owed
+    if v is not None and not (isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("from", "to", "why"))):
+        return "'way_back' entry"
     v = st.get("github_list")                       # M257: the count sync kept, which status reads
     if v is not None and not (isinstance(v, dict) and isinstance(v.get("owners"), list) and
                               all(isinstance(x, str) for x in v["owners"]) and
@@ -380,6 +389,11 @@ MADE_RECORD = "windstorm-mirror-made.json"
 FORGE_NAMES = {"custom", "data", "log"}
 GIT_NAMES = {"HEAD", "config", "description", "hooks", "info", "objects", "refs", "packed-refs", "FETCH_HEAD", "lfs",
              "logs", "shallow", "branches", "ORIG_HEAD", "gc.log", "gc.pid", "index"}
+# M301 (G9.37): what stock Gitea makes in its own data folder (seen with the pinned one, and the folder names its settings
+# give the parts this mirror leaves off); its database is there under its name and SQLite's own three beside it
+FORGE_DATA_NAMES = {"attachments", "avatars", "gitea-repositories", "home", "indexers", "jwt", "lfs", "packages", "queues",
+                    "repo-archive", "repo-avatars", "actions_artifacts", "actions_log", "sessions", "tmp", "https", "ssh",
+                    "gitea.db", "gitea.db-journal", "gitea.db-wal", "gitea.db-shm"}
 _made_cache = {}
 
 
@@ -1126,6 +1140,48 @@ def restore_over_stop(p, st):
             + "\n".join(f"tell the person {i} of 3: {x}" for i, x in enumerate(backup_instead(p), 2)))
 
 
+def cut_restore_words(p, st):
+    """M280 (G7.14): while the mark of a restore that was cut off stands, the words that name it and its next step,
+    setup --from with the same file; "" where no mark stands. The file is shown as a step only where it is read there
+    and can be shown as it is; a mark made by 0.1.2 holds the file's name alone."""
+    mark = st.get("restoring")
+    if not isinstance(mark, dict):
+        return ""
+    path = mark.get("path") if isinstance(mark.get("path"), str) else ""
+    shown, note = shown_one(path or str(mark.get("file") or "a file whose name was not kept"))
+    head = (f"A restore was cut off here: setup --from began at {mark.get('at') or 'a time not recorded'} to put back the "
+            f"backup {shown}{note}, and did not end. ")
+    there = entry_there(path) if path else None
+    if there and shows_as_is(path):
+        return head + ("Run it again before anything else; it goes on with that file: "
+                       + setup_again(p, "--from", path, drop=("--use-this-folder",)))
+    if there:
+        return head + "Run setup --from again before anything else, with that file."
+    if there is False:
+        return head + ("That file is not there any more. Find it, or another backup of the same mirror, and run setup "
+                       "--from with it before anything else.")
+    return head + (("Whether that file is still there could not be read. " if path else "Where that file lay was not kept. ")
+                   + "Run setup --from again before anything else, with it.")
+
+
+def set_up_first(p, st):
+    """What a command says where setup has not ended: M280's words where a restore was cut off, else the one step."""
+    return cut_restore_words(p, st) or "Run setup first."
+
+
+def cut_restore_stop(p, st):
+    """M280 (G7.14): plain setup never takes the half of a restore for a whole mirror on its own: None, or the sentence
+    that stops it before its first write. Going on is the person's choice, said with --use-this-folder."""
+    words = cut_restore_words(p, st)
+    if not words:
+        return None
+    return (f"Stopped: nothing was changed. {words}\n"
+            "Needs you: to go on without the backup is the person's own choice.\n"
+            "tell the person: Without it, setup keeps what lies in this folder as it is, and that is the half a cut-off "
+            "restore left: what the backup holds and this half lacks then stays in the backup file alone, and setup --from "
+            f"does not run here again. Run: {setup_again(p, '--use-this-folder')}")
+
+
 def home_is_not_ours(p, use=False, dry=False):
     """Setup's word on the skill's own folders before it writes anything: None, or the sentence that stops it.
     `use`: the person's --use-this-folder (M158)."""
@@ -1857,6 +1913,9 @@ def sync_plist_text(p, minutes):
 SD_DEST = "org.freedesktop.systemd1"
 # seconds each read of a service manager is given; past it, it "could not be read" (the owner's ruling, 11-25)
 BUS_WAIT = 10
+# M331 (the owner's word, 2026-12-16): set when a bus read ran past BUS_WAIT, so a read-back that could not be read
+# says its wait; the reader sets it back to False before its own reads, so an earlier late read is never its own
+_bus_late = [False]
 
 
 def bus_json(*args):
@@ -1865,6 +1924,7 @@ def bus_json(*args):
     try:
         out = run(["busctl", "--user", "--json=short", *args], timeout=BUS_WAIT)
     except subprocess.TimeoutExpired:
+        _bus_late[0] = True
         return None
     if out.returncode != 0:
         return None
@@ -2047,7 +2107,8 @@ def service_read(p, which):
     of theirs on a one-shot unit beside ours, where ours is held once, as written, and first (the same rule, 4:22 PM
     ET 11-25): the list holds them in order, ours first, and that the manager runs them in that order is recorded
     on five systems, the user manager (4:52 PM ET); a line still says only what the tool read. It is kept by its
-    count alone, a number at the end of the names (a start line can hold a secret as a value can)."""
+    count alone, a number at the end of the names (a start line can hold a secret as a value can). For 'unread' on
+    Linux, the third part holds the read's wait when a bus read ran past its limit (M331), else nothing."""
     meant = read_meant(p, which)
     if system()[0] == "darwin":
         got = launchd_parsed(LAUNCHD_LABEL if which == "forge" else SYNC_LABEL)
@@ -2066,9 +2127,10 @@ def service_read(p, which):
         return ("differs" if parts else "equal"), theirs, parts
     if meant is None:
         return "unrecorded", [], []
+    _bus_late[0] = False
     got = systemd_parsed((SERVICE if which == "forge" else SYNC_UNIT) + ".service")
     if got is None:
-        return "unread", [], []
+        return "unread", [], bus_late_why()
     starts, entries = got
     pairs = [e.split("=", 1) if "=" in e else [e, None] for e in entries]
     theirs, parts, ours = sorted({k for k, _ in pairs if k not in meant[1]}), [], sd_parsed_form(meant[0])
@@ -2078,7 +2140,7 @@ def service_read(p, which):
         # simple, and only the sync's, written one-shot and held so by the manager, may carry theirs.
         typ = unit_type(which) if which == "sync" and starts[:1] == [ours] and starts.count(ours) == 1 else ""
         if typ is None:                             # the type could not be read: a read that failed, never a fault
-            return "unread", [], []
+            return "unread", [], bus_late_why()
         if typ == "oneshot":
             theirs.append(len(starts) - 1)
         else:
@@ -2092,6 +2154,12 @@ def service_read(p, which):
             parts.append(f"its {name} entry" if len(held) == 1 else f"its {name} entry ({len(held)} found where "
                          "setup wrote one)")
     return ("differs" if parts else "equal"), theirs, parts
+
+
+def bus_late_why():
+    """M331: service_read's third part for an 'unread' answer: the read's wait when a bus read in it ran past its
+    limit, else nothing (another cause keeps its own words)."""
+    return [f"busctl did not answer in {BUS_WAIT} s"] if _bus_late[0] else []
 
 
 def service_read_back(p, which):
@@ -2190,7 +2258,8 @@ def read_back_words(which, answer, then, step=None, parts=()):
                 f"{then}. {step}")
     if answer == "unrecorded":
         return f"what setup wrote for {job} could not be read from setup's own record, so {then}. {step}"
-    return f"whether {mgr} holds {job} as setup wrote it could not be read, so {then}. {step}"
+    why = f": {parts[0]}" if answer == "unread" and parts else ""         # M331: a read past its limit says its wait
+    return f"whether {mgr} holds {job} as setup wrote it could not be read{why}, so {then}. {step}"
 
 
 def launchd_checked(p, which, label, out):
@@ -2246,13 +2315,17 @@ def next_sync():
             return "", "the sync timer is not loaded"
         m = re.search(r"run interval = (\d+) seconds", out.stdout)
         return (f"every {int(m.group(1)) // 60} min (launchd keeps no next-run time)" if m else "loaded"), ""
-    out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p", "NextElapseUSecRealtime",
-               "-p", "NextElapseUSecMonotonic"])
+    try:                                        # M331 (G1.24): the skill's own limit, past it "could not be read"
+        out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p",
+                   "NextElapseUSecRealtime", "-p", "NextElapseUSecMonotonic"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "", (f"the sync timer could not be read: systemctl --user show did not answer in {BUS_WAIT} s. "
+                    + read_back_step("sync", "unread", "status"))
     vals = dict(line.split("=", 1) for line in lines_of(out.stdout) if "=" in line)
     if out.returncode != 0 or "ActiveState" not in vals:     # M94 (G6.41): no answer is not "not running"
         said = last_line(out.stderr)
         return "", (f"the sync timer could not be read: systemctl --user show answered code {out.returncode}"
-                    + (f" ({said})" if said else ""))
+                    + (f" ({said})" if said else "") + ". " + read_back_step("sync", "unread", "status"))
     if vals.get("ActiveState") != "active":
         return "", "the sync timer is not running"
     nxt = vals.get("NextElapseUSecRealtime", "").strip()
@@ -2287,7 +2360,10 @@ def linger_state():
 def linger_read():
     """This account's systemd lingering, three answers: ('yes', ''), ('no', ''), or ('unknown', what loginctl
     answered)."""
-    out = run(["loginctl", "show-user", getpass.getuser(), "-p", "Linger"])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["loginctl", "show-user", getpass.getuser(), "-p", "Linger"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unknown", f"loginctl did not answer in {BUS_WAIT} s"
     if out.returncode != 0:
         said = [x.strip() for x in shown_lines(out.stderr or "")]
         return "unknown", f"code {out.returncode}" + (f": {said[0]}" if said else "")
@@ -2608,6 +2684,10 @@ RESTORE_TO_HIDDEN = ("The new home's address holds a character this tool does no
 RESTORE_LEFT_OUT = ("but {n} GitHub branch(es) named kept/..., which the copy in your forge holds, are not in the new "
                     "home ({names}): such a branch shares its name with the copy's own kept refs, so restore --to does "
                     "not bring it back yet. To bring them over yourself:")
+# M302 (G5.10): what the copy held was not in the last list read from GitHub, so GitHub is not said to have changed it
+NOT_GITHUBS = ("{full}: {short} in the copy held a commit that the last list read from GitHub did not have: something added it "
+               "to the copy in the forge, or a sync was cut short. That commit is kept in the copy as kept/{kept}{note}. A copy "
+               "follows GitHub: keep work of your own in a project of your own")
 TAG_NOT_KEPT = ("{full}: {short} was {what} on GitHub; it pointed at {at}, not a commit, so nothing of it could be "
                 "kept (a kept ref is a branch, and a branch holds only a commit)")
 LISTING_UNREAD = ("GitHub's list of its branches and tags could not be read ({why}), so its copy was not refreshed and is "
@@ -2641,16 +2721,21 @@ RESOLVER_WAIT = 5
 def mac_screen_read():
     """M143 (G1.16), M244 (G5.4): True on a Mac whose account's own domain answers LAUNCHD_NO_SCREEN to `launchctl
     print gui/<uid>` (seen with no session at the screen: 2026-11-24 on macOS 13.7.8, 2026-11-25 on macOS 27.2.1);
-    False for any other answer, and off a Mac, where nothing is read. A print that runs past LAUNCHCTL_WAIT is the
-    third answer: the words that say it could not be read, with the call named."""
+    False for code 0, and off a Mac, where nothing is read. A print that runs past LAUNCHCTL_WAIT, or that answers
+    any other code, is the third answer (M331: an error is never taken for a session): the words that say it could
+    not be read, with the call named and its code."""
     if system()[0] != "darwin":
         return False
     call = ["launchctl", "print", f"gui/{os.getuid()}"]
     try:
-        return run(call, timeout=LAUNCHCTL_WAIT).returncode == LAUNCHD_NO_SCREEN
+        code = run(call, timeout=LAUNCHCTL_WAIT).returncode
     except subprocess.TimeoutExpired:
         return (f"whether this account has a session at this Mac's screen could not be read: {' '.join(call)} did "
                 f"not answer in {LAUNCHCTL_WAIT} s")
+    if code in (0, LAUNCHD_NO_SCREEN):
+        return code == LAUNCHD_NO_SCREEN
+    return (f"whether this account has a session at this Mac's screen could not be read: {' '.join(call)} answered "
+            f"code {code}")
 
 
 def mac_no_screen():
@@ -2678,19 +2763,31 @@ def launchd_off(p, label):
     unloaded): take the job off and read it gone. 'gone' when `launchctl print` answers 113 (the family's rule 24),
     'there' when it still names the job at LAUNCHD_WAIT, 'unread' when it answered neither; with the seconds waited
     and the last code. The wait is written in the forge's own log folder, launchd.log, when that folder is there.
-    The account's domain is read first: answered LAUNCHD_NO_SCREEN, the job is gone with no wait (0 reads)."""
+    The account's domain is read first: answered LAUNCHD_NO_SCREEN, the job is gone with no wait (0 reads). Any other
+    answer of the domain, an error or no answer among them, takes the road code 0 takes (the bootout asked for, then
+    "gone" only from the job's own 113), so an unread domain is never taken for a yes here (read 2026-12-16, M331)."""
     job = f"gui/{os.getuid()}/{label}"
     start, reads = time.monotonic(), 0
-    if run(["launchctl", "print", f"gui/{os.getuid()}"]).returncode == LAUNCHD_NO_SCREEN:
+    try:                                        # M331 (G1.24): the skill's own limit; unread, it is not "no screen"
+        domain = run(["launchctl", "print", f"gui/{os.getuid()}"], timeout=BUS_WAIT).returncode
+    except subprocess.TimeoutExpired:
+        domain = None
+    if domain == LAUNCHD_NO_SCREEN:
         answer, code = "gone", LAUNCHD_NO_SCREEN        # no domain at the screen: nothing of this account is loaded
     else:
         run(["launchctl", "bootout", job])
         answer = None
     while answer is None:
-        out = run(["launchctl", "print", job])
+        # M331 (G1.24): each read is given BUS_WAIT at most and never past the loop's own end (LAUNCHD_WAIT); a read
+        # that does not answer is "unread" (code None), never "gone"
+        try:
+            out = run(["launchctl", "print", job],
+                      timeout=max(1, min(BUS_WAIT, LAUNCHD_WAIT - (time.monotonic() - start))))
+            code = out.returncode
+            answer = "gone" if code == 113 else ("there" if code == 0 and out.stdout.strip() else "unread")
+        except subprocess.TimeoutExpired:
+            code, answer = None, "unread"
         reads += 1
-        code = out.returncode
-        answer = "gone" if code == 113 else ("there" if code == 0 and out.stdout.strip() else "unread")
         if answer != "gone" and time.monotonic() - start < LAUNCHD_WAIT:
             answer = None
             time.sleep(0.2)
@@ -2700,7 +2797,7 @@ def launchd_off(p, label):
         try:
             with open(os.path.join(log, "launchd.log"), "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {label}: {answer} after "
-                        f"{waited:.1f} s, {reads} read(s), last code {code}"
+                        f"{waited:.1f} s, {reads} read(s), last code {'none (no answer)' if code is None else code}"
                         f"{' (no domain at the screen)' if reads == 0 else ''}\n")
         except OSError:
             pass
@@ -2712,7 +2809,8 @@ def launchd_not_off(label_words, answer, waited, code, again):
     if answer == "there":
         return (f"launchd still had {label_words} {waited:.0f} s after it was told to take it off, so it was not "
                 f"loaded again. Run {again} again in a minute, and if it stops here again, run status")
-    return (f"whether launchd let go of {label_words} could not be read (launchctl print answered code {code}), so "
+    how = f"answered code {code}" if code is not None else f"did not answer in {BUS_WAIT} s"     # M331
+    return (f"whether launchd let go of {label_words} could not be read (launchctl print {how}), so "
             f"it was not loaded again. Run {again} again, and if it stops here again, run status")
 
 
@@ -2739,6 +2837,9 @@ SYSTEMD_UNITS = ((None, "the forge's service"), (".service", "the sync's service
 SYSTEMD_LINK_LEFT = []  # (unit, systemctl's own line) for each unit whose link systemctl did not take off at uninstall
 # unit: systemctl's own line of why it did not stop the unit, from the last stop call uninstall made for it
 SYSTEMD_STOP_SAID = {}
+# M253: (main process before uninstall's stop, main process after it, seconds after it) where the forge runs after the
+# stop under another main process than before it, from the last stop uninstall made; empty where it does not
+SYSTEMD_STARTED_AGAIN = []
 
 
 def wants_link(p, unit):
@@ -2750,12 +2851,46 @@ def wants_link(p, unit):
 
 def unit_state(unit):
     """One unit's ActiveState as systemd reads it now: (state, '') or (None, what systemctl answered)."""
-    out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return None, f"no answer in {BUS_WAIT} s"
     state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
     if out.returncode != 0 or not state:
         said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
         return None, f"code {out.returncode}" + (f": {said[0]}" if said else "")
     return state, ""
+
+
+def unit_main(unit):
+    """One unit's main process as systemd reads it now (its MainPID), or 0: none, or it could not be read."""
+    try:                                        # M331 (G1.24): the skill's own limit; past it, 0 (not read)
+        out = run(["systemctl", "--user", "show", unit, "-p", "MainPID"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return 0
+    pid = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("MainPID", "").strip()
+    return int(pid) if out.returncode == 0 and pid.isdecimal() else 0
+
+
+def kept_up_by(unit):
+    """M253: the units systemd names as keeping this one up (UpheldBy: another unit's Upholds= line, which starts it
+    again after every stop) and that run now; a systemd that has no such property (before 249) names none, and so
+    does a read that fails. Nothing is said of what is not named."""
+    try:                                        # M331 (G1.24): the skill's own limit; past it, none named
+        out = run(["systemctl", "--user", "show", unit, "-p", "UpheldBy"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return []
+    names = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("UpheldBy", "").split()
+    return [x for x in names if out.returncode == 0 and re.fullmatch(r"[A-Za-z0-9:_.][A-Za-z0-9:_.\\@-]*", x)
+            and unit_state(x)[0] not in (None, "inactive", "failed")]
+
+
+def keepers_step(keepers):
+    """What takes off the units that keep the forge up (M253, M254): the person's own step, its command last."""
+    it = "it" if len(keepers) == 1 else "them"
+    return (f"first stop {' and '.join(keepers)}, or take the Upholds= line for the forge out of {it}, or the forge is "
+            f"started again after every stop. What systemd holds for {it} shows with: systemctl --user cat "
+            + " ".join(shlex.quote(x) for x in keepers))
 
 
 def stop_said(unit, out):
@@ -2789,7 +2924,9 @@ def systemd_off(p, only=None):
     pick = [(x, w) for x, w in SYSTEMD_UNITS if only is None or x in only]
     told = [SERVICE if x is None else SYNC_UNIT + x for x, _ in pick if x != ".service"]
     del SYSTEMD_LINK_LEFT[:]
+    del SYSTEMD_STARTED_AGAIN[:]
     SYSTEMD_STOP_SAID.clear()
+    before = unit_main(SERVICE) if SERVICE in told else 0
     if told:
         off = run(["systemctl", "--user", "disable", "--now", *told])
         answered = {u: off for u in told}
@@ -2821,7 +2958,11 @@ def systemd_off(p, only=None):
         unit = SERVICE if suffix is None else SYNC_UNIT + suffix
         start = time.monotonic()
         while True:
-            out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"])
+            try:                                # M331 (G1.24): the skill's own limit, past it "could not be read"
+                out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"], timeout=BUS_WAIT)
+            except subprocess.TimeoutExpired:
+                seen.append((words, "unread", time.monotonic() - start, f"no answer in {BUS_WAIT} s"))
+                break
             state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
             if out.returncode != 0 or not state:
                 said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
@@ -2833,9 +2974,44 @@ def systemd_off(p, only=None):
                 break
             if time.monotonic() - start >= SYSTEMD_WAIT:
                 seen.append((words, "running", time.monotonic() - start, state))
+                # M253: a unit on its way down still has its first main process; one systemd refused to stop too
+                if unit == SERVICE and before and state != "deactivating" and unit not in SYSTEMD_STOP_SAID:
+                    now = unit_main(unit)
+                    if now and now != before:
+                        SYSTEMD_STARTED_AGAIN.append((before, now, time.monotonic() - start))
                 break
             time.sleep(0.2)
     return seen
+
+
+def forge_off_again():
+    """M256 (G1.37, read in the code 2026-12-12, not seen): uninstall has taken the unit files and systemd has read its
+    units again; the forge's service is read once more. Something systemd does not name (a script or a timer of the
+    person's own) may have started it between the read that said stopped and the removal of its unit file. Where it
+    runs it is told to stop again: with its file gone, a start by its name finds no unit any more ("Unit
+    windstorm-mirror-forge.service not found.", seen 2026-12-13 on systemd 255, a stock Ubuntu 24.04 guest, about 2 ms
+    after the file went and before systemd read its units again). Gives (whether it had been started again, "" once it
+    reads stopped, or what stands in the way in words)."""
+    state, said = unit_state(SERVICE)
+    if state in ("inactive", "failed"):
+        return False, ""
+    unread = "whether the forge's service runs now could not be read (systemctl --user answered {})"
+    if state is None:
+        return False, unread.format(said)
+    SYSTEMD_STOP_SAID.pop(SERVICE, None)
+    stop_said(SERVICE, run(["systemctl", "--user", "stop", SERVICE]))
+    start = time.monotonic()
+    while True:
+        state, said = unit_state(SERVICE)
+        if state in ("inactive", "failed"):
+            return True, ""
+        if state is None:
+            return True, unread.format(said)
+        if time.monotonic() - start >= SYSTEMD_WAIT:
+            own = SYSTEMD_STOP_SAID.get(SERVICE)
+            return True, (f"systemd still had the forge's service {state} {time.monotonic() - start:.0f} s after it was "
+                          "told to stop it once more" + (f" (systemctl's own words: {own})" if own else ""))
+        time.sleep(0.2)
 
 
 def unit_enabled(unit):
@@ -2845,7 +3021,10 @@ def unit_enabled(unit):
     (the maintainer's ruling of 11-26: RECORDED on systemd 255, a stock Ubuntu 24.04 guest, log sha256
     85971716290afec1, "not-found" with code 4 for a running unit whose file is at mode 000, loaded or not, while
     its link stands; "static" for the sync's service, which has no install section)."""
-    out = run(["systemctl", "--user", "is-enabled", unit])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["systemctl", "--user", "is-enabled", unit], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return None, f"systemctl --user did not answer in {BUS_WAIT} s"
     word = (lines_of(out.stdout) or [""])[0].strip()
     if word == "enabled":
         return "on", word
@@ -2865,8 +3044,11 @@ def systemd_not_now(p, units, again):
     meant: running or stopped, and switched on for restarts or not, or systemd's own word where it is neither, or
     that either could not be read; that no file of the mirror was removed; systemctl's own line where it said why a
     stop was not done; the one step that brings the mirror back to running as before; and the step on, never "in a
-    minute" where systemd refused. Each command stands last on a line of its own."""
-    why, now, own, refused = [], [], [], None
+    minute" where systemd refused. Each command stands last on a line of its own.
+    M253 (SEEN 2026-12-12 on a guest, a unit of the person's own with Upholds= on the forge's): where the forge runs
+    after the stop under another main process than before it, something on this computer started it again, and that is
+    what is said, with the unit that did where systemd names one; the step on is to take that off first."""
+    why, now, own, refused, keepers = [], [], [], None, []
     for words, answer, waited, what in units:
         unit = SERVICE if words == "the forge's service" else SYNC_UNIT + (".timer" if "timer" in words else
                                                                            ".service")
@@ -2875,6 +3057,12 @@ def systemd_not_now(p, units, again):
             line = SYSTEMD_STOP_SAID[unit]
             own.append(f"systemctl's own words for {words}: {line}" + ("" if line.endswith(".") else "."))
             refused = refused or (words, unit)
+        elif answer == "running" and unit == SERVICE and SYSTEMD_STARTED_AGAIN:
+            was, runs, after = SYSTEMD_STARTED_AGAIN[0]
+            keepers = kept_up_by(unit)
+            why.append(f"systemd stopped {words}, and something on this computer started it again: {after:.0f} s after "
+                       f"the stop it runs under another main process ({runs}; before the stop it was {was})"
+                       + (f", and systemd names what keeps it up: {', '.join(keepers)}" if keepers else ""))
         elif answer == "running":
             why.append(f"systemd still had {words} {what} {waited:.0f} s after it was told to stop it")
         elif answer == "unread":
@@ -2887,10 +3075,19 @@ def systemd_not_now(p, units, again):
                 f"for restarts systemd answers: {word[len('systemd: '):]}" if word.startswith("systemd: ") else
                 f"whether it is switched on for restarts could not be read ({word})")
         now.append(f"{words}: {running}, {boot}")
-    on_word = ("To go on leaving: systemd answers so while that stands, so uninstall run again ends the same way. "
-               f"What systemd holds for {refused[0]} shows with: systemctl --user cat "
-               + (refused[1] if refused[1].endswith(".timer") else refused[1] + ".service")
-               + f"\nOnce it can be stopped, run uninstall again: {again}" if refused else
+    first = []                      # what stands in the way of every further try, each with its own line
+    if refused:
+        first.append("To go on leaving: systemd answers so while that stands, so uninstall run again ends the same way. "
+                     f"What systemd holds for {refused[0]} shows with: systemctl --user cat "
+                     + (refused[1] if refused[1].endswith(".timer") else refused[1] + ".service"))
+    if SYSTEMD_STARTED_AGAIN and keepers:
+        first.append("To go on leaving: " + keepers_step(keepers))
+    elif SYSTEMD_STARTED_AGAIN:
+        first.append("To go on leaving: first find what starts the forge again (a service, a timer or a script on this "
+                     "computer that is not the skill's) and take that off, or uninstall run again ends the same way.")
+    once = [x for x, there in (("it can be stopped", refused), ("nothing starts the forge again", SYSTEMD_STARTED_AGAIN))
+            if there]
+    on_word = ("\n".join(first) + f"\nOnce {' and '.join(once)}, run uninstall again: {again}" if first else
                f"To go on leaving: run uninstall again in a minute: {again}")
     return ("Not now: " + "; ".join(why) + ". As systemd reads them now: " + "; ".join(now) + ". No file of the "
             "mirror was removed." + "".join(" " + x for x in own) + "\n" + on_word + "\nTo have the mirror running "
@@ -2914,8 +3111,18 @@ def install_service(p, restart=False):
         uid = str(os.getuid())
         # G1.16 (M58): a launch agent loads only into a login session at the screen. Over ssh into an account that
         # is not logged in there, nothing can start: said in the person's words, never launchctl's.
-        if run(["launchctl", "print", f"gui/{uid}"]).returncode != 0:
+        try:                                    # M331 (G1.24): the skill's own limit; unread is not "no session"
+            session = run(["launchctl", "print", f"gui/{uid}"], timeout=BUS_WAIT).returncode
+        except subprocess.TimeoutExpired:
+            return False, (f"whether this account is logged in at this Mac's screen could not be read (launchctl print "
+                           f"did not answer in {BUS_WAIT} s), so the forge was not started. Run setup again; if it "
+                           "stops here again, run status")
+        if session == LAUNCHD_NO_SCREEN:        # M331: only the code seen for no session (13.7.8, 27.2.1) says so
             return False, MAC_NO_SESSION
+        if session != 0:                        # M331: any other code is "could not be read", with the code
+            return False, (f"whether this account is logged in at this Mac's screen could not be read (launchctl print "
+                           f"answered code {session}), so the forge was not started. Run setup again; if it stops "
+                           "here again, run status")
         out, words = launchd_load(p, LAUNCHD_LABEL, p["plist"])         # G1.17: setup again, while the forge runs
         if out is None:
             return False, words
@@ -2956,7 +3163,8 @@ OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 # The family's rule 27 keeps three lists of what the tool reads from its environment; a test fails on any other name.
 PERSON_SETTINGS = ("WSM_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME")     # named in the README; said when they move a folder
 HOST_FACTS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",           # bus_floor: whether each is set, never its value
-              "SUDO_UID")                                              # root_door (M177): the number sudo came from
+              "SUDO_UID",                                              # root_door (M177): the number sudo came from
+              "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED")  # nobody_there (M272): whether a person reads it
 OWN_MARKERS = ()                                                       # none
 TEST_SETTINGS = ("WSM_GITHUB_API", "WSM_GITHUB_GIT", "WSM_PAGE_SIZE", "WSM_GITEA_BASE")
 TEST_SETTING_DEFAULT = {"WSM_GITHUB_API": "GitHub itself", "WSM_GITHUB_GIT": "GitHub itself",
@@ -3257,6 +3465,9 @@ FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/
 # as kept/... branches) and its tags, by name, with no plus, so nothing at the far side is taken away or forced.
 PUT_BACK_SPEC = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
 NO_PUSH = "no-push://the-skill-never-writes-to-github"
+FORGE_SPEC_UNWRITTEN = ("git could not write its settings in {file}, so what the copy holds was not read and the copy was not "
+                        "moved; it stays as it was. See that the disk has room and that no file named config.lock stands "
+                        "beside it while no sync runs; the next sync tries again")
 GIT_TIMEOUT = 600
 
 
@@ -3342,6 +3553,11 @@ class HardStop(Exception):
 
 class CouldNotRead(RuntimeError):
     """G5.4: a read that failed. It is a third answer, never taken for "not there"."""
+
+
+class NamesUnread(CouldNotRead):
+    """M307 (G5.11): git could not read the branches and tags in a project's folder on this computer. Said of a sync it
+    is said of a copy that was not moved: every list is read before the push."""
 
 
 # ---------------------------------------------------------------- G8.7 the forge's door (M102)
@@ -3484,8 +3700,9 @@ def mac_listeners(port, text):
 def mac_proc(pid):
     try:
         a = subprocess.run(["ps", "-ww", "-o", "uid=", "-o", "comm=", "-p", str(pid)], capture_output=True,
-                           text=True, timeout=10)
-        b = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+                           text=True, errors="replace", timeout=10)
+        b = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace",
+                           timeout=10)
     except (OSError, subprocess.SubprocessError):
         raise DoorUnread(False, "ps could not be asked")
     uid, _, exe = a.stdout.strip().partition(" ")
@@ -3884,8 +4101,7 @@ def uses_lfs(cache):
 
 def refs_of(cache):
     """The branches and tags as written down in the state (written(): one form under any language)."""
-    out = git(cache, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags")
-    return {written(r): s for s, r in (line.split(" ", 1) for line in lines_of(out.stdout))}
+    return {written(r): s for r, s in refs_under(cache, "refs/heads", "refs/tags").items()}
 
 
 def place_copy(forge, rec, full, gid, report):
@@ -3932,16 +4148,22 @@ def twice(step):
 
 
 def refs_under(cache, *prefixes):
+    """{name: its commit} as git lists them, or NamesUnread where git did not end well, also after it gave a part of the
+    list. M307: an empty or a shorter list would be read as names that are gone, and the push takes those away."""
     out = git(cache, "for-each-ref", "--format=%(objectname) %(refname)", *prefixes)
+    if out.returncode != 0:
+        raise NamesUnread("its branches and tags could not be read on this computer (git's words: "
+                          f"{last_line(out.stderr) or f'none; it ended with {out.returncode}'})")
     return {r: s for s, r in (line.split(" ", 1) for line in lines_of(out.stdout))}
 
 
-def keep_before_moving(cache, report, full):
+def keep_before_moving(cache, report, full, listed=None):
     """G5.1: before a branch or tag of the copy moves backwards, is rewritten or is deleted, keep its old commit
     under kept/<date>/<name> (a tag under kept/<date>/tags/<name>). For a tag, its old commit is the commit it
     pointed at, through any tag objects (M126): an annotated tag's own message is not kept. A tag that pointed at no
-    commit (a file or a tree) cannot be kept as a branch, and its line says so. Returns the new kept refs, or None on
-    a failure."""
+    commit (a file or a tree) cannot be kept as a branch, and its line says so. M302: `listed` is the last list read from
+    GitHub that the copy was made whole by (the state's); GitHub is said to have changed a name only where that list held
+    it at the commit that goes. Returns the new kept refs, or None on a failure."""
     now = refs_under(cache, "refs/heads", "refs/tags")
     held = refs_under(cache, "refs/forge/heads", "refs/forge/tags")
     day = time.strftime("%Y-%m-%d", time.gmtime())
@@ -3971,16 +4193,22 @@ def keep_before_moving(cache, report, full):
             keep = peeled.stdout.strip()
         dest, n = f"refs/kept/{day}/{short}", 1
         while True:
-            have = git(cache, "rev-parse", "--verify", "-q", dest).stdout.strip()
+            at = git(cache, "rev-parse", "--verify", "-q", dest)
+            if at.returncode not in (0, 1):                    # 1: not there; else unread, and a kept ref may stand there
+                return None
+            have = at.stdout.strip()
             if not have or have == keep:
                 break
             n += 1
             dest = f"refs/kept/{day}/{short}-{n}"
-        if git(cache, "update-ref", dest, keep).returncode != 0:
+        if git(cache, "update-ref", dest, keep, have).returncode != 0:     # git itself refuses where another stands there
             return None
         said, note = shown_one(short)
         kept, more = shown_one(dest[len("refs/kept/"):])
-        report.append(f"{full}: {said} was {what} on GitHub; its old commit is kept as kept/{kept}" + (note or more))
+        if (listed or {}).get(written("refs/" + name)) == old:
+            report.append(f"{full}: {said} was {what} on GitHub; its old commit is kept as kept/{kept}" + (note or more))
+        else:
+            report.append(NOT_GITHUBS.format(full=full, short=said, kept=kept, note=note or more))
         made.append(dest)
     return made
 
@@ -4193,9 +4421,10 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
     if not check or check.get("name") != copy_name(full):
         return "the copy's name could not be confirmed before the push"
     url = f"{forge.base}/{forge.user}/{check['name']}.git"
-    git(cache, "config", "remote.forge.url", url)
-    for i, spec in enumerate(FORGE_SPEC):
-        git(cache, "config", "--replace-all" if i == 0 else "--add", "remote.forge.fetch", spec)
+    # M307: with one of these not written, the fetch below brings a part of what the copy holds, and the rest is taken for gone
+    if any(git(cache, *x).returncode != 0 for x in [("config", "remote.forge.url", url)] + [
+            ("config", "--replace-all" if i == 0 else "--add", "remote.forge.fetch", spec) for i, spec in enumerate(FORGE_SPEC)]):
+        return FORGE_SPEC_UNWRITTEN.format(file=shown_as_is(os.path.join(cache, "config")))
     # M125: --no-tags, so git does not follow tags and write the forge's tags back into the cache's refs/tags, where
     # the fetch from GitHub has just taken away every tag GitHub deleted. This fetch writes refs/forge/ and refs/kept/ only.
     out = twice(lambda: forge_call(forge, cache, "fetch", "--quiet", "--prune", "--no-tags", "forge", timeout=limit))
@@ -4209,7 +4438,8 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
                    if r.startswith("refs/heads/kept/") and "refs/forge/heads/" + r[len("refs/heads/"):] in there)
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
-    kept = keep_before_moving(cache, report, full)
+    moved = []                                  # M307: what is kept and why is said once the push has put it there
+    kept = keep_before_moving(cache, moved, full, rec.get("refs"))
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
     dropped = drop_old_kept(cache, kept_days)
@@ -4228,6 +4458,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
         if out.returncode != 0:
             return "the push into the forge failed, so nothing in its copy was moved (the push is all or nothing): " + (
                 forge_refusal(out.stderr))
+    report.extend(moved)
     if dropped:
         report.append(f"{full}: {len(dropped)} kept ref(s) older than the kept period were dropped")
     back = forge_refs_of(forge, check["name"])                    # M123: the copy is the forge; read it back
@@ -4275,17 +4506,24 @@ _locks_taken = set()     # the lock files this very run made: its own number in 
 
 
 def take_lock(p):
-    """(True, note) when this sync may run; (False, why) when another one is running."""
+    """(True, note) when this sync may run; (False, why) when another one is running; (None, why) when whether the
+    process the lock names still runs could not be read (M209): then the lock stays, and why ends with the step."""
     path = os.path.join(p["data"], "sync.lock")
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     note = ""
     for _ in (1, 2):
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(str(os.getpid()))
-            _locks_taken.add(path)
-            claim(path)
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(str(os.getpid()))
+                _locks_taken.add(path)
+                claim(path)
+            except OSError:                         # M282: a full disk: no half lock stays
+                _locks_taken.discard(path)
+                with contextlib.suppress(OSError):
+                    os.remove(path)
+                raise
             return True, note
         except FileExistsError:
             try:
@@ -4294,15 +4532,21 @@ def take_lock(p):
             except (OSError, ValueError):
                 pid = 0
             if pid == os.getpid():                  # no other process has this number while this run lives
-                whose, why = ("ours" if path in _locks_taken else "this run's number"), ""
+                whose, said = ("ours" if path in _locks_taken else "this run's number"), ""
             else:
-                whose, why = lock_process(pid) if pid and pid_alive(pid) else ("gone", "")
+                whose, said = process_state(pid) if pid > 0 else ("gone", "")
+                if whose == "could not be read":
+                    return None, (f"a lock names process {pid} as a running sync, and whether that process still runs "
+                                  f"could not be read ({said}), so the lock stays and this one did not start. If no "
+                                  f"process {pid} runs on this computer, remove {path}")
+                if whose == "runs":
+                    whose, said = lock_process(pid)
             if whose == "ours":
                 return False, f"another sync is running (process {pid}); this one did not start"
             if whose == "could not be read":
-                return False, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
-                               f"({why}), so the lock stays and this one did not start (ps -p {pid} -o args= shows what it "
-                               f"is: if it is not a Python running mirror.py, remove {path})")
+                return None, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
+                              f"({said}), so the lock stays and this one did not start (ps -p {pid} -o args= shows what it "
+                              f"is: if it is not a Python running mirror.py, remove {path})")
             note = (f"a lock left by a sync that is gone (process {pid or 'unknown'}"
                     + {"another": ", a number another program has now",
                        "this run's number": ", the number this run itself has now"}.get(whose, "") + ") was taken over")
@@ -4311,6 +4555,9 @@ def take_lock(p):
             except FileNotFoundError:
                 pass
     return False, "the lock could not be taken"
+
+
+OTHERS = "another account's"     # process_state's word beside "runs", on Linux and macOS
 
 
 def skill_run(args, exe=""):
@@ -4352,12 +4599,8 @@ def lock_process(pid):
     never says that a sync runs. Another account's process is no run of this mirror's."""
     if sys.platform == "win32":                     # every command stops there before a lock is read (M208)
         return "ours", ""
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
+    if process_state(pid) in (("gone", ""), ("runs", OTHERS)):     # it has just ended, or is another account's
         return "another", ""
-    except ProcessLookupError:
-        return "another", ""                        # it has just ended
     try:
         if system()[0] == "darwin":
             _uid, exe, args = mac_proc(pid)
@@ -4367,25 +4610,57 @@ def lock_process(pid):
             with open(f"/proc/{pid}/cmdline", "rb") as f:
                 exe, args = "", f.read().decode("utf-8", "replace").split("\0")
     except (OSError, DoorUnread) as e:
-        if not pid_alive(pid):
+        if process_state(pid)[0] == "gone":
             return "another", ""
         return "could not be read", opened_why(f"/proc/{pid}/cmdline", e) if isinstance(e, OSError) else "ps gave no answer"
     return ("another" if skill_run(args, exe) is None else "ours"), ""
 
 
-def pid_alive(pid):
+def process_state(pid):
+    """G4.3 (M209): whether a process runs, as the system answers it: ("runs" | "gone" | "could not be read", why).
+    The process is sent no signal on any system. On Linux and macOS kill(2) with 0 in a signal's place sends none
+    and only checks; on Windows Python's os.kill takes that 0 for Ctrl+C to the whole console (seen 2026-12-03 on
+    GitHub's Windows runner), so there the system is asked for the process itself (windows_process)."""
+    if sys.platform == "win32":
+        return windows_process(pid)
     try:
         os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+    except (ProcessLookupError, OverflowError):         # a number larger than any process's is no process
+        return "gone", ""
+    except PermissionError:                             # it is there
+        return "runs", OTHERS
+    except OSError as e:
+        return "could not be read", e.strerror or str(e)
+    return "runs", ""
 
 
-def lock_unread(why):
-    """What a command that waits for the lock says, when take_lock could not read what holds it; else ''."""
-    return why.replace(" and this one did not start", "") if "could not be read" in why else ""
+def windows_process(pid, kernel=None):
+    """process_state's answer on Windows, from OpenProcess and a wait of no time on the process: a process that ended
+    is signalled, one that runs is not (its exit code alone cannot tell: 259 is also "still active"). Refused for
+    want of a right (5) is a process that is there; "the parameter is incorrect" (87) is Windows' word for a number
+    no process has. Any other answer is could not be read. `kernel` stands in for kernel32 in a test."""
+    import ctypes
+    if pid > 0xFFFFFFFF:                                # Windows' process numbers are 32 bits: no process
+        return "gone", ""
+    if kernel is None:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        kernel.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+        kernel.last_error = ctypes.get_last_error
+    handle = kernel.OpenProcess(0x00100000, 0, pid)     # SYNCHRONIZE: the right to wait on it, and no other
+    if not handle:
+        code = kernel.last_error()
+        return {5: ("runs", ""), 87: ("gone", "")}.get(code, ("could not be read",
+                                                              f"Windows' OpenProcess answered error {code}"))
+    try:
+        got = kernel.WaitForSingleObject(handle, 0)
+    finally:
+        kernel.CloseHandle(handle)
+    return {0: ("gone", ""), 0x102: ("runs", "")}.get(got, ("could not be read",
+                                                            f"Windows' WaitForSingleObject answered {got}"))
 
 
 def drop_lock(p):
@@ -4403,9 +4678,11 @@ def drop_lock(p):
 def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
+    if ok is None:
+        say(f"Not now: {note}; then run sync again.")
+        return 3
     if not ok:
-        say(f"{note}. " + ("Then run sync again." if "could not be read" in note else
-                           "It ends by itself; wait for it, or run sync again when it has ended."))
+        say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
         return 3
     try:
         if note:
@@ -4413,9 +4690,14 @@ def cmd_sync(args):
         try:
             return sync(p, args)
         except DoorShut as e:
-            door_stopped(p, e)
+            unsaved = door_stopped(p, e)
             say(str(e))
+            say_unsaved(unsaved)
             return 1
+        finally:
+            # M271: also after a sync that stopped, since what stopped it may be cured in the newer release
+            if getattr(args, "from_timer", False) and not isinstance(sys.exc_info()[1], KeyboardInterrupt):
+                after_timed_sync(p)
     finally:
         drop_lock(p)
 
@@ -4532,7 +4814,10 @@ def still_running(p):
                 "uninstall can go on." if on else "launchd holds no job of the skill's.")
     on = []
     for u, w in ((SERVICE, "the forge's service"), (SYNC_UNIT + ".timer", "the sync's timer")):
-        out = run(["systemctl", "--user", "show", u, "-p", "ActiveState"])
+        try:                                    # M331 (G1.24): the skill's own limit
+            out = run(["systemctl", "--user", "show", u, "-p", "ActiveState"], timeout=BUS_WAIT)
+        except subprocess.TimeoutExpired:
+            return "What systemd runs of the skill's could not be read, so it may still run."
         state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
         if out.returncode != 0 or not state:
             return "What systemd runs of the skill's could not be read, so it may still run."
@@ -4643,17 +4928,44 @@ def kept_stop_words(p, e, cmd):
             f"nothing was copied, written or taken away. The one next step: {kept_step(p, e)}.")
 
 
+def ended_now():
+    """When a sync ended: the time, and the seconds this computer had been awake since its start (M272: a session's line
+    counts only time it was awake; the count stands still while it sleeps)."""
+    return {"at": now_utc(), "awake": int(time.monotonic())}
+
+
 def door_stopped(p, e):
     """G8.7: the sync's own record says why it stopped, as its line does."""
     st = load_state(p)
-    st["last_sync"] = {"at": now_utc(), "calls": 0, "copied": 0, "problems": 1,
+    st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1,
                        "stopped": "another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read"}
-    save_state(p, st)
+    return state_kept(p, st)
 
 
 def save_state(p, st):
     write_file(p["state"], json.dumps(st, indent=1) + "\n", 0o600)
+
+
+def state_kept(p, st):
+    """M283 (G6.52): for a command that has something to say after it saves. '' when the state was saved; else the one
+    line that says why not, so what the command read or did is said all the same."""
+    try:
+        save_state(p, st)
+        return ""
+    except OSError as e:
+        shown, note = shown_one(p["data"])
+        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+            return (f"{disk_full_why(e)}, so nothing could be written in {shown}{note}: until there is room, no sync and "
+                    "no backup can run there, and the forge may not answer. The one next step: make room on that disk, "
+                    "then run status again")
+        return (f"what this command read could not be written in {shown}{note}: the system said: {e.strerror or e}. The "
+                "one next step: make that folder one this account can write to, then run status again")
+
+
+def say_unsaved(line):
+    if line:
+        say(f"problem: {line}.")
 
 
 def local_time(stamp):
@@ -4846,7 +5158,7 @@ def sync(p, args):
             "a sync is run")
         return 0
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     door(p, st["port"], fresh=True, again="sync")    # G8.7: before GitHub is asked anything
     wait = epoch_of(st.get("github_wait_until"))
@@ -4869,10 +5181,11 @@ def sync(p, args):
     free_mb = shutil.disk_usage(p["data"]).free // (1024 * 1024)
     if free_mb < floor_mb:
         why = f"only {free_mb} MB free on this disk, below the floor of {floor_mb} MB"
-        st["last_sync"] = {"at": now_utc(), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
-        save_state(p, st)
+        st["last_sync"] = {**ended_now(), "calls": 0, "copied": 0, "problems": 1, "stopped": why}
+        unsaved = state_kept(p, st)
         say(f"The sync did not start: {why}. Every copy is as it was. Free some space on this disk; the next sync "
             "starts by itself once there is enough.")
+        say_unsaved(unsaved)
         return 1
     state = st.setdefault("repos", {})
     began = now_utc()
@@ -4894,12 +5207,13 @@ def sync(p, args):
             # reset, by this process or any later one (the time is kept in the state, so it survives a restart).
             st["github_wait_until"] = stamp_of(max(info["spent_until"], epoch_of(st.get("github_wait_until"))))
             st["github_wait_floor"] = info.get("below_floor")
-            st["last_sync"] = {"at": now_utc(), "calls": calls + n, "copied": 0, "problems": 0,
+            st["last_sync"] = {**ended_now(), "calls": calls + n, "copied": 0, "problems": 0,
                                "stopped": "under the floor of GitHub's allowance this skill keeps"
                                if info.get("below_floor") else "GitHub's allowance is spent"}
-            save_state(p, st)
+            unsaved = state_kept(p, st)
             say(spent_line(st))
-            return 0
+            say_unsaved(unsaved)
+            return 1 if unsaved else 0
         if repos is not None:
             st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc()}
         calls += n
@@ -4977,12 +5291,13 @@ def sync(p, args):
     # a sync never reads as clean while no copy could be read or moved. Nothing is copied, changed or used up: the
     # go is recorded only by a sync that reached the forge.
     if forge.call("GET", "/version")[0] != 200:
-        st["last_sync"] = {"at": now_utc(), "calls": calls, "copied": 0, "problems": 1,
+        st["last_sync"] = {**ended_now(), "calls": calls, "copied": 0, "problems": 1,
                            "stopped": "the forge does not answer"}
-        save_state(p, st)
+        unsaved = state_kept(p, st)
         say(f"problem: the forge does not answer on 127.0.0.1:{st['port']}, so no copy was read, copied or changed. It "
             "is your own service on this computer: run status; if it still does not answer, run setup, which starts "
             "it again and keeps every copy.")
+        say_unsaved(unsaved)
         return 1
     st["go"] = st.get("go") or now_utc()
     done, unchanged, started = 0, 0, time.time()
@@ -4994,7 +5309,7 @@ def sync(p, args):
         if i == 3 and len(order) > 3 and not st.get("first_copy_done"):
             per = (time.time() - started) / 3
             say(f"first copy: 3 of {len(order)} done; about {max(1, round(per * (len(order) - 3) / 60))} min left at this pace")
-        rec = state.setdefault(gid, {})
+        rec = state.setdefault(gid, {"found_at": now_utc()})        # M272: since when it has no copy, if it gets none
         if (not full_due and rec.get("forge_id") and not rec.get("problem") and rec.get("last_good")
                 and not rec.get("copying_since") and not (rec.get("lfs_missing") and lfs_here)
                 and rec.get("full_name") == r["full_name"] and r.get("pushed_at")
@@ -5013,11 +5328,13 @@ def sync(p, args):
         except HardStop as e:
             rec["problem"] = "cannot refresh: the sync stopped"
             rec.pop("copying_since", None)
-            st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "problems": 1,
+            st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "problems": 1,
                                "stopped": str(e)}
             save_state(p, st)
             say(f"STOPPED: {e}")
             return 1
+        except NamesUnread as e:
+            why = f"{e}, so its copy was not moved; it stays as it was until a sync can read them"
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             why = str(e)
         except Exception:                    # M120: nothing one project holds ends the sync for every other project
@@ -5033,14 +5350,14 @@ def sync(p, args):
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = now_utc()
             report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
-    st["last_sync"] = {"at": now_utc(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
+    st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
         st["last_full_pass"] = now_utc()
     if not problems:
         st["first_copy_done"] = st.get("first_copy_done") or now_utc()
         st["last_good_sync"] = now_utc()
-    save_state(p, st)
+    unsaved = state_kept(p, st)
     for line in report + [f"problem: {x}" for x in problems]:
         say(line)
     if skipped:
@@ -5062,7 +5379,8 @@ def sync(p, args):
     if plugin_removed(st):
         gone = PLUGIN_GONE.format(command=own_command(p, "uninstall"))
         say(gone)
-    return 0 if not problems else 1
+    say_unsaved(unsaved)
+    return 0 if not problems and not unsaved else 1
 
 
 # ---------------------------------------------------------------- Claude Code's own uninstall (rule 8)
@@ -5436,10 +5754,17 @@ def setup_plan(p, st, new_password=False, backup=None):
 def service_plan(p):
     """The plan's last steps, setup's and setup --from's alike."""
     plan = [f"copy this script to {p['script']}"]
-    if system()[0] == "darwin" and mac_no_screen():                    # M143: a step that works there
+    if plugin_place(__file__)[0]:
+        plan.append("let the syncs follow the plugin: once Claude Code holds a newer release of it, the next timed sync "
+                    "puts that release in the copy's place by itself, and status says so")
+    screen = mac_screen_read()
+    if system()[0] == "darwin" and screen is True:                     # M143: a step that works there
         plan.append("install the forge as your own service (a launch agent), which cannot start now: this account is "
                     "not logged in at this Mac's screen, and on a Mac the forge starts only in a login session at the "
                     "screen. Setup would stop there; log in to this account at this Mac's screen, then run setup")
+    elif system()[0] == "darwin" and isinstance(screen, str):         # M331: unread is not a session
+        plan.append(f"install the forge as your own service (a launch agent) and start it; {screen}, so setup may "
+                    "stop there: run status")
     elif system()[0] == "darwin":
         plan.append("install the forge as your own service (a launch agent) and start it")
     else:
@@ -5457,7 +5782,7 @@ def own_forge_running(p):
     if system()[0] == "darwin":
         try:
             out = subprocess.run(["ps", "-ww", "-x", "-U", str(me), "-o", "args="], capture_output=True, text=True,
-                                 timeout=10)
+                                 errors="replace", timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
         if out.returncode != 0:
@@ -5502,6 +5827,20 @@ def move_forge_port(p, st):
     return 0
 
 
+def record_origin(st, here):
+    """G9.8 (M63): where the skill was downloaded to, so that uninstall can name it as still here. Setup run again from
+    its own copy keeps the record. G9.14 (the family's rule 29 (e)): Claude Code's plugin is kept by Claude Code's own
+    list and the plugin's name alone, never by its version folder, which Claude Code replaces at each update and
+    removes later. M271: a copy put there by hand ends what the follow had said of the one before."""
+    for k in ("setup_from", "setup_from_file", "plugin_registry", "plugin_catalog", "followed", "follow_failed", "plugin_ahead"):
+        st.pop(k, None)
+    if plugin_registry_for(here):
+        st["plugin_registry"], st["plugin_catalog"] = plugin_place(here)
+    else:
+        kind, where = downloaded_from(here)
+        st["setup_from" if kind == "folder" else "setup_from_file"] = where
+
+
 def cmd_setup(args):
     p = paths()
     # G8.7 (the owner's ruling: a floor is checked, not only named): before setup makes anything, it makes a
@@ -5539,6 +5878,10 @@ def cmd_setup(args):
         return 2
     if getattr(args, "from_file", None):
         return setup_from(p, args)
+    cut = None if getattr(args, "use_this_folder", False) else cut_restore_stop(p, load_state(p))
+    if cut:
+        say(cut)
+        return 2
     have = load_state(p).get("gitea")
     if have and have != GITEA_VERSION:
         say(f"This forge runs Gitea {have}, and this release of the skill pins {GITEA_VERSION}. Setup does not move "
@@ -5571,10 +5914,13 @@ def cmd_setup(args):
         # M159 (the owner's limit (3), 11-26): the forge's settings file is written new and the forge started again
         # only while no sync uses the forge: setup holds the sync's own lock across the write and the start again
         ok, why = take_lock(p)
+        if ok is None:
+            say(f"Not now: {why}; then run setup again: {setup_again(p)}")
+            return 3
         if not ok:
-            say(f"Not now: {lock_unread(why) + '. Setup' if lock_unread(why) else f'a sync is running (process {lock_holder(p)}), and setup'} "
-                "writes the forge's settings file new and starts the forge again with it only while no sync is using the "
-                f"forge. Nothing was changed. The one next step: run setup again when the sync has ended: {setup_again(p)}")
+            say(f"Not now: a sync is running (process {lock_holder(p)}), and setup writes the forge's settings file "
+                "new and starts the forge again with it only while no sync is using the forge. Nothing was changed. "
+                f"The one next step: run setup again when the sync has ended: {setup_again(p)}")
             return 3
         _setup_held[0] = True
     take_on_now()
@@ -5659,21 +6005,9 @@ def cmd_setup(args):
             f" in {p['mirror_key']}.")
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
-        copy_whole(here, p["script"])
-    if os.path.abspath(p["script"]) != here:
-        # G9.8 (M63): where the skill was downloaded to, so that uninstall can name it as still here. Setup run again
-        # from its own copy keeps the record. G9.14 (the family's rule 29 (e)): Claude Code's plugin is kept by
-        # Claude Code's own list and the plugin's name alone, never by its version folder, which Claude Code
-        # replaces at each update and removes later.
-        st.pop("setup_from", None)
-        st.pop("setup_from_file", None)
-        st.pop("plugin_registry", None)
-        st.pop("plugin_catalog", None)
-        if plugin_registry_for(here):
-            st["plugin_registry"], st["plugin_catalog"] = plugin_place(here)
-        else:
-            kind, where = downloaded_from(here)
-            st["setup_from" if kind == "folder" else "setup_from_file"] = where
+        with made_lock(p):                          # M271: never between the follow's last read and its rename
+            copy_whole(here, p["script"])
+        record_origin(st, here)
     st.update(version=VERSION, gitea=GITEA_VERSION)
     save_state(p, st)
     missing = set_up_misses(p, st)
@@ -5683,10 +6017,10 @@ def cmd_setup(args):
         return 1
     ok, why = install_service(p, restart=fresh_ini)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
-    shut = None
+    shut, seen = None, []
     if ok:
         try:
-            up = wait_forge(p, st["port"], seconds=SETUP_WAIT, again="setup")
+            up = wait_forge(p, st["port"], seconds=SETUP_WAIT, again="setup", seen=seen)
         except DoorShut as e:
             up, shut = False, str(e)
     if not ok:
@@ -5697,8 +6031,11 @@ def cmd_setup(args):
         say(shut)
     elif up:
         say(f"The forge runs as your own service on http://127.0.0.1:{st['port']}/ (this computer only).")
-    else:
-        say(not_answering_yet(p, st["port"], SETUP_WAIT))
+    else:                                           # M329 (G6.60): from the service manager's own read, never 0
+        ok = False
+        say(forge_not_up(p, st["port"], SETUP_WAIT, seen[0] if seen else forge_service_read(p)))
+        if seen and seen[0][0] in STOPS_THE_WAIT:
+            say(stopped_left_line(p))
     if give_password:
         said, given = new_forge_password(p, st, give_password) if ok and up else (
             f"Your Gitea account '{give_password}' was not given a new password: the forge did not answer. Run the "
@@ -5762,8 +6099,65 @@ def sync_still_line(st, running, now):
         return None
     return (f"a sync runs since {local_time(stamp_of(since))} (process {pid}) and has finished no project since "
             f"{local_time(stamp_of(last))}, longer than the {SYNC_STILL // 3600} hours this tool gives it; no other sync "
-            f"starts while it runs. The one next step: end it with kill {pid} ; the next timed sync starts by itself and "
-            "does that project again")
+            f"starts while it runs. The one next step: {end_sync_line(pid)} ; it ends that process only while it is still "
+            "this sync, and the next timed sync starts by itself and does that project again")
+
+
+def end_sync_line(pid):
+    """M276: the step that ends a sync, with the copy of the tool that prints it: it is there, and it has the command
+    (the copy setup made can be an older one: M269)."""
+    return " ".join(["python3", "-I", shlex.quote(os.path.abspath(__file__)), "end-sync", str(pid)])
+
+
+END_WAIT = 10       # seconds end-sync waits for the sync it told to end
+
+
+def what_end_sync_finds(p, pid):
+    """M276 (G6.51): what process `pid` is at this moment: "sync" (its command line is a sync of this skill's and it
+    holds this mirror's lock), "gone", "another", or ("could not be read", why)."""
+    state, said = process_state(pid) if pid > 0 else ("gone", "")
+    if state != "runs":
+        return state, said
+    if said == OTHERS:
+        return "another", ""
+    try:
+        _uid, exe, args = mac_proc(pid) if system()[0] == "darwin" else linux_proc(pid)
+        if isinstance(args, str) and not args:      # an empty answer is no answer, never "another program"
+            raise DoorUnread(False, "ps gave no command line")
+    except DoorUnread as e:
+        return ("gone", "") if process_state(pid)[0] == "gone" else ("could not be read", str(e))
+    return ("sync" if (skill_run(args, exe) or [""])[0] == "sync" and lock_holder(p) == pid else "another"), ""
+
+
+def cmd_end_sync(args):
+    """M276 (G6.51): the step status prints for a sync that stands still. It may be typed long after it was printed, so
+    what the number names is read again here, and only this mirror's own sync is told to end."""
+    p, pid = paths(), args.process
+    found, why = what_end_sync_finds(p, pid)
+    if found == "gone":
+        say(f"process {pid} is not running any more; nothing was ended. The next timed sync starts by itself.")
+        return 0
+    if found == "another":
+        say(f"process {pid} is not a sync of this skill; nothing was ended. Run status again: it names a sync that "
+            "stands still, if one does.")
+        return 1
+    if found != "sync":
+        say(f"what process {pid} is could not be read ({why}); nothing was ended. Run the same line again.")
+        return 1
+    for s in (signal.SIGTERM, signal.SIGCONT):      # a stopped process takes the first only once it goes on
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, s)
+    end = time.time() + END_WAIT
+    while what_end_sync_finds(p, pid)[0] not in ("gone", "another"):
+        if time.time() >= end:
+            say(f"process {pid}, a sync of this skill, was told to end and is still there {END_WAIT} seconds later. Run "
+                "the same line again in a minute; if it says this again, restart the computer: the next timed sync "
+                "starts by itself after it.")
+            return 1
+        time.sleep(0.1)
+    say(f"ended process {pid}, a sync of this skill. The next timed sync starts by itself and does again the project it "
+        "was at.")
+    return 0
 
 
 def copy_seen(rec, last_sync):
@@ -5965,11 +6359,295 @@ def cmd_expose(args):
 def installed_version(path):
     """M269 (G6.46): the version of the tool's file at `path`, read in its text and never run: ('read', the version),
     ('not there', None), or ('could not be read', why)."""
+    answer, got = tool_numbers(path)
+    return (answer, got["version"]) if answer == "read" else (answer, got)
+
+
+def numbers_in(data):
+    """The numbers the bytes of this tool's file carry, each None where it is not there."""
+    out = {}
+    for k, form in (("version", rb'^VERSION = "(\d+\.\d+\.\d+)"'), ("gitea", rb'^GITEA_VERSION = "(\d+\.\d+\.\d+)"'),
+                    ("form", rb"^SERVICE_FORM = (\d+)$")):
+        m = re.search(form, data, re.M)
+        out[k] = m.group(1).decode("ascii") if m else None
+    return out
+
+
+def tool_numbers(path):
+    """numbers_in for the file at `path`, read in its text and never run, in open_kept's three answers."""
     answer, data = open_kept(path)
     if answer != "read":
         return answer, data
-    m = re.search(rb'^VERSION = "(\d+\.\d+\.\d+)"', data, re.M)
-    return ("read", m.group(1).decode("ascii")) if m else ("could not be read", "no version is in it")
+    got = numbers_in(data)
+    return ("read", got) if got["version"] else ("could not be read", "no version is in it")
+
+
+# ---------------------------------------------------------------- M271 (G9.35): the copy the syncs run follows the plugin
+
+def plugin_rows(st):
+    """Claude Code's list of installed plugins, the one setup was run from, as ('read', [(the plugin's name there, its
+    row)]); ('none', None) where setup was not run from a plugin; ('could not be read', why)."""
+    reg = plugin_record(st)[0]
+    if not reg:
+        return "none", None
+    answer, got = kept_read(reg)
+    if answer != "read":
+        return "could not be read", f"{reg} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+    rows = got.get("plugins") if isinstance(got, dict) else None
+    if not isinstance(rows, dict):
+        return "could not be read", f"{reg} is not in the form this tool reads"
+    out = []
+    for k, v in sorted(rows.items()):
+        if k.split("@")[0] != PLUGIN:
+            continue
+        if not (isinstance(v, list) and v and all(isinstance(r, dict) and isinstance(r.get("installPath"), str)
+                                                  and r["installPath"] for r in v)):
+            return "could not be read", f"{reg} is not in the form this tool reads"
+        out += [(k, r) for r in v]
+    return "read", out
+
+
+def plugin_enabled(reg, key, row):
+    """Whether Claude Code has this plugin turned on in the scope that installed it: ('yes', None), ('no', the settings
+    file that says so or does not name it), or ('could not be read', why). Only a plain true is a yes: an
+    installed plugin that no settings file names was shown as disabled, seen once, on Claude Code 2.1.346. For a project's
+    install the person's own settings of that project come first, as Claude Code reads them."""
+    scope, where = row.get("scope"), row.get("projectPath")
+    if scope == "user":
+        files = [os.path.join(os.path.dirname(os.path.dirname(reg)), "settings.json")]
+    elif scope in ("project", "local") and isinstance(where, str) and os.path.isabs(where):
+        files = [os.path.join(where, ".claude", "settings.local.json")]
+        if scope == "project":
+            files.append(os.path.join(where, ".claude", "settings.json"))
+    else:
+        return "could not be read", "the scope it was installed in is not one this tool reads"
+    for f in files:
+        answer, got = kept_read(f)
+        if answer == "not there":
+            continue
+        if answer != "read":
+            return "could not be read", f"{f} could not be read: {got}"
+        on = got.get("enabledPlugins") if isinstance(got, dict) else None
+        if isinstance(on, dict) and key in on:
+            return ("yes", None) if on[key] is True else ("no", f)
+    return "no", files[-1]
+
+
+def open_to_others(path, top):
+    """Why another account on this computer could change `path`, the file itself or a folder from it up to `top`; None
+    when none can."""
+    accts, d = accounts(), path
+    while True:
+        why = loose(d, accts)
+        if why:
+            return d, why
+        if d == top or os.path.dirname(d) == d:
+            return None
+        d = os.path.dirname(d)
+
+
+def follow_read(p, st):
+    """What the copy the syncs run is to do about the plugin, read and nothing changed: (word, what), where word is
+    'none' (setup was not run from a plugin, the copy is from before this, or nothing newer is there), 'unread' (what:
+    why), 'ready' or 'held' (what: the version, the file, and for held why, and the kind of step)."""
+    answer, mine = tool_numbers(p["script"])
+    if answer != "read" or mine["form"] is None:
+        return "none", None
+    answer, rows = plugin_rows(st)
+    if answer == "none":
+        return "none", None
+    if answer != "read":
+        return "unread", rows
+    reg = plugin_record(st)[0]
+    held = {}                                       # each folder named once, with the rows that name it
+    for key, row in rows:
+        held.setdefault(os.path.abspath(row["installPath"]), []).append((key, row))
+    newest, unread = None, None
+    for d in held:
+        path = os.path.join(d, "scripts", "mirror.py")
+        answer, got = tool_numbers(path)
+        if answer != "read":
+            unread = f"{path} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+        elif vt(got["version"]) > vt((newest or ({"version": mine["version"]},))[0]["version"]):
+            newest = got, path, held[d]
+    if not newest:
+        return ("unread", unread) if unread else ("none", None)
+    got, path, named = newest
+    what = {"version": got["version"], "gitea": got["gitea"], "form": got["form"], "file": path, "step": "setup"}
+
+    def no(why, step="setup"):
+        return "held", dict(what, why=why, step=step)
+    if len(held) > 1:
+        return no(f"Claude Code's list names {len(held)} folders for this plugin, and which one the syncs are to follow is "
+                  "yours to say")
+    top = os.path.dirname(reg)
+    if not inside(path, top):
+        return no(f"the plugin's folder is not inside Claude Code's own plugin folder, {top}")
+    for key, row in named:
+        on, why = plugin_enabled(reg, key, row)
+        if on == "no":
+            return no(f"this plugin is not marked enabled in that scope's settings ({why})", "off")
+        if on != "yes":
+            return no(f"whether this plugin is marked enabled in that scope's settings is not known: {why}")
+    try:
+        s_ = os.lstat(path)
+        plain = stat.S_ISREG(s_.st_mode) and os.path.realpath(path) == os.path.join(os.path.realpath(top),
+                                                                                   os.path.relpath(path, top))
+    except OSError as e:
+        return "unread", f"{path} could not be read: {opened_why(path, e)}"
+    if not plain:
+        return no("the plugin's file is reached over a link")
+    if s_.st_uid != os.getuid():
+        return no(f"the plugin's file belongs to {owner_words(s_.st_uid)}, not to you")
+    wide = open_to_others(path, os.path.dirname(top))
+    if wide:
+        return no(f"{wide[0]}: {wide[1]}", "close")
+    if got["gitea"] != (st.get("gitea") or GITEA_VERSION):
+        return no(f"it pins Gitea {got['gitea']}, and the forge runs {st.get('gitea')}", "forge")
+    if got["form"] != mine["form"]:
+        return no("it writes the service files otherwise than they stand, which only setup does")
+    return "ready", what
+
+
+def after_timed_sync(p):
+    """The last acts of a timed sync, under its lock: the copy follows the plugin (M271), and what has gone wrong in the
+    background is dated (M272), so a session's one line can say since when. Neither changes the sync's own result."""
+    follow_after_sync(p)
+    try:
+        st = load_state(p)
+        before = json.dumps(st, sort_keys=True)
+        word, what = follow_read(p, st)
+        failed = st.get("follow_failed") or {}
+        if (word == "held" and what["step"] != "off") or (word == "ready" and failed.get("to") == what["version"]):
+            if (st.get("plugin_ahead") or {}).get("to") != what["version"]:
+                st["plugin_ahead"] = {"to": what["version"], "since": now_utc()}
+        elif word != "unread":
+            st.pop("plugin_ahead", None)
+        off, unread = linger_since_setup(p, st)
+        if off:
+            st.setdefault("linger_off_since", now_utc())
+        elif not unread:
+            st.pop("linger_off_since", None)
+        if json.dumps(st, sort_keys=True) != before:
+            save_state(p, st)
+    except Exception as e:
+        say(f"What stands in the background could not be dated ({type(e).__name__}); status reads it itself.")
+
+
+def follow_after_sync(p):
+    """At the end of a timed sync, under that sync's lock: where follow_read says ready, the plugin's file is read once
+    into a temporary file beside the copy, checked there, and renamed over it. Whatever goes wrong, the old copy stays
+    whole, the sync's result is its own, and the state keeps why for status."""
+    if os.path.abspath(__file__) != os.path.abspath(p["script"]):
+        return
+    try:
+        st = load_state(p)
+        word, what = follow_read(p, st)
+        if word != "ready":
+            return
+        old = VERSION
+        try:
+            why = follow_put(p, what)
+        except (OSError, subprocess.SubprocessError) as e:
+            why = f"{type(e).__name__}" + (f": {e.strerror}" if getattr(e, "strerror", None) else "")
+        st = load_state(p)
+        if why:
+            st["follow_failed"] = {"to": what["version"], "at": now_utc(), "why": why}
+            say(f"The copy the syncs run stays at {old}: version {what['version']}, which the plugin holds, could not be "
+                f"put in its place ({why}). Nothing was changed.")
+        else:
+            st.pop("follow_failed", None)
+            st["followed"] = {"from": old, "to": what["version"], "at": now_utc()}
+            say(f"The copy the syncs run went from {old} to {what['version']}, after an update of the plugin. The next "
+                "sync runs it.")
+        save_state(p, st)
+    except Exception as e:                          # never the sync's own result
+        say(f"Whether the plugin holds a newer release could not be worked out ({type(e).__name__}); the copy the syncs "
+            "run was left as it is.")
+
+
+FOLLOW_PART = ".follow.tmp"
+
+
+def follow_put(p, what):
+    """"" when the plugin's file is in place, else why it is not. Every check is made on the bytes that are renamed. The
+    part file has one name, in the skill's record before it is made, so setup run meanwhile, or after a run that was cut
+    short here, knows it for the skill's; the next follow takes away what one left."""
+    fd = os.open(what["file"], os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        data = f.read()
+    got = numbers_in(data)
+    if any(got[k] != what[k] for k in got):
+        return "the plugin's file changed while it was read"
+    tmp = p["script"] + FOLLOW_PART
+    if os.path.lexists(tmp):
+        rec, why = read_made(p)
+        if not (rec or {}).get(tmp) == "file":
+            return f"{tmp} is there, and the skill's record does not hold it"
+        os.remove(tmp)
+    claim(tmp)
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        out = run([sys.executable, "-I", tmp, "--version"], timeout=60)
+        if out.returncode != 0 or vt(out.stdout) != vt(what["version"]):
+            return f"it did not run as {what['version']} on this computer"
+        with made_lock(p):                          # setup puts its copy there under the same lock
+            answer, now = installed_version(p["script"])
+            if answer != "read" or vt(now) >= vt(what["version"]):
+                return "the copy was changed meanwhile"
+            os.replace(tmp, p["script"])
+            claim(p["script"])
+        return ""
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(tmp)
+        unclaim(p, [tmp])
+
+
+def follow_lines(p, st, late):
+    """(problems, notes) on the plugin's newer release, for status. `late` is M269's line, or None: it gives way where
+    this one says the same and more."""
+    notes, done = [], st.get("followed") or {}
+    if done.get("to"):
+        notes.append(f"note: the copy the syncs run went from {done.get('from')} to {done['to']} at "
+                     f"{local_time(done.get('at'))}, after an update of the plugin")
+    word, what = follow_read(p, st)
+    if word == "none":
+        return [late] if late else [], notes
+    if word == "unread":
+        notes.append(f"note: whether the plugin holds a newer release for the syncs is not known: {what}")
+        return [late] if late else [], notes
+    mine = installed_version(p["script"])[1]
+    ahead = vt(what["version"]) < vt(VERSION)       # status runs from a copy newer still: its own line stands too
+    failed = st.get("follow_failed") or {}
+    if word == "ready" and failed.get("to") != what["version"]:
+        notes.append(f"note: the plugin holds version {what['version']}, and the syncs run {mine}: the next timed sync "
+                     "puts it in their copy's place by itself")
+        return [late] if late and ahead else [], notes
+    plain = shows_as_is(what["file"])
+    this = f"python3 -I {shlex.quote(what['file'])}"
+    say_line = f": {this} setup" if plain else " (its path is not printed as it is, so no line is given)"
+    if word == "ready":
+        why = f"it could not be put in place at {local_time(failed.get('at'))} ({failed.get('why')})"
+        step = f"run setup with that version, which says what stops it{say_line}"
+    else:
+        why = what["why"]
+        step = {"close": "close it to other accounts (chmod go-w on that path); the next timed sync then takes it",
+                "forge": "move the forge with that version, which makes a backup first"
+                         + (f": {this} upgrade-forge ; then run setup with it: {this} setup" if plain else
+                            ", then run setup with it (its path is not printed as it is, so no line is given)"),
+                }.get(what["step"], f"run setup with that version, which puts it there and keeps every copy{say_line}")
+    if what["step"] == "off":
+        notes.append(f"note: the plugin holds version {what['version']}, and the syncs stay at {mine}, because {why}. The one "
+                     f"next step, to have them run it: run setup with that version{say_line}")
+        return [late] if late else [], notes
+    line = (f"the plugin holds version {what['version']}, and the syncs run {mine}, because {why}. The one next step: "
+            f"{step}")
+    return [line] + ([late] if late and ahead else []), notes
 
 
 def syncs_copy_line(p):
@@ -6004,6 +6682,191 @@ def syncs_copy_line(p):
             + f". The one next step: {step}"), None
 
 
+def linger_since_setup(p, st):
+    """M270 (G6.47): (a problem, a note), each None or one line, on Linux's lingering where setup's record says that it
+    was on when setup ended ("linger_by_setup" is there: True where setup switched it on, False where it was on before)
+    and the person has not said no since. Read, never switched."""
+    if system()[0] == "darwin" or "linger_by_setup" not in st or st.get("linger_said") == "no":
+        return None, None
+    state, said = linger_read()
+    if state == "yes":
+        return None, None
+    if state == "unknown":
+        return None, (f"whether lingering is still on for your account could not be read (loginctl answered {said}); it was "
+                      "on when setup ended")
+    return ("lingering is off for your account, and it was on when setup ended: the mirror stops when you log out, and "
+            "after a restart it waits until you log in. The one next step, if you want it on again: run setup with your "
+            f"yes to it: {own_command(p, 'setup', '--linger')} (if off is what you want, the same line with --no-linger, "
+            "and status no longer says this)"), None
+
+
+# ---------------------------------------------------------------- M207, M219 (G6.6, G6.37): the catalog's own copy
+
+CATALOG_OLD = 7 * 86400         # a catalog copy older than this says nothing of what is out now
+
+
+def catalog_read(here):
+    """What Claude Code's local copy of the catalog this plugin came from lists, read and never fetched: ('none', None)
+    where `here` was not installed from one; ('read', (the version its pin names, the copy's time)); or ('could not be
+    read', why)."""
+    reg, name = plugin_place(here)
+    if not reg:
+        return "none", None
+    known = os.path.join(os.path.dirname(reg), "known_marketplaces.json")
+    answer, got = kept_read(known)
+    row = got.get(name) if answer == "read" and isinstance(got, dict) else None
+    if not isinstance(row, dict) or not isinstance(row.get("installLocation"), str):
+        return "could not be read", (f"{known} " + ("is not there" if answer == "not there" else f"could not be read: {got}"
+                                                    if answer != "read" else "does not say where that copy is"))
+    at = str(row.get("lastUpdated") or "")[:19] + "Z"
+    path = os.path.join(row["installLocation"], ".claude-plugin", "marketplace.json")
+    answer, got = kept_read(path)
+    if answer != "read":
+        return "could not be read", f"{path} " + ("is not there" if answer == "not there" else f"could not be read: {got}")
+    ours = [x for x in (got.get("plugins") if isinstance(got, dict) else None) or [] if isinstance(x, dict)
+            and x.get("name") == PLUGIN]
+    src = ours[0].get("source") if len(ours) == 1 else None
+    pin = re.fullmatch(r"v(\d+\.\d+\.\d+)", str(src.get("ref") or "")) if isinstance(src, dict) else None
+    if not pin:
+        return "could not be read", f"{path} names no release of this plugin in the form this tool reads"
+    if not epoch_of(at):
+        return "could not be read", f"{known} does not say when that copy was read"
+    return "read", (pin.group(1), at)
+
+
+def own_manifest_version(here):
+    """The installed version as the copy's own manifest says it, never as its folder's name does."""
+    answer, got = kept_read(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(here))), ".claude-plugin",
+                                         "plugin.json"))
+    v = got.get("version") if answer == "read" and isinstance(got, dict) else None
+    return v if isinstance(v, str) and vt(v) else VERSION
+
+
+def release_words(here, now=None):
+    """The one line after the version (M207, M219): what the local catalog copy shows, with that copy's time and age;
+    never "newest" on a read that failed or is old."""
+    now = time.time() if now is None else now
+    answer, got = catalog_read(here)
+    mine = own_manifest_version(here) if answer != "none" else VERSION
+    if vt(mine) == (0, 0, 0):
+        return f"version: {mine}: not released"
+    if answer == "none":
+        return f"version: {mine}: installed without a catalog: no release check"
+    if answer != "read":
+        return f"version: {mine}: the catalog could not be read at {local_time(stamp_of(now))}: not known ({got})"
+    listed, at = got
+    days = max(0, int((now - epoch_of(at)) // 86400))
+    read = f"{local_time(at)} ({'less than a day' if not days else '1 day' if days == 1 else f'{days} days'} ago)"
+    if vt(listed) > vt(mine):
+        return f"version: newer released: {listed} (you have {mine}), read from its catalog at {read}"
+    if vt(listed) < vt(mine):
+        return f"version: {mine}: the catalog's copy, read at {read}, lists {listed}, older than this copy ({mine}): not known"
+    if now - epoch_of(at) > CATALOG_OLD:
+        return (f"version: {mine}: the catalog's copy, read at {read}, lists this version; whether a newer one is out since "
+                "then is not known")
+    return f"version: the newest released ({mine}), read from its catalog at {read}"
+
+
+# ---------------------------------------------------------------- M272 (G6.48): one line when a session starts
+
+A_DAY = 86400
+
+
+def nobody_there():
+    """Whether Claude Code's own facts say that no person reads this session: print mode or an SDK's entrypoint."""
+    return (os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"
+            or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"))
+
+
+def wrong_for_a_day(p, st, now):
+    """What of the mirror has been wrong for a day or more, each as a few words, from the files on this computer alone:
+    no program is started, nothing is asked of GitHub or the forge, and nothing is written."""
+    out, s = [], load_settings(p)
+    every = setting(s, "interval_min") * 60
+    last = st.get("last_sync") or {}
+    long_ago = max(A_DAY, 3 * every)
+    ran = epoch_of(last.get("at"))
+    if st.get("go"):
+        since = ran or epoch_of(st["go"])
+        mono, then = time.monotonic(), last.get("awake")
+        awake = mono - then if isinstance(then, (int, float)) and 0 <= then <= mono else mono
+        # a computer that was off or asleep owes no sync: only time it was awake since the last one counts
+        if since and now - since >= long_ago and awake >= max(3600, 3 * every):
+            out.append(f"no sync has run since {local_time(stamp_of(since))}")
+        elif since and now - since < long_ago:
+            dates = [copy_seen(r, last) or epoch_of(r.get("found_at")) or epoch_of(st["go"])
+                     for r in (st.get("repos") or {}).values() if isinstance(r, dict) and not r.get("gone_since")]
+            old = [x for x in dates if now - x >= long_ago]
+            if old:
+                first = min(old)
+                out.append(f"{len(old)} of your copies {'is' if len(old) == 1 else 'are'} not refreshed, the oldest since "
+                           f"{local_time(stamp_of(first))}")
+    for owner, k in sorted((st.get("keys") or {}).items()):
+        when = key_end_epoch((k or {}).get("expires") or "")
+        if when is not None and when - now < 14 * A_DAY:
+            out.append(f"the GitHub key for {owner} " + ("has ended" if when <= now else "ends soon")
+                       + f" ({local_time(stamp_of(when))})")
+    behind = st.get("plugin_ahead") or {}
+    answer, mine = tool_numbers(p["script"])
+    if behind.get("to") and now - epoch_of(behind.get("since")) >= A_DAY:
+        out.append(f"the syncs stay at an older version than the plugin's {behind['to']} since {local_time(behind['since'])}")
+    elif (answer == "read" and mine["form"] is None and vt(mine["version"]) < vt(VERSION)
+          and now - os.stat(os.path.abspath(__file__)).st_mtime >= A_DAY):
+        out.append(f"the syncs run version {mine['version']}, which does not follow the plugin ({VERSION})")
+    off = st.get("linger_off_since")
+    if off and now - epoch_of(off) >= A_DAY:
+        out.append(f"lingering is off since {local_time(off)}, so the mirror stops when you log out")
+    return out
+
+
+def session_line(now=None):
+    """The one line for the person, or "": the first thing wrong, how many more, and status with this file's own path."""
+    now = time.time() if now is None else now
+    here, p = os.path.abspath(__file__), paths()
+    answer, st = kept_read(p["state"])
+    if answer == "not there":
+        return ""                                   # never set up here: nothing runs, so nothing can be wrong
+    if answer != "read" or not isinstance(st, dict):
+        found = ["its record could not be read"]
+    elif set_up_misses(p, st):
+        return ""
+    else:
+        found = wrong_for_a_day(p, st, now)
+        if not found:
+            answer, got = catalog_read(here)
+            mine = own_manifest_version(here)
+            if answer == "read" and vt(got[0]) > vt(mine):
+                return (f"Windstorm Mirror for GitHub: version {got[0]} is released (you have {mine}). To take it: Claude "
+                        "Code's own plugin update.")
+            return ""
+    more = f", and {len(found) - 1} more" if len(found) > 1 else ""
+    show = (f": python3 -I {shlex.quote(here)} status" if shows_as_is(here) else ", the skill's own status command")
+    return f"Windstorm Mirror for GitHub: {found[0]}{more}. What it means and the one next step{show}"
+
+
+SESSION_LINE_LIMIT = 5          # seconds: a session never waits longer for its line
+
+
+def cmd_session_line():
+    """The plugin's session-start hook: a line in Claude Code's own form for the person (systemMessage), never a word to
+    the model; nothing at all where no person reads the session, where nothing is wrong, or where it cannot tell. A read
+    that hangs (a home on a network that went away) ends it at SESSION_LINE_LIMIT with nothing said."""
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
+    signal.setitimer(signal.ITIMER_REAL, SESSION_LINE_LIMIT)
+    try:
+        line = "" if nobody_there() else session_line()
+    except Exception:                               # a session's start is never the place for this tool's own faults
+        line = ""
+    if line:
+        try:
+            put(sys.stdout, json.dumps({"systemMessage": line}) + "\n")
+        except OSError:                             # it cannot be written: the session starts as if nothing was said
+            with contextlib.suppress(OSError, ValueError):
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    return 0
+
+
 def cmd_status(args):
     """G6: one line per problem, then the count of copies, then the forge, the keys, the disk and the syncs."""
     p = paths()
@@ -6014,7 +6877,7 @@ def cmd_status(args):
         say(f"problem: {e.path} {e.said}. The one next step: {kept_step(p, e)}.")
         return 1
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     try:
         answer, why = forge_ini_read(p)
@@ -6026,6 +6889,8 @@ def cmd_status(args):
         return 1
     phase("files read")
     problems, notes = [], []
+    if way_back_owed(p, st):                        # M259: until it is made, no copy refreshes
+        problems.append(way_back_owed(p, st))
     lost = read_made(p)[1]
     if lost:                    # M158 (G6.25): said as that, never as another's files
         problems.append(f"{lost}, so the tool cannot tell which files in its folders it made: setup and uninstall "
@@ -6156,10 +7021,16 @@ def cmd_status(args):
             notes.append("note: " + warn)
     phase("services read")
     late, ahead = syncs_copy_line(p)                # M269 (G6.46): the version the syncs run, read now
-    if late:
-        problems.append(late)
+    behind_plugin, said_of_it = follow_lines(p, st, late)       # M271 (G9.35): and whether it follows the plugin
+    problems += behind_plugin
+    notes += said_of_it
     if ahead:
         notes.append("note: " + ahead)
+    off, unread = linger_since_setup(p, st)         # M270 (G6.47): does the mirror still run while they are logged out
+    if off:
+        problems.append(off)
+    if unread:
+        notes.append("note: " + unread)
     when, tproblem = next_sync()
     phase("next sync read")
     if tproblem:
@@ -6172,13 +7043,16 @@ def cmd_status(args):
     phase("key scan")
     rel = release_check(st, force=getattr(args, "check_release", False))
     phase("release asked")
-    save_state(p, st)
+    unsaved = state_kept(p, st)                     # M283: what status read is said all the same
+    if unsaved:
+        problems.insert(0, unsaved)
     if epoch_of(st.get("github_wait_until")) > time.time():
         notes.append(f"github: {spent_line(st)}")
     if plugin_removed(st):
         notes.append("plugin: " + PLUGIN_GONE.format(command=own_command(p, "uninstall")))
     for x in problems:
         say(f"problem: {x}")
+    say(release_words(__file__))
     say(f"copies: {status_count_words(st, s)}, {copied} copied, {behind} behind, {unreadable} unreadable"
         + (f", {no_lfs} without its large files" if no_lfs else ""))
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
@@ -6231,15 +7105,26 @@ ONLY_THIS_COMPUTER = {"http_proxy": "http://127.0.0.1:9", "https_proxy": "http:/
 def scratch(p, what):
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
     d = tempfile.mkdtemp(prefix=f"{what}-", dir=p["data"])
-    claim(d, "tree:other")
+    try:
+        claim(d, "tree:other")
+    except BaseException:                          # M281: not on the record (a full disk, say), so it goes again
+        with contextlib.suppress(OSError):
+            os.rmdir(d)
+        raise
     return d
 
 
 def drop_scratch(p, d):
     """M194 (G9.24): a work folder goes, and once it is gone its entry leaves the record, so no entry stays for a
     path that is not there, nor for anything that was in it. One that could not be removed stays on the record, as
-    it stays on the disk."""
-    shutil.rmtree(d, ignore_errors=True)
+    it stays on the disk. M300: one with something mounted inside stays whole, and is named."""
+    try:
+        no_mount_inside(d)
+        shutil.rmtree(d, ignore_errors=True)
+    except MountedInside as e:
+        why, step = e.why_and_step()
+        say(f"problem: the work folder {shown_as_is(d)} was not removed: {why}. The one next step: {step}. Then remove "
+            "that folder by hand.")
     if os.path.lexists(d):
         return
     with made_lock(p, make=False):
@@ -6270,7 +7155,7 @@ def cmd_restore(args):
     p = paths()
     st = load_state(p)
     if set_up_misses(p, st):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
     try:
         door(p, st["port"], fresh=True, again="restore --check" if args.check else "status")
@@ -6315,8 +7200,12 @@ def cmd_restore(args):
                 diffs.append(f"{name}: {why}")
                 continue
             mine = 0
-            have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
-                    if not r.startswith("refs/heads/kept/")}
+            try:
+                have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
+                        if not r.startswith("refs/heads/kept/")}
+            except NamesUnread as e:                                       # M307: not a difference
+                unread.append(f"{name}: {e}")
+                continue
             seen = last_seen_list(rec) or {}                               # written(): the state's one form
             for ref in sorted(set(have) | set(seen)):
                 if have.get(ref) != seen.get(ref):
@@ -6423,6 +7312,11 @@ def restore_to(p, st, forge, url, repository):
         if why:
             say(f"{who}{note}: {why}. Nothing was pushed. Run restore --check to see what the copy needs.")
             return 1
+        try:                                        # M307: read before the push: what is sent is known, or nothing is sent
+            mine_all = refs_under(into, "refs/heads", "refs/tags")
+        except NamesUnread as e:
+            say(f"{who}{note}: {e}. Nothing was pushed. Run restore --check, then restore --to again.")
+            return 1
         mine = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         run(["git", "--git-dir", into, "remote", "add", "home", url], env=mine)
         said = uses_lfs(into)
@@ -6446,7 +7340,7 @@ def restore_to(p, st, forge, url, repository):
                 + ". Run restore --to again into a new, empty repository; if it fails the same way, git's words are "
                   "the reason.")
             return 1
-        sent = {r: s for r, s in refs_under(into, "refs/heads", "refs/tags").items() if not r.startswith("refs/heads/kept/")}
+        sent = {r: s for r, s in mine_all.items() if not r.startswith("refs/heads/kept/")}
         back = run(["git", "ls-remote", url], env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=120)
         there = {r: s for s, r in (l.split("\t", 1) for l in lines_of(back.stdout) if "\t" in l)
                  if r.startswith(("refs/heads/", "refs/tags/")) and not r.endswith("^{}")}
@@ -6460,7 +7354,7 @@ def restore_to(p, st, forge, url, repository):
         # M128: a name GitHub held, in the copy, that the new home did not get is said by name, and the exit is not 0.
         # Only a GitHub branch named kept/... can be one (it shares its name with the copy's own kept refs, M127):
         # every tag and every other branch was sent, and "there != sent" above stops restore before this otherwise.
-        held = {written(r) for r in refs_under(into, "refs/heads", "refs/tags")}
+        held = {written(r) for r in mine_all}
         home = {written(r) for r in there}
         left = sorted(r for r in (rec.get("refs") or {}) if r in held and r not in home)
         # M135: a name GitHub's list held when the sync last read it, which the copy does not hold and so the new home
@@ -6520,6 +7414,56 @@ def service(p, verb):
     return run(cmd).returncode == 0
 
 
+IN_DUMP = re.compile(r"repos/([^/]+/[^/]+\.git)/(logs/)?(refs/(?:heads|tags)/.+|packed-refs)")      # where the dump holds names
+
+
+def read_dump(tf):
+    """M306 (G7.18): every member of the forge's dump, in one pass forward, and {project's folder: {branch or tag: its
+    commit}} as the file itself holds them, since a disk that cannot keep two names apart shows one of them."""
+    members, names, packed = [], {}, {}
+    for m in tf:
+        members.append(m)
+        at = IN_DUMP.fullmatch(m.name)
+        if at and m.isreg() and not at.group(2):
+            text = tf.extractfile(m).read().decode("utf-8", "surrogateescape")
+            if at.group(3) == "packed-refs":
+                packed[at.group(1)] = {r: h for h, _, r in (x.partition(" ") for x in text.splitlines())
+                                       if r.startswith(("refs/heads/", "refs/tags/")) and not h.startswith(("#", "^"))}
+            else:
+                names.setdefault(at.group(1), {})[at.group(3)] = text.strip()
+    for repo, held in packed.items():
+        names[repo] = {**held, **names.get(repo, {})}           # a name's own file goes before the packed list
+    return members, names
+
+
+def names_not_back(p, names):
+    """M306 (G7.18): for each project whose branches and tags, read on the disk after a restore, are not what the backup
+    file holds: (project's folder, [(branch or tag, why)], ""), or (project's folder, [], git's own words) where git
+    could not read them, which says nothing about the names (rule 6: a failed read is not a no). The names are read as
+    the disk has them, without the rewriting of accented letters that git does on a Mac."""
+    out = []
+    for repo, held in sorted(names.items()):
+        got = git(os.path.join(p["forge"], "data", "gitea-repositories", *repo.split("/")), "-c",
+                  "core.precomposeunicode=false", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags")
+        if got.returncode != 0:
+            out.append((repo, [], last_line(got.stderr) or f"git ended with {got.returncode}"))
+            continue
+        now = {r: h for h, r in (x.split(" ", 1) for x in lines_of(got.stdout))}
+        wrong = [(r, "missing" if r not in now else "at another commit") for r, h in sorted(held.items()) if now.get(r) != h]
+        if wrong:
+            out.append((repo, wrong, ""))
+    return out
+
+
+NOT_BACK = ("problem: {name}: {n} branch or tag name(s) are not in the copy that came back as the backup holds them "
+            "({names}). The usual cause is a disk that keeps Feature and feature as one name, as a Mac's and Windows' do. "
+            "Nothing of them is lost while you keep the backup file: setup --from with it brings them back on a computer "
+            "whose disk keeps such names apart, a Linux computer say.")
+NAMES_UNREAD = ("problem: {name}: the branches and tags of the copy that came back could not be read, so it is not known "
+                "whether each is there as the backup holds it (git's words: {said}). Keep the backup file, and run restore "
+                "--check, which reads every copy.")
+
+
 def safe_extract(archive, into):
     with tarfile.open(archive) as tf:
         if hasattr(tarfile, "data_filter"):
@@ -6544,9 +7488,13 @@ def cmd_backup(args):
     p = paths()
     st = load_state(p)
     if not st.get("port"):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
-    lock_ok, why = take_lock(p)
+    try:
+        lock_ok, why = take_lock(p)
+    except OSError as e:                           # M282: not one byte free
+        say(not_written(e, p["data"]))
+        return 1
     if not lock_ok:
         say(f"No backup was made: {why}. Run backup again when it has ended.")
         return 3
@@ -6556,59 +7504,207 @@ def cmd_backup(args):
         drop_lock(p)
 
 
+PART = ".part"                                     # M282: the end of a backup's name until the file is whole
+
+
 def make_backup(p, st, folder):
+    """The backup, in a work folder that goes whatever the end is: one that failed held what the dump had written by
+    then, up to the size of every copy, and nothing took it away (M281). Only this run's own folder goes: one that an
+    earlier run left is named with its size, and stays."""
     folder = os.path.abspath(os.path.expanduser(folder))
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    work = scratch(p, "backup")
+    work, at = None, folder
+    try:
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            at = p["data"]
+            work = scratch(p, "backup")
+        except OSError as e:                       # M282: a full disk, a limit, a folder that cannot be written
+            say(not_written(e, at))
+            return 1
+        return backup_by_way_of(p, st, folder, work)
+    finally:
+        left = None
+        try:
+            if work:
+                drop_scratch(p, work)
+        except OSError as e:                       # the folder is gone; its entry in the record could not be
+            left = e
+        for d in backup_left(p):
+            shown, note = shown_one(d)
+            whose = "this backup's" if d == work else "an earlier backup's"
+            say(f"problem: {whose} work folder {shown}{note} is still there ({folder_mb(d)}). It is not a backup, and it "
+                "may hold a part of every copy. The one next step: remove that folder by hand.")
+        if left and not os.path.lexists(work):
+            say(f"note: the work folder is gone, but the skill's record of it could not be written ({left.strerror}).")
+
+
+def not_written(e, folder, need=0):
+    """M282: what a backup that could not be written says: why, the room it needs where that is known, the step."""
+    shown, note = shown_one(folder)
+    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        why = disk_full_why(e)
+        step = (f"Make at least {need // 1048576 + 1} MB free there, then run backup again." if need else
+                "Free enough room there for a second copy of everything, then run backup again.")
+    else:
+        why = f"the system said: {e.strerror or e}"
+        step = "Once that is mended, or with another folder named, run backup again."
+    return f"No backup was made: {shown}{note} could not be written to: {why}. {step} Keep every older backup."
+
+
+def full_stop_words(p, e, cmd):
+    """M283 (G6.52): a command met a full disk where it has no words of its own. The disk is named by the file the
+    system named, or by the skill's folder of copies when that disk has no room; else it is said as not known."""
+    at = e.filename if isinstance(e.filename, str) else ""
+    if not at:
+        with contextlib.suppress(OSError):
+            if shutil.disk_usage(p["data"]).free < 1048576:
+                at = p["data"]
+    where = "a disk this command writes to" if not at else "the disk that holds {}{}".format(*shown_one(at))
+    then = ("run status, which says what stands" if cmd == "upgrade-forge" else
+            f"run {cmd} again")
+    why = "is full" if e.errno == errno.ENOSPC else "has no room left for this account"
+    return f"Stopped: {where} {why}, so {cmd} did not go to its end. The one next step: make room on that disk, then {then}."
+
+
+def disk_full_why(e):
+    return "the disk is full" if e.errno == errno.ENOSPC else "this account's share of the disk is used up"
+
+
+def backup_left(p):
+    """Work folders of a backup in the skill's folder of copies, by the form of their name; read under the skill's
+    lock, so no other backup is running."""
+    try:
+        names = os.listdir(p["data"])
+    except OSError:
+        return []
+    return [os.path.join(p["data"], n) for n in sorted(names) if re.fullmatch(r"backup-[a-z0-9_]{8}", n)
+            and os.path.isdir(os.path.join(p["data"], n)) and not os.path.islink(os.path.join(p["data"], n))]
+
+
+def folder_mb(d):
+    total = 0
+    for at, _, files in os.walk(d):
+        for f in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(at, f)).st_size
+    return f"{total / 1048576:.1f} MB"
+
+
+def put_backup(name, parts):
+    """M282: the file is written as NAME.part, read to have reached the disk, and only then takes a backup's name. On
+    any error, Ctrl-C too, the part this run made goes, or is named as not a backup."""
+    part = name + PART
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            with tarfile.open(fileobj=f, mode="w:gz") as tf:
+                for path, inner in parts:
+                    tf.add(path, arcname=inner)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(part, 0o600)
+        if os.path.lexists(name):
+            raise FileExistsError(errno.EEXIST, "a file of that name is there already", name)
+        os.rename(part, name)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        if os.path.lexists(part):
+            shown, note = shown_one(part)
+            say(f"problem: {shown}{note} is not a backup, only a part of one, and it could not be removed. The one next "
+                "step: remove that file by hand.")
+        raise
+
+
+def backup_by_way_of(p, st, folder, work):
+    none_made, dump, dumped = None, None, False
     try:
         service(p, "stop")
         # G8.7: "stopped" is read by the door: another program that takes the port meanwhile is not our forge
         # running, and a door that stays unread is not said as either.
         gone = wait_stopped(p, st["port"])
         if gone == "running":
-            say("The forge did not stop, so no backup was made (a backup of a running forge can be torn). Run "
-                "backup again; if the forge still does not stop, run status.")
-            return 1
-        if gone == "unread":
-            say(f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told to "
-                "stop, so no backup was made (a backup of a running forge can be torn). Run backup again.")
-            return 1
-        dump = os.path.join(work, "gitea-dump.tar.gz")
-        out = gitea(p, "dump", "--type", "tar.gz", "--file", dump, "--tempdir", work)
-        if out.returncode != 0 or not os.path.exists(dump):
-            say(f"Gitea's dump failed: {last_line(out.stderr)}. No backup was made. Run backup again; if it fails "
-                "the same way, Gitea's words are the reason.")
-            return 1
+            none_made = ("The forge did not stop, so no backup was made (a backup of a running forge can be torn). Run "
+                         "backup again; if the forge still does not stop, run status.")
+        elif gone == "unread":
+            none_made = (f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told "
+                         "to stop, so no backup was made (a backup of a running forge can be torn). Run backup again.")
+        else:
+            dump = os.path.join(work, "gitea-dump.tar.gz")
+            out = gitea(p, "dump", "--type", "tar.gz", "--file", dump, "--tempdir", work)
+            full = out.returncode != 0 and [n for n in (errno.ENOSPC, errno.EDQUOT)
+                                            if os.strerror(n).lower() in (out.stderr or "").lower()]
+            if full:                               # M282: "run backup again" alone would end the same way
+                none_made = not_written(OSError(full[0], os.strerror(full[0])), p["data"])
+            elif out.returncode != 0 or not os.path.exists(dump):
+                none_made = (f"Gitea's dump failed: {last_line(out.stderr)}. No backup was made. Run backup again; if it "
+                             "fails the same way, Gitea's words are the reason.")
+            else:
+                dumped = True
     finally:
+        if not dumped:                             # M281: before the forge starts: on a full disk it needs that room
+            with contextlib.suppress(OSError):
+                drop_scratch(p, work)
         started = service(p, "start")
+    if none_made:
+        say(none_made)
+        away = forge_not_back(p, st["port"], started)
+        if away:
+            say(away)
+        return 1
+    name = os.path.join(folder, f"windstorm-mirror-backup-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.gz")
+    need, at = 0, p["data"]
     try:
+        need = os.path.getsize(dump)
         skill = os.path.join(work, "skill")
         os.makedirs(skill)
         shutil.copyfile(p["state"], os.path.join(skill, "state.json"))
         if os.path.exists(p["settings"]):
             shutil.copyfile(p["settings"], os.path.join(skill, "settings.json"))
         write_file(os.path.join(skill, "VERSION"), VERSION + "\n")
-        name = os.path.join(folder, f"windstorm-mirror-backup-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.gz")
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as f, tarfile.open(fileobj=f, mode="w:gz") as tf:
-            tf.add(dump, arcname="gitea-dump.tar.gz")
-            tf.add(skill, arcname="skill")
-        os.chmod(name, 0o600)
-    finally:
-        drop_scratch(p, work)
+        at = folder
+        put_backup(name, ((dump, "gitea-dump.tar.gz"), (skill, "skill")))
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            drop_scratch(p, work)                  # before the wait for the forge, as above
+        say(not_written(e, at, need if at == folder else 0))
+        away = forge_not_back(p, st["port"], started)
+        if away:
+            say(away)
+        return 1
+    with contextlib.suppress(OSError):             # make_backup tries once more, and says what stays
+        drop_scratch(p, work)                      # before the wait for the forge: it is as large as the backup
     n = sum(1 for r in (st.get("repos") or {}).values() if r.get("forge_id"))
     say(f"backup: {name} ({os.path.getsize(name) // 1024} KB, {n} copies), readable only by your account and this computer's administrators.")
     say("It holds the forge's own secrets, so keep it as private as the forge. Your GitHub keys are not in it.")
-    if not started:
-        say("problem: the forge's service did not start again after the backup; run setup to start it")
-        return 1
     st["last_backup"] = name
-    try:
-        door(p, st["port"], fresh=True)          # G8.7: another program took the port while the forge was stopped
-    except DoorShut as e:
-        say(str(e))
+    away = forge_not_back(p, st["port"], started)
+    if away:
+        say("That backup is made and whole: do not make it again for this.")
+        say(away)
         return 1
     return 0
+
+
+def forge_not_back(p, port, started):
+    """M279 (G7.13): after the forge was stopped for a moment and its service told to start: "" once the forge answers,
+    else what is so, with the one next step. The service manager's "started" is not an answer: it says so before the
+    forge listens. G8.7: another program that took the port meanwhile is said as that."""
+    if not started:
+        return ("problem: the forge's service did not start again, so the mirror stands still. The one next step: run "
+                "setup, which starts it and keeps every copy.")
+    seen = []
+    try:
+        if wait_forge(p, port, seconds=FIRST_START_WAIT, seen=seen):
+            return ""
+    except DoorShut as e:
+        return str(e)
+    read = seen[0] if seen else forge_service_read(p)       # M329 (G6.60): the service manager's own read
+    if read[0] in STOPS_THE_WAIT:
+        again = "is not running" if read[0] == "ended" else "did not start again"
+        return (f"problem: the forge's service {again}, so the mirror stands still: {service_says(p, read)} "
+                "The one next step, once that is mended: run setup, which starts it and keeps every copy.")
+    return "problem: " + forge_not_up(p, port, FIRST_START_WAIT, read)
 
 
 def stopped_left_line(p):
@@ -6661,8 +7757,9 @@ def status_count_words(st, s):
 
 def backup_wrong(path):
     """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
-    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of three
-    answers with why: "not there", "could not be read" (with the system's words) or "not a backup"."""
+    (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of four
+    answers with why: "not there", "cut short" (M282: it ends before its end, or is damaged), "could not be read"
+    (with the system's words) or "not a backup"."""
     try:
         with tarfile.open(path) as tf:
             files = {m.name for m in tf.getmembers() if m.isfile()}
@@ -6670,7 +7767,9 @@ def backup_wrong(path):
         return "not there", ""
     except tarfile.TarError:
         return "not a backup", ""
-    except (OSError, EOFError) as e:
+    except (EOFError, zlib.error) as e:
+        return "cut short", str(e) or type(e).__name__
+    except OSError as e:
         return "could not be read", getattr(e, "strerror", None) or str(e) or type(e).__name__
     if {"gitea-dump.tar.gz", "skill/state.json"} <= files:
         return None, ""
@@ -6709,6 +7808,10 @@ def setup_from(p, args):
         say(f"There is no file at {shown}{note}. Nothing was changed. Name the file this skill's own backup command "
             "made.")
         return 2
+    if wrong == "cut short":
+        say(f"{shown}{note} is only a part of a file, or is damaged ({why}), so nothing can be restored from it. Nothing "
+            "was changed. Name another backup: an older one, say.")
+        return 2
     if wrong == "could not be read":
         say(f"{shown}{note} could not be read ({why}). Nothing was changed. Make it readable by this account (or copy "
             f"it to a folder of yours), then run setup --from again with it{setup_with(drop=('--from',), lead=', and with')}.")
@@ -6732,7 +7835,8 @@ def setup_from(p, args):
     claim(p["conf"], "dir")
     # M277 (G7.11): the mark that a restore began here, kept whole before the first write into the forge's folder and
     # dropped by the save that ends it, the one that puts the port in. While it stands, --from may run again.
-    begun = {"made_folders": had.get("made_folders") or [], "restoring": {"file": os.path.basename(src), "at": now_utc()}}
+    begun = {"made_folders": had.get("made_folders") or [],
+             "restoring": {"file": os.path.basename(src), "path": src, "at": now_utc()}}
     record_made_folders(p, begun, made)
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
@@ -6741,6 +7845,11 @@ def setup_from(p, args):
         old_st = load_json(os.path.join(work, "skill", "state.json"), None)
         if not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
             # M95: this is after the first writes, so what stays is said, never "Nothing was changed"
+            # M280: this run restored nothing and says so: its mark goes, and one that stood before it stands again
+            begun.pop("restoring")
+            if isinstance(had.get("restoring"), dict):
+                begun["restoring"] = had["restoring"]
+            save_state(p, begun)
             say("The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
                 "this skill and nothing was restored from it. Name another file this skill's own backup command made. "
                 "What setup made here by then, its folders and the forge's program, stays and is used by the next "
@@ -6748,6 +7857,8 @@ def setup_from(p, args):
             return 1
         dump = os.path.join(work, "dump")
         os.makedirs(dump)
+        with tarfile.open(os.path.join(work, "gitea-dump.tar.gz")) as tf:
+            in_file = read_dump(tf)[1]
         safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
         f = p["forge"]
         os.makedirs(f, mode=0o700, exist_ok=True)
@@ -6791,17 +7902,21 @@ def setup_from(p, args):
               restored_at=now_utc(), made_folders=begun["made_folders"])
     st.pop("keys", None)
     st.pop("restoring", None)
-    save_state(p, st)
     here = os.path.abspath(__file__)
     if os.path.abspath(p["script"]) != here:
-        copy_whole(here, p["script"])
+        record_origin(st, here)                     # M271: this computer's, never the one the backup came from
+    save_state(p, st)
+    if os.path.abspath(p["script"]) != here:
+        with made_lock(p):
+            copy_whole(here, p["script"])
+    not_back = names_not_back(p, in_file)                # read before the forge runs, on the disk itself
     ok, why = install_service(p)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
     # M88 (G7.4, rule 24): what restore says is what it read. The person acts on these lines after losing a
     # computer, so "back" and "runs" are said only when the forge itself answered and held the copies.
-    shut = None
+    shut, seen = None, []
     try:
-        up = ok and wait_forge(p, port, seconds=SETUP_WAIT)
+        up = ok and wait_forge(p, port, seconds=SETUP_WAIT, seen=seen)
     except DoorShut as e:
         up, shut = False, e
     ids = [r["forge_id"] for r in (st.get("repos") or {}).values() if r.get("forge_id")]
@@ -6816,9 +7931,11 @@ def setup_from(p, args):
                 held += forge.by_id(rid) is not None
             except CouldNotRead:
                 unread += 1
+        dark = sum(1 for _, _, said in not_back if said)
+        part = len(not_back) - dark
         if held == n:
-            say(f"Restored from {name}: {n} copies are back, on http://127.0.0.1:{port}/ (this computer only), "
-                "counted in the forge itself.")
+            say(f"Restored from {name}: {n} copies are back" + (f", {part} of them not whole" if part else "")
+                + (f", {dark} of them not read" if dark else "") + f", on http://127.0.0.1:{port}/ (this computer only), counted in the forge itself.")
         else:
             say(f"Restored from {name}: the forge holds {held} of the {n} copies in the restored record"
                 + (f", and {unread} could not be read" if unread else "") + f", on http://127.0.0.1:{port}/ (this "
@@ -6831,6 +7948,13 @@ def setup_from(p, args):
     else:
         say(f"Restored from {name}: {n} copies are in the restored data; the forge has not answered, so they are not "
             "counted there yet.")
+    whose = {str(r.get("forge_name")).lower() + ".git": r.get("full_name") for r in (st.get("repos") or {}).values()}
+    for repo, wrong, said in not_back:
+        shown, so = shown_one(whose.get(repo.split("/", 1)[1]) or repo[:-len(".git")])
+        if said:
+            say(NAMES_UNREAD.format(name=shown + so, said=said))
+        else:
+            say(not_as_listed_line(wrong, NOT_BACK.replace("{name}", (shown + so).replace("{", "{{").replace("}", "}}"))))
     say(RESTORED_NO_KEYS.format(owners=owners))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
@@ -6838,8 +7962,12 @@ def setup_from(p, args):
         say(stopped_left_line(p))
     elif up:
         say("The forge runs as your own service.")
-    else:
-        say(not_answering_yet(p, port, SETUP_WAIT))
+    else:                                           # M329 (G6.60): from the service manager's own read, as setup
+        ok = False                                  # never "After a restart it starts by itself" while not answering
+        read = seen[0] if seen else forge_service_read(p)
+        say(forge_not_up(p, port, SETUP_WAIT, read))
+        if read[0] in STOPS_THE_WAIT:
+            say(stopped_left_line(p))
     if timer_why:
         ok = False
         say(f"The sync's timer is not on, so nothing is copied until it is: {timer_why}")
@@ -6854,7 +7982,10 @@ def setup_from(p, args):
         say("After a restart it starts by itself.")
     if note:
         say(note)
-    return 0 if up and held == n else 1       # 1: the forge did not answer, or it does not hold every copy
+    for line in open_folders(p, close=True):        # M330 (G7.19): the skill's own folders closed as setup closes them
+        say(line)
+    # 1: the forge did not answer, or it does not hold every copy, or a copy is not as the backup has it or not read
+    return 0 if up and held == n and not not_back else 1
 
 
 # ---------------------------------------------------------------- G9 upgrades and uninstall
@@ -6875,11 +8006,117 @@ def not_answering_yet(p, port, waited):
             f"own words are the last lines of {os.path.join(p['forge'], 'log', 'gitea.log')}.")
 
 
-def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status"):
+# M329 (G6.60): what systemd is asked of the forge's service. RECORDED on systemd 255 (2026-12-16, units of the
+# maintainer's own account; tests/systemd-show): each answers code 0 with these six, and a service that is not there
+# answers code 0 too, with LoadState=not-found.
+SERVICE_READ = ("ActiveState", "SubState", "NRestarts", "Result", "ExecMainStatus", "LoadState")
+STOPS_THE_WAIT = ("failed", "absent", "ended")
+
+
+def forge_service_read(p, target=None):
+    """M329 (G6.60): the service manager's own read of the forge's service, never the start's code alone: under
+    Restart=on-failure (systemd) and KeepAlive (launchd) a forge that cannot start is started again and again, and the
+    start that asked for it ends 0. (answer, words): 'running'; 'failed'; 'absent' (the manager holds no such service);
+    'ended' (systemd: inactive after the start, whatever its result; launchd: not running, its last exit code 0): a forge
+    that ends at once never ran for the person;
+    'starting' (neither yet, such as a start still in progress: the wait goes on); 'unread' (the read itself failed or
+    ran past its limit). Running is decided first, so a forge that failed once and runs now reads running. words: what
+    the manager said, in its own terms. target: the unit or the launchd domain/label read instead (a real-Mac proof)."""
+    if system()[0] == "darwin":
+        return launchd_job_state(target or f"gui/{os.getuid()}/{LAUNCHD_LABEL}")
+    unit = target or SERVICE
+    try:
+        out = run(["systemctl", "--user", "show", unit, *[x for k in SERVICE_READ for x in ("-p", k)]],
+                  timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unread", f"systemctl --user show did not answer in {BUS_WAIT} s"
+    v = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x)
+    if out.returncode != 0 or any(k not in v for k in SERVICE_READ):
+        said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
+        return "unread", f"systemctl --user show answered code {out.returncode}" + (f": {said[0]}" if said else "")
+    a, sub = v["ActiveState"].strip(), v["SubState"].strip()
+    if a == "active" and sub == "running":
+        return "running", f"it is {a} ({sub})"
+    if v["LoadState"].strip() == "not-found":
+        return "absent", "it holds no such service"
+    if a == "inactive":                             # by the maintainer's ruling of 2026-12-16: it ended
+        return "ended", f"it ended (result: {v['Result'].strip()}), its last exit code {v['ExecMainStatus'].strip()}"
+    words = (f"it is {a} ({sub}), its result {v['Result'].strip()}, started again {v['NRestarts'].strip()} time(s), "
+             f"its last exit code {v['ExecMainStatus'].strip()}")
+    if a == "failed" or sub == "auto-restart" or v["Result"].strip() != "success":
+        return "failed", words
+    return "starting", words
+
+
+def launchd_job_state(target):
+    """M329 (G6.60) on a Mac: launchctl print's own lines for the forge's job, read at their first level only."""
+    try:
+        out = run(["launchctl", "print", target], timeout=LAUNCHCTL_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unread", f"launchctl print did not answer in {LAUNCHCTL_WAIT} s"
+    if out.returncode == 113:                       # the family's rule 24: no such job
+        return "absent", "it holds no such job"
+    top = {}
+    for line in out.stdout.split("\n"):
+        if line.startswith("\t") and not line.startswith("\t\t") and " = " in line:
+            k, v = line[1:].split(" = ", 1)
+            top.setdefault(k.strip(), v.strip())
+    if out.returncode != 0 or "state" not in top:
+        said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
+        return "unread", f"launchctl print answered code {out.returncode}" + (f": {said[0]}" if said else "")
+    if top["state"] == "running":
+        return "running", "it is running"
+    last = top.get("last exit code", "")
+    words = f"it is {top['state']}" + (f", its last exit code {last}" if last else "") + (
+        f", run {top['runs']} time(s)" if "runs" in top else "")
+    code = last.split(" ", 1)[0]
+    if code.lstrip("-").isdecimal() and int(code) != 0:
+        return "failed", words
+    if code.isdecimal() and top["state"] == "not running":     # by the maintainer's ruling of 2026-12-16: it ended
+        return "ended", "it ended, its last exit code 0" + (f", run {top['runs']} time(s)" if "runs" in top else "")
+    return "starting", words
+
+
+def service_log_step(p):
+    """Where the service manager keeps the forge's start's own words."""
+    if system()[0] == "darwin":
+        return f"the last lines of {os.path.join(p['forge'], 'log', 'launchd.log')}"
+    return f"journalctl --user -u {SERVICE} -n 20 --no-pager"
+
+
+def service_says(p, read):
+    """M329 (G6.60): the service manager's read, in its own terms, and where its start's own words are."""
+    who = "launchd" if system()[0] == "darwin" else "systemd"
+    return f"{who} says {read[1]}. Its own words: {service_log_step(p)}."
+
+
+def service_not_up(read):
+    """M329 (G6.60): a service that ended is said as not running, never as one that did not start."""
+    return "is not running" if read[0] == "ended" else "did not start"
+
+
+def forge_not_up(p, port, waited, read):
+    """M329 (G6.60): what is said after a wait the forge did not answer, from the service manager's own read."""
+    answer, words = read
+    who = "launchd" if system()[0] == "darwin" else "systemd"
+    if answer == "running":
+        return not_answering_yet(p, port, waited)
+    if answer in STOPS_THE_WAIT:
+        return f"The forge's service {service_not_up(read)}: {service_says(p, read)}"
+    if answer == "starting":
+        return (f"The forge's service has not started yet: {who} says {words}, after {waited} s. Run status in 5 "
+                f"minutes; if it still has not started, its own words are in {service_log_step(p)}.")
+    return (f"Whether the forge's service runs could not be read ({words}), and the forge did not answer on "
+            f"http://127.0.0.1:{port}/ after {waited} s. Run status in 5 minutes.")
+
+
+def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status", seen=None):
     """G1.9, G8.7: the forge is up only when the door reads it as ours AND its health check answers. Another
-    program on the port stops the wait at once (DoorShut); a door that stays unread to the end is said as that."""
+    program on the port stops the wait at once (DoorShut); a door that stays unread to the end is said as that.
+    M329 (G6.60): with `seen`, a list, the service manager's read of the forge's service is taken every 5 s and once
+    more at the end; one that says failed or absent ends the wait at once. `seen` then holds the last read."""
     shut = None
-    for _ in range(seconds * 2):
+    for i in range(seconds * 2):
         try:
             if door(p, port, fresh=True, again=again) == "mine":
                 with forge_opener().open(f"http://127.0.0.1:{port}/api/healthz", timeout=2):
@@ -6891,7 +8128,15 @@ def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status"):
             shut = e
         except (urllib.error.URLError, OSError):
             pass
+        if seen is not None and i % 10 == 9:
+            seen[:] = [forge_service_read(p)]
+            if seen[0][0] in STOPS_THE_WAIT:
+                return False
         time.sleep(0.5)
+    if seen is not None:
+        seen[:] = [forge_service_read(p)]
+        if seen[0][0] in STOPS_THE_WAIT:
+            return False
     if shut:
         raise shut
     return False
@@ -6923,14 +8168,182 @@ def wait_stopped(p, port, seconds=30):
     return kind
 
 
+def rollback_dir(p):
+    return os.path.join(p["data"], "upgrade-rollback")
+
+
+SQLITE_LEFT = ("-journal", "-wal", "-shm")       # what SQLite keeps beside a database while a write is not ended
+
+
+def sqlite_left(db):
+    """What SQLite left of an unfinished write beside the database at `db`: [(file, "")] for each that is there, and
+    (file, the error's class) for one whose presence could not be read. A name that is not there is in no list."""
+    out = []
+    for end in SQLITE_LEFT:
+        try:
+            os.lstat(db + end)
+            out.append((db + end, ""))
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            out.append((db + end, type(e).__name__))
+    return out
+
+
+def move_aside_sqlite_left(db):
+    """M260 (G9.28): before another database is written at `db`, what SQLite left of an unfinished write beside it is
+    moved aside, in the same folder, never deleted: it belongs to the database that was there, and SQLite would apply
+    it to the one that comes (SQLite's "How To Corrupt An SQLite Database File", 1.4). Three answers for each: not
+    there, moved, or not read or not moved; on the last what was moved goes back. Returns ([new places], why or "")."""
+    moved, stamp = [], now_utc().replace(":", "").replace("-", "")
+    for f, why in sqlite_left(db):
+        to = f"{f}.moved-aside-{stamp}"
+        if why:
+            why = f"whether {f} lies beside the forge's database could not be read ({why})"
+        elif os.path.lexists(to):
+            why = f"{f} lies beside the forge's database and could not be moved aside ({to} is there already)"
+        else:
+            try:
+                os.rename(f, to)
+                moved.append((f, to))
+                continue
+            except OSError as e:
+                why = f"{f} lies beside the forge's database and could not be moved aside ({type(e).__name__})"
+        for old, new in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.rename(new, old)
+        return [], why
+    return [to for _, to in moved], ""
+
+
+def put_back_whole(kept, home):
+    """M103 with M283: a file kept before the upgrade put back in one rename, so a disk that fills in the middle never
+    leaves half a database in its place. With no room for a second copy the kept file itself is moved there, which
+    needs none; one that was moved by an earlier try is there already."""
+    if not os.path.lexists(kept) and os.path.lexists(home):
+        return
+    part = home + ".way-back"
+    try:
+        shutil.copy2(kept, part)
+        os.replace(part, home)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        os.replace(kept, home)
+
+
+def way_back(p, st):
+    """M103 (G9.1): after an upgrade that failed, the old forge, its settings file and its database as it was are put
+    back, and only once the stop wait says the forge has stopped (wait_stopped's own rule: no listener on the port and
+    no process of ours): a forge that still runs would have the old database written under it. Anything else copies
+    nothing, keeps the copy made before the upgrade and the mark in the state, and ends on the one next step;
+    upgrade-forge, run again, comes back here first. True when the forge is as it was before the upgrade."""
+    b, rollback = st["way_back"], rollback_dir(p)
+    failed = f"The upgrade to Gitea {b['to']} failed: {b['why']}. "
+    backup = f" The backup is at {st.get('last_backup')}."
+    service(p, "stop")
+    gone = wait_stopped(p, st["port"])
+    db = os.path.join(p["forge"], "data", "gitea.db")
+    aside, left = move_aside_sqlite_left(db) if gone == "stopped" else ([], "")
+    if gone != "stopped" or left:
+        seen, first = (left, "let this account move that file, or move it out of that folder yourself, and keep it; "
+                       "then ") if left else {
+            "running": ("the forge was told to stop, and still ran at the end of the wait", ""),
+            "other": (f"the forge has stopped, and another program holds its port 127.0.0.1:{st['port']}",
+                      "end that program, or give it another port; then "),
+        }.get(gone, ("whether the forge has stopped could not be read", ""))
+        say(f"{failed}The way back to Gitea {b['from']} is not made yet: {seen}. Nothing was copied back, and the "
+            f"database and the settings file as they were before the upgrade are kept in {rollback}. Until the way "
+            f"back is made, sync, go, setup and backup do nothing.{backup} The one next step: {first}run upgrade-forge "
+            f"again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
+        return False
+    for kept, home in ((os.path.join(rollback, "app.ini"), p["app_ini"]), (os.path.join(rollback, "gitea.db"), db)):
+        put_back_whole(kept, home)
+    if aside:
+        say("The new forge had left a write to its database unfinished. What it left is not the old database's, so it "
+            f"was moved aside before that was put back, and is kept: {', '.join(aside)}")
+    st["gitea"] = b["from"]
+    del st["way_back"]
+    unsaved = state_kept(p, st)
+    if unsaved:
+        # M283: the state on the disk names the new forge still, which would change the old database again: no start
+        st["way_back"] = b
+        say(f"{failed}The way back to Gitea {b['from']} is not finished: the database and the settings file as they were "
+            f"before the upgrade are back in their place, and {unsaved}; after that, run upgrade-forge again, which "
+            f"finishes the way back: {own_command(p, 'upgrade-forge')} Until then the forge stays stopped.{backup}")
+        return False
+    service(p, "start")
+    try:
+        back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
+    except DoorShut:
+        back = False
+    say(failed + (f"The old forge, Gitea {b['from']}, is back with its database as it was before."
+                  if back else f"The old forge, Gitea {b['from']}, was put back but does not answer yet; run status.")
+        + backup)
+    return True
+
+
+def way_back_owed(p, st):
+    """M259 (G9.27): the words while an upgrade's way back is not made yet, or None."""
+    b = st.get("way_back")
+    return b and (f"the upgrade of the forge from Gitea {b['from']} to {b['to']} failed, and the way back is not made "
+                  f"yet; the database as it was before the upgrade is kept in {rollback_dir(p)}. The one next step: run "
+                  f"upgrade-forge again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
+
+
+def drop_old_copy(p):
+    """The folder the copy for the way back was kept in goes; one that stays is taken by the next upgrade (M267),
+    which says why when it cannot. M300: never through a mount."""
+    with contextlib.suppress(OSError):
+        rmtree_whole_path(rollback_dir(p))
+
+
+def old_copy_stays(p):
+    """M267 (G9.33): the folder an earlier upgrade kept its copy in is taken away and read gone, while the forge still
+    runs: None, or why the upgrade stops. No way back is owed here, so nothing needs that copy."""
+    d, did, rest = rollback_dir(p), "read", ""
+    try:
+        there = os.lstat(d)
+        did = "removed"
+        if stat.S_ISDIR(there.st_mode):
+            rest = "Nothing needs that old copy. "
+            no_mount_inside(d)
+            rest = "Nothing needs that old copy, and part of it may be gone already. "
+            rmtree_whole_path(d)
+            os.lstat(d)
+            at, why, step = d, "it is still there after the removal", "this computer's administrator finds why"
+        else:
+            at, why, step = d, "it is not a folder, so it is not what the skill made there", "move it away: it is yours"
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        at, why, step = refusal_words(p, e)
+    return (f"The folder an earlier upgrade kept its copy in could not be {did}: {shown_as_is(d)}. Why: "
+            f"{shown_as_is(at)}: {why}. So the forge was not stopped and nothing was upgraded. "
+            f"{rest}The one next step: {step}. Then run upgrade-forge again: {own_command(p, 'upgrade-forge')}")
+
+
 def cmd_upgrade_forge(args):
     """G9.1: only to the version this release pins; a backup first; the binary checksum-checked; started and
-    checked; on any failure the old binary and the database as it was are put back."""
+    checked; on any failure the old binary and the database as it was are put back (way_back)."""
     p = paths()
     st = load_state(p)
     if not st.get("port"):
-        say("Run setup first.")
+        say(set_up_first(p, st))
         return 2
+    if st.get("way_back"):                          # M103: an upgrade's way back comes before anything else
+        ok, why = take_lock(p)
+        if not ok:
+            say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
+            return 3
+        try:
+            if way_back(p, st):
+                drop_old_copy(p)
+        finally:
+            drop_lock(p)
+        return 1
     cur, new = st.get("gitea") or GITEA_VERSION, GITEA_VERSION
     if vt(cur) == vt(new):
         say(f"The forge runs Gitea {cur}, the version this release pins. Nothing to do.")
@@ -6944,17 +8357,29 @@ def cmd_upgrade_forge(args):
     except DoorShut as e:
         say(str(e) + " Nothing was upgraded.")
         return 1
-    ok, why = take_lock(p)
+    try:
+        ok, why = take_lock(p)
+    except OSError as e:                           # M282: not one byte free
+        say(not_written(e, p["data"]) + " Nothing was upgraded.")
+        return 1
     if not ok:
         say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
         return 3
-    rollback = os.path.join(p["data"], "upgrade-rollback")
+    rollback = rollback_dir(p)
     try:
+        old_copy = old_copy_stays(p)                # M267: before the backup, whose own stop is the first one
+        if old_copy:
+            say(old_copy)
+            return 1
         say(f"upgrade-forge: Gitea {cur} to {new}. First, a backup.")
-        claim(os.path.join(p["data"], "backups"), "tree:other")
+        try:
+            claim(os.path.join(p["data"], "backups"), "tree:other")
+        except OSError as e:
+            say(not_written(e, p["data"]) + " Nothing was upgraded.")
+            return 1
         if make_backup(p, st, os.path.join(p["data"], "backups")) != 0:
-            say("The backup failed, so the forge was not touched. Run upgrade-forge again once the backup's "
-                "reason above is dealt with; it makes the backup first.")
+            say("So the forge was not upgraded: its program and its data are as they were. Run upgrade-forge again once "
+                "what is said above is dealt with; it makes a backup of its own first.")
             return 1
         save_state(p, st)
         try:
@@ -6975,19 +8400,44 @@ def cmd_upgrade_forge(args):
                 "upgrade-forge again.")
             return 1
         if gone != "stopped":
-            service(p, "start")
+            started = service(p, "start")
             say("The forge did not stop, so it was not upgraded. Run upgrade-forge again; if the forge still does "
                 "not stop, run status." if gone == "running" else
                 f"Who holds the forge's port 127.0.0.1:{st['port']} could not be read after the forge was told to "
                 "stop, so it was not upgraded. Run upgrade-forge again.")
+            away = forge_not_back(p, st["port"], started)
+            if away:
+                say(away)
             return 1
-        shutil.rmtree(rollback, ignore_errors=True)
-        os.makedirs(rollback, mode=0o700)
-        claim(rollback, "tree:other")
         db = os.path.join(p["forge"], "data", "gitea.db")
+        left = sqlite_left(db)
+        if left:                # M261 (G9.29): SQLite has not finished with this database; a copy of it could be unsound
+            service(p, "start")
+            try:
+                back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
+            except DoorShut:
+                back = False
+            there, unread = [f for f, e in left if not e], [f"{f} ({e})" for f, e in left if e]
+            say("The forge was not upgraded: " + "; and ".join(
+                    ([f"beside its database lies {', '.join(there)}, what SQLite leaves of a write that was not ended, so "
+                      "a copy of the database taken now could be unsound"] if there else [])
+                    + ([f"whether SQLite left a write unended beside its database could not be read: {', '.join(unread)}"]
+                       if unread else []))
+                + ". The database was not copied, the new Gitea was not started, and what lies beside the "
+                  "database was left as it is. "
+                + (f"The forge, Gitea {cur}, was started again, so that SQLite can finish its own recovery. The one next "
+                   "step: run upgrade-forge again." if back else
+                   f"The forge, Gitea {cur}, was told to start again and does not answer yet. The one next step: run "
+                   "status."))
+            return 1
+        os.makedirs(rollback, mode=0o700)           # M267: the old one was read gone before the first stop
+        claim(rollback, "tree:other")
         shutil.copy2(db, os.path.join(rollback, "gitea.db"))
         shutil.copy2(p["app_ini"], os.path.join(rollback, "app.ini"))
+        # M103 with M283: the mark is saved before the new forge touches the database, while there is room for it: an
+        # upgrade cut off here, or a disk that fills, still has its way back, and the old forge's files are kept
         st["gitea"] = new
+        st["way_back"] = {"from": cur, "to": new, "why": "it was cut off before its end", "at": now_utc()}
         save_state(p, st)
         why = ""
         out = gitea(p, "migrate")
@@ -7006,29 +8456,19 @@ def cmd_upgrade_forge(args):
                 why = ("another program holds the forge's port" if e.kind == "other" else
                        "who holds the forge's port could not be read") + ", so nothing was sent to it"
         if why:
-            service(p, "stop")
-            wait_stopped(p, st["port"])
-            shutil.copy2(os.path.join(rollback, "gitea.db"), db)
-            shutil.copy2(os.path.join(rollback, "app.ini"), p["app_ini"])
-            st["gitea"] = cur
-            save_state(p, st)
-            service(p, "start")
-            try:
-                back = wait_forge(p, st["port"], seconds=FIRST_START_WAIT)
-            except DoorShut:
-                back = False
-            say(f"The upgrade to Gitea {new} failed: {why}. "
-                + (f"The old forge, Gitea {cur}, is back with its database as it was before."
-                   if back else f"The old forge, Gitea {cur}, was put back but does not answer yet; run status.")
-                + f" The backup is at {st.get('last_backup')}.")
+            st["way_back"] = {"from": cur, "to": new, "why": why, "at": now_utc()}
+            state_kept(p, st)                       # M283: on a full disk the mark saved above stands for it
+            way_back(p, st)
             return 1
+        del st["way_back"]
         st["upgraded"] = {"from": cur, "to": new, "at": now_utc(), "backup": st.get("last_backup")}
         save_state(p, st)
         old_bin = os.path.join(os.path.dirname(p["bin"]), f"gitea-{cur}")
         say(f"The forge runs Gitea {new} now. The backup made first is at {st.get('last_backup')}; "
             f"the old binary is kept at {old_bin} until uninstall.")
     finally:
-        shutil.rmtree(rollback, ignore_errors=True)
+        if not st.get("way_back"):                  # M103: the one copy the way back needs is never removed before it
+            drop_old_copy(p)
         drop_lock(p)
     return cmd_status(args)
 
@@ -7137,20 +8577,38 @@ def cmd_uninstall(args):
     # Rule 8: a sync that is running is a wait, said with what holds it, never a refusal of a person who wants to
     # leave. With no folder of the skill's left, nothing can be running, and no folder is made again.
     if os.path.exists(p["data"]):
-        ok, why = take_lock(p)
-        if not ok:
+        try:
+            ok, why = take_lock(p)
+        except OSError as e:                        # M283: a full disk holds no lock either; nothing was taken away yet
+            if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            say(full_stop_words(p, e, "uninstall") + " Nothing was taken away.")
+            return 1
+        if ok is False:
             holder = lock_holder(p)
-            say(f"Waiting: {lock_unread(why) or f'a sync is running (process {holder})'}; uninstall goes on as soon as "
-                f"it {'is gone' if lock_unread(why) else 'ends'}, for up to {UNINSTALL_WAIT // 60} minutes.")
+            say(f"Waiting: a sync is running (process {holder}); uninstall goes on as soon as it ends, for up to "
+                f"{UNINSTALL_WAIT // 60} minutes.")
             end = time.time() + UNINSTALL_WAIT
-            while not ok and time.time() < end:
+            while ok is False and time.time() < end:
                 time.sleep(2)
                 ok, why = take_lock(p)
-        if not ok:
-            say((f"Not now: {lock_unread(why)}. Nothing was removed. Then run uninstall again." if lock_unread(why) else
-                 f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
-                 "and nothing was removed. Run uninstall again once it has ended."))
+        if ok is None:
+            again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+            say(f"Not now: {why}; then run uninstall again. Nothing was removed. The command: {again}")
             return 3
+        if not ok:
+            say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
+                "and nothing was removed. Run uninstall again once it has ended.")
+            return 3
+    if args.delete_copies and not lost:
+        # M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
+        # cannot be moved
+        in_it = mount_stop(p, st) or not_the_mirrors_stop(p, st, False)
+        if in_it:
+            if os.path.exists(p["data"]):
+                drop_lock(p)
+            say(in_it)
+            return 1
     removed, linger_said, left_service, foreign, unreadable, kept, told = [], "", [], [], None, [], []
     refused, at = [], None               # M263: every removal the system refused, as its error; the one `stopped` names
     owners = {}                          # M180: what the owner read found not mine, by path
@@ -7267,6 +8725,15 @@ def cmd_uninstall(args):
                             f", and {'its file' if len(there) == 1 else 'their files'} " + " and ".join(there)
                             if there else ", with no file of it left"))
                         kept_files.update(there)
+            # M254 (G1.36): while a unit that runs keeps the forge up, systemd starts the forge again at once after a
+            # stop, and a read that fell between the two would say stopped: nothing is told off, nothing removed.
+            keepers = kept_up_by(SERVICE) if only is None or None in only else []
+            if keepers:
+                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                say(f"Not now: systemd names what keeps the forge up, and starts the forge again after every stop: "
+                    f"{', '.join(keepers)}. Nothing was stopped and nothing was removed.\nTo go on leaving: "
+                    f"{keepers_step(keepers)}\nThen run uninstall again: {again}")
+                return 3
             units = systemd_off(p, only) if only is None or only else []
             if any(answer != "stopped" for _, answer, _, _ in units):
                 said, no_bus = [], False
@@ -7293,6 +8760,23 @@ def cmd_uninstall(args):
                     continue                    # M150: named on its own below, and left byte for byte; M163: named
                 take_service_file(p, f, removed, left_service, refused)
             run(["systemctl", "--user", "daemon-reload"])
+            # M256 (G1.37): read once more before anything else goes; no copy goes under a forge that runs
+            started, stands = forge_off_again() if only is None or None in only else (False, "")
+            if stands:
+                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                say("Not now: " + ("something on this computer started the forge again after it was stopped, and "
+                                   if started else "") + stands + ". "
+                    + (f"Gone: {', '.join(removed)}. Nothing else was removed" if removed else "Nothing was removed")
+                    + ": the forge's program, the settings, the keys and every copy are where they were.\n"
+                    + ("To go on leaving: first find what starts the forge again (a service, a timer or a script on this "
+                       f"computer that is not the skill's) and take that off.\nThen run uninstall again: {again}" if started
+                       else f"To go on leaving: run uninstall again: {again}")
+                    + "\nTo have the mirror running as before instead, run setup again, which keeps every copy: "
+                    + setup_again(p))
+                return 3
+            if started:
+                say("Something on this computer started the forge again while uninstall took its service files. It was "
+                    "stopped again before anything else went.")
             # M163 and M186 (the maintainer's rulings of 11-26): one sentence of lingering for
             # every road, from uninstall_linger; what is left running as another copy's keeps lingering on, and the
             # record of it is kept for a later uninstall
@@ -7316,6 +8800,8 @@ def cmd_uninstall(args):
         if os.path.exists(p["data"]):
             drop_lock(p)
     n = len([r for r in (st.get("repos") or {}).values() if r.get("forge_id")])
+    here, away = copies_read(p, st)        # M303: read from the disk: the record's number is not what is there
+    there = n if here is None else len(here)
     rc = 0
     copies_here = os.path.isdir(p["forge"]) and bool(set(os.listdir(p["forge"])) & FORGE_NAMES)
     if args.delete_copies and os.path.exists(p["data"]) and unreadable and copies_on_disk(p) == 0:
@@ -7330,6 +8816,9 @@ def cmd_uninstall(args):
             f"made, and deletes none of them. That folder, with every copy in it, is still at {p['data']}, and it is "
             "yours now, as it is.")
         rc = 1
+    elif args.delete_copies and os.path.exists(p["data"]) and mount_stop(p, st):
+        say(mount_stop(p, st))
+        rc = 1
     elif args.delete_copies and copies_here:
         theirs = not_mine_in(p, [p["data"]])   # M180: read once, before the number is asked, so it is named first
         owners.update(theirs)
@@ -7337,14 +8826,28 @@ def cmd_uninstall(args):
             names, changed = named_ten(theirs)
             say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
-        say(f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Only "
-            "what the skill made goes; anything else in it stays where it is, and is named:")
+        made = upgrade_backups(p)
+        say((f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
+             if not away else
+             f"To delete the folder of copies ({p['data']}), type the number of copies in the skill's record, {n}. {len(away)} "
+             f"of them {'was' if len(away) == 1 else 'were'} not found in it now, and this does not delete "
+             f"{'that one' if len(away) == 1 else 'those'}: an uninstall that stopped part-way may have deleted "
+             f"{'it' if len(away) == 1 else 'them'} already, or {'it' if len(away) == 1 else 'they'} may still be on a folder "
+             "or disk that was mounted there. Every copy that is in it ") +
+            "goes, with everything inside it, also what was added to it in the forge, and so does the forge's own database, "
+            "with whatever was written there" + ("" if not made else ", and so does the backup upgrade-forge made"
+                                                 if made == 1 else f", and so do the {made} backups upgrade-forge made") + ":")
         put(sys.stdout, "> ")
         answer = sys.stdin.readline().strip()       # M255: the end of input is an answer too, and no number
-        if answer == str(n):
-            foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))   # read again: a file may
-            at, before = take_data(p, removed, f"the folder of copies ({n} copies)", f"{p['forge']}: the {n} "   # have
-                                   "copies (the forge's own folders in it)", foreign, theirs, refused)        # arrived
+        came = not_the_mirrors_stop(p, st, True) if answer == str(n) else ""     # M301: again, right before the delete:
+        if came:                                                                # something may have come while it waited
+            stopped, rc = came, 1
+        elif answer == str(n):
+            foreign = sorted(set(foreign) | set(not_ours(p, unread=refused)) | set(theirs))
+            # read again: a file may have arrived
+            at, before = take_data(p, removed, f"the folder of copies ({there} copies)",
+                                   f"{p['forge']}: " + (f"the {there} copies (the forge's own folders in it)" if there else
+                                                        "the forge's own folders in it"), foreign, theirs, refused)
             if at is not None:
                 stopped, rc = not_deleted_line(p, at, before, n), 1
             elif os.path.exists(p["data"]):
@@ -7368,7 +8871,8 @@ def cmd_uninstall(args):
     rc = 1 if stuck else rc
     uninstall_census(p, removed, linger_said, n, st, record, foreign, unreadable, left_service,
                      unread_service=limit, kept_jobs=kept, told_off=told, not_deleted=bool(rc and stopped),
-                     stays=stays, owners=owners, stuck=stuck,
+                     stays=stays, owners=owners, stuck=stuck, there=there,
+                     away="" if unreadable or rc and stopped else away_line(p, here or [], away),
                      flags=["--delete-copies"] if args.delete_copies else [])
     if unreadable and holds_mirror(p):     # M158: the way to go on, named once, last
         say(USE_FOLDER_STEP + setup_again(p, "--use-this-folder"))
@@ -7429,6 +8933,8 @@ def stuck_lines(p, stuck, flags=()):
 def refusal_words(p, e):
     """M179 and M263: for a removal the system refused: (the place, why, the one next step)."""
     at = os.path.abspath(e.filename) if isinstance(e.filename, str) else p["data"]
+    if isinstance(e, MountedInside):
+        return at, *e.why_and_step()
     if e.errno in (errno.EACCES, errno.EPERM):
         # unlinking a name, or taking a folder out, is refused by the folder that holds it; listing or entering
         # a folder, by that folder itself
@@ -7467,7 +8973,7 @@ def take_data(p, removed, what, copies_line, known=(), keep=(), refused=None):
             if rec_left is not None and not any(entry_there(k) is not False for k in rec_left
                                                 if k != os.path.abspath(p["data"])):
                 os.remove(os.path.join(p["data"], MADE_RECORD))
-            if not os.listdir(p["data"]):
+            if not os.listdir(p["data"]) and not mounted_on(p["data"]):
                 os.rmdir(p["data"])
         except OSError as e:
             failed.append(e)
@@ -7506,6 +9012,9 @@ def folder_stays_line(p, before):
     except OSError as e:
         return (f"{copies} The folder of copies stays at {p['data']}; what is in it could not be read "
                 f"({type(e).__name__}).")
+    if not names:
+        return (f"{copies} The folder of copies stays at {p['data']}, with nothing in it: another folder or disk is mounted "
+                "on it, and only who mounted it takes that off.")
     said, not_theirs, changed, others = [], "what is not the skill's", False, False
     for n in names:
         e = os.path.abspath(os.path.join(p["data"], n))
@@ -7604,15 +9113,103 @@ def remove_chain(e, keep):
     return held
 
 
+MOUNT_TABLE = "/proc/self/mountinfo"
+
+
+class MountedInside(OSError):
+    """M300: a tree that was not deleted, because another folder or disk is mounted inside it, or because where
+    something is mounted could not be read. `mounts`: the places, or None."""
+
+    def __init__(self, path, mounts):
+        super().__init__(errno.EBUSY, "another folder or disk is mounted inside it", path)
+        self.mounts = mounts
+
+    def why_and_step(self):
+        if self.mounts is None:
+            return ("whether another folder or disk is mounted inside it could not be read, so nothing in it was "
+                    "deleted", "this computer's administrator finds why this computer's list of mounts cannot be read")
+        shown = ", ".join(shown_as_is(m) for m in self.mounts)
+        off = [f"sudo umount {shlex.quote(m)}" for m in reversed(self.mounts) if shows_as_is(m)]
+        why = (f"another folder or disk is mounted inside it, at {shown}, and what is in there is not the skill's to "
+               "delete, so nothing in it was deleted")
+        return why, ("unmount it: " + "; then ".join(off) if len(off) == len(self.mounts) else
+                     "this computer's administrator unmounts it")
+
+
+def mounts_inside(folder):
+    """M300 (G9.36; the family's rule 65): every place strictly inside `folder` where another folder or disk is
+    mounted, sorted; [] for none; None when that could not be read. On Linux from the system's own table, since a
+    folder of the SAME disk mounted there has no other device number; elsewhere by the device number of each folder
+    against the one that holds it."""
+    if sys.platform.startswith("linux"):
+        try:
+            top, found = os.path.realpath(folder), []
+            with open(MOUNT_TABLE, "rb") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) < 10 or b"-" not in parts[6:]:     # not the table proc(5) describes
+                        return None
+                    at = os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), parts[4]))
+                    if inside(at, top):
+                        found.append(os.path.join(os.path.abspath(folder), os.path.relpath(at, top)))
+        except OSError:
+            return None
+        return sorted(set(found))
+    # Ruled 2026-12-14: a folder this account cannot enter, `folder` itself too, is not "could not be read" here.
+    # Nothing in it can be deleted either (the removal lists and enters a folder by the same calls), so the removal
+    # stops there and names it with the system's reason, in the words it uses on Linux. The walk goes on past it.
+    top, found = os.path.abspath(folder), []
+    try:
+        dev = {top: os.lstat(top).st_dev}
+    except OSError:
+        return []
+    for root, dirs, _ in os.walk(top):          # a folder it cannot list: os.walk leaves it, as the removal stops at it
+        keep = []
+        for n in dirs:
+            e = os.path.join(root, n)
+            try:
+                dev[e] = os.lstat(e).st_dev
+            except OSError:
+                continue
+            if dev[e] != dev[root]:
+                found.append(e)
+            else:
+                keep.append(n)
+        dirs[:] = keep
+    return sorted(found)
+
+
+def mounted_on(folder):
+    """M300: whether another folder or disk is mounted on `folder` itself: the person's own choice for the mirror's
+    place, so what the skill made in it goes, and the place stays. A read that failed is not a yes."""
+    folder = os.path.realpath(folder)
+    return folder in (mounts_inside(os.path.dirname(folder)) or [])
+
+
+def no_mount_inside(path):
+    """M300: asked right before each delete of a whole tree: MountedInside is raised, and nothing of it goes, unless
+    the read says that nothing is mounted in there."""
+    found = mounts_inside(path)
+    if found or found is None:
+        raise MountedInside(path, found)
+
+
 def rmtree_whole_path(path):
     """M179: shutil.rmtree, stopping at the first refusal with that error, its file name the whole path of what was
     refused (seen 2026-11-26 on Python 3.12: rmtree's own error names it relative to the folder it was in, so a line
-    built from it named the working directory)."""
+    built from it named the working directory). M309: the first refusal stays the one said, on every Python (seen
+    2026-12-14: Python 3.12.13, 3.13.13 and 3.14.5 call the hook a second time, for the folder that held the refused
+    file, after the hook had raised, with the error the hook raised and its file name changed to that folder; so the
+    words named the one above it). What the first refusal said is kept as values, and each call raises it anew."""
+    first = []
     def stop(func, at, exc):
-        e = exc if isinstance(exc, BaseException) else exc[1]
-        if isinstance(e, OSError) and e.errno is not None:
-            raise OSError(e.errno, e.strerror, at) from None
-        raise e
+        if not first:
+            e = exc if isinstance(exc, BaseException) else exc[1]
+            first.append((e.errno, e.strerror, at) if isinstance(e, OSError) and e.errno is not None else e)
+        if isinstance(first[0], tuple):
+            raise OSError(*first[0]) from None
+        raise first[0]
+    no_mount_inside(path)
     if sys.version_info >= (3, 12):
         shutil.rmtree(path, onexc=stop)
     else:
@@ -7629,6 +9226,203 @@ def copies_on_disk(p):
                    for x in os.listdir(o) if x.endswith(".git") and os.path.isfile(os.path.join(o, x, "HEAD")))
     except OSError:
         return None
+
+
+def copies_read(p, st):
+    """M303 (G9.39): the copies the state counts, each looked for on the disk now: ([(its name on GitHub, its folder), ...]
+    of those that are there, the same of those that are not), under the name the forge keeps it by or the one it was moved
+    aside to; (None, None) when that could not be read. The state's number alone says nothing of what is there: the disk
+    that held the copies may be off."""
+    ours = os.path.join(p["forge"], "data", "gitea-repositories", MIRROR_USER)
+    here, away = [], []
+    try:
+        try:
+            names = set(os.listdir(ours))
+        except (FileNotFoundError, NotADirectoryError):
+            names = set()
+        for gid, r in sorted((st.get("repos") or {}).items()):
+            if not (isinstance(r, dict) and r.get("forge_id")):
+                continue
+            full = r.get("full_name") or ""
+            stems = [x.lower() for x in (r.get("forge_name"), copy_name(full) if "/" in full else None) if x]
+            found = ""
+            for n in [x + ".git" for x in stems] + sorted(x for x in names if x.endswith(f"--was-{gid}.git")):
+                if n in names and not found:
+                    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                        os.lstat(os.path.join(ours, n, "HEAD"))
+                        found = n
+            (here if found else away).append((full or (stems or [str(gid)])[0],
+                                              os.path.join(ours, found or (stems or [str(gid)])[0] + ".git")))
+    except OSError:
+        return None, None
+    return here, away
+
+
+def copies_word(n):
+    return f"{n} {'copy' if n == 1 else 'copies'}"
+
+
+def named_folders(p, some):
+    """M303: where copies lie, for a person who looks for them on a disk of theirs: from the owner's folder on."""
+    top = os.path.join(p["forge"], "data", "gitea-repositories")
+    names = [os.path.relpath(f, top) for _, f in some[:10]]
+    return (", ".join(shown_as_is(x) for x in names) + (f", and {len(some) - 10} more" if len(some) > 10 else "")
+            + ("" if all(shows_as_is(x) for x in names) else f" ({SHOWN_CHANGED})"))
+
+
+def away_line(p, here, away):
+    """M303: the copies the state counts that were not found, never said to be gone or deleted; "" when there are none."""
+    if not away:
+        return ""
+    n = len(away)
+    return (f"Not found here now, and not touched by this: {n} of the {copies_word(n + len(here))} in the skill's record. "
+            f"If an uninstall before this one stopped part-way, that one may have deleted {'it' if n == 1 else 'them'}. If not, "
+            f"{'it' if n == 1 else 'they'} may still be on a folder or disk that was mounted in the folder of copies and is "
+            f"unmounted now; look there before you take {'it' if n == 1 else 'them'} for gone. To have "
+            f"{'it' if n == 1 else 'them'} gone, delete {'it' if n == 1 else 'them'} there yourself, as any folder of yours: "
+            f"{named_folders(p, away)}.")
+
+
+def mount_stop(p, st):
+    """M300: the words that stop a delete of the copies before the number is asked, when another folder or disk is mounted
+    inside the folder of copies or that could not be read; "" when nothing is. M303: copies that lie in what is mounted
+    are said to be there, to stay there, and how they go."""
+    found = mounts_inside(p["data"]) if os.path.exists(p["data"]) else []
+    if found == []:
+        return ""
+    why, step = MountedInside(p["data"], found).why_and_step()
+    on_it = [(x, f) for x, f in copies_read(p, st)[0] or [] if any(f == m or inside(f, m) for m in found or [])]
+    k = len(on_it)
+    if k:
+        why = (f"another folder or disk is mounted inside it, at {', '.join(shown_as_is(m) for m in found)}, and "
+               f"{copies_word(k)} of your projects {'lies' if k == 1 else 'lie'} in there, so nothing in it was deleted. "
+               f"{'That copy stays' if k == 1 else 'Those copies stay'} on that folder or disk when it is unmounted; to have "
+               f"{'it' if k == 1 else 'them'} gone too, delete {'it' if k == 1 else 'them'} there yourself, as any folder of "
+               f"yours: {named_folders(p, on_it)}")
+    return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. "
+            + ("" if found is None else "If you made that folder yourself, move it out of the mirror's folder then, with "
+               "what is in it. ")
+            + "After that, run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
+
+
+BACKUP_NAME = re.compile(r"windstorm-mirror-backup-\d{8}T\d{6}Z\.tar\.gz(\.part)?")     # make_backup's own names
+
+
+def upgrade_backups(p):
+    """M301: how many backups upgrade-forge keeps in the skill's own folder: they go with the copies, so the question
+    says so. 0 where upgrade-forge made no such folder, and where it cannot be read (then the look has stopped it)."""
+    d = os.path.join(os.path.abspath(p["data"]), "backups")
+    try:
+        return len([n for n in os.listdir(d) if BACKUP_NAME.fullmatch(n)]) if (
+            (read_made(p)[0] or {}).get(d) == "tree:other") else 0
+    except OSError:
+        return 0
+
+
+def not_the_mirrors(p, st):
+    """M301 (G9.37): what stands in the folders a delete of the copies takes whole, the forge's and the two upgrade-forge
+    makes, and was not made by the mirror as far as it knows: a name that neither stock Gitea, nor git, nor this tool puts
+    in one of those two, in the forge's data folder, its settings or its log folder, the folder of the projects, the
+    folder of the copies or the top of one copy; and each project that is none of the copies the state counts (so the
+    number asked for leaves out nothing that goes), under whatever account it stands.
+    Gives ([(path, kind)], [the errors of the folders that could not be read]); kind is "project" or "other". Below the top of a copy nothing is looked at: what is
+    put there goes with the copy, and the question says so."""
+    found, unread = [], []
+    top = os.path.join(p["forge"], "data", "gitea-repositories")
+    ours = os.path.join(top, MIRROR_USER)
+    counted = {str(g): r for g, r in (st.get("repos") or {}).items() if isinstance(r, dict) and r.get("forge_id")}
+    known = {n.lower() for r in counted.values() for n in (r.get("forge_name"), copy_name(r["full_name"]) if "/" in
+             (r.get("full_name") or "") else None) if n}        # before and after a rename on GitHub; on the disk in lower case
+
+    def a_copy(stem):
+        aside = re.search(r"--was-(\d+)$", stem)                 # place_copy's own name for a copy it moved aside
+        return stem in known or bool(aside and aside.group(1) in counted)
+
+    def names_in(folder):
+        try:
+            return sorted(os.listdir(folder))
+        except FileNotFoundError:
+            return []
+        except OSError as e:
+            unread.append(e)
+            return []
+
+    def real_folder(path):
+        """A link where the forge makes a folder is not its own: what it leads to is somewhere else."""
+        if os.path.islink(path):
+            found.append((path, "other"))
+            return False
+        return os.path.isdir(path)
+
+    def look(folder, known_here):
+        if real_folder(folder):
+            found.extend((os.path.join(folder, n), "other") for n in names_in(folder) if not known_here(n))
+
+    look(os.path.join(p["forge"], "data"), FORGE_DATA_NAMES.__contains__)
+    look(os.path.join(p["forge"], "custom"), {"conf"}.__contains__)
+    look(os.path.join(p["forge"], "custom", "conf"), lambda n: n == "app.ini" or n.startswith("app.ini."))
+    look(os.path.join(p["forge"], "log"), re.compile(r".+\.log(\..+)?").fullmatch)
+    rec = read_made(p)[0] or {}                 # the two folders beside the forge's that go whole where upgrade-forge made them
+    if rec.get(os.path.join(os.path.abspath(p["data"]), "backups")) == "tree:other":
+        look(os.path.join(p["data"], "backups"), BACKUP_NAME.fullmatch)
+    if rec.get(os.path.abspath(rollback_dir(p))) == "tree:other":
+        look(rollback_dir(p), {f + x for f in ("gitea.db", "app.ini") for x in ("", *SQLITE_LEFT)}.__contains__)
+    if real_folder(top):
+        for owner in names_in(top):
+            o = os.path.join(top, owner)
+            if owner == MIRROR_USER:
+                continue
+            inner = names_in(o) if os.path.isdir(o) and not os.path.islink(o) else None
+            found.extend([(o, "other")] if inner is None else
+                         [(os.path.join(o, n), "project" if n.endswith(".git") else "other") for n in inner])
+    if real_folder(ours):
+        for n in names_in(ours):
+            c = os.path.join(ours, n)
+            if not (n.endswith(".git") and a_copy(n[:-len(".git")])):
+                found.append((c, "project" if n.endswith(".git") else "other"))
+            elif real_folder(c):
+                look(c, lambda x: x in GIT_NAMES or x == "git-daemon-export-ok" or x.endswith(".lock"))
+    # what this account does not own stays where it is in any case, and is named by its owner (M180)
+    return [(x, kind) for x, kind in found if owner_read(x)[0] == "mine"], unread
+
+
+def not_the_mirrors_stop(p, st, gone):
+    """M301: the words that stop a delete of the copies before the number is asked (`gone` False: nothing was changed) or
+    once it was typed (`gone` True: the mirror is off by then, and the lines above these say what went); "" when
+    everything there is what the mirror, its forge and git make. Never "yours": a newer Gitea may make a name this
+    release does not know."""
+    found, unread = not_the_mirrors(p, st)
+    if not found and not unread:
+        return ""
+    again, plain = own_command(p, "uninstall", "--delete-copies"), own_command(p, "uninstall")
+    lines, names = ["No copy was deleted. What uninstall took away before this is named above." if gone else
+                    "Nothing was changed."], [x for x, _ in found] + [unread_at(p, e) for e in unread]
+    if found:
+        lines.append(f"uninstall --delete-copies deletes the forge's folder whole, {shown_as_is(p['forge'])}, and any "
+                     "folder upgrade-forge made beside it, and this in there was not made by the mirror, as far as it knows:")
+        lines.extend(f"  {shown_as_is(x)}" + (" (a project in the forge that is none of the copies the mirror counts)"
+                                             if kind == "project" else "") for x, kind in found[:20])
+        if len(found) > 20:
+            lines.append(f"  and {len(found) - 20} more")
+    if unread:
+        lines.append("It could not read what is in here, so it cannot say that nothing else is there:")
+        lines.extend(f"  {shown_as_is(unread_at(p, e))} ({type(e).__name__}: {e.strerror})" for e in unread[:20])
+    if not all(shows_as_is(x) for x in names):
+        lines.append(f"In those names, {SHOWN_CHANGED}.")
+    if any(kind == "project" for _, kind in found):
+        lines.append("A project's folder holds its files and its whole history: git clone FOLDER NEW-FOLDER opens it. Issues and "
+                     "notes written in the forge, and files kept with Git LFS, lie elsewhere in the forge's folder, and are "
+                     "deleted with the copies.")
+    step = (["move each of them out of that folder, to a place of your own"] if found else []) + (
+        ["make the folder it could not read readable for your account"] if unread else [])
+    lines.append("The one next step: " + ", and ".join(step) + f". Then run the same command again: {again}")
+    if not gone:
+        lines.append(f"To take the mirror off and keep all of that where it is, with the copies: {plain}")
+    return "\n".join(lines)
+
+
+def unread_at(p, e):
+    return os.path.abspath(e.filename) if isinstance(e.filename, str) else p["forge"]
 
 
 def not_deleted_line(p, e, before, n):
@@ -7731,6 +9525,7 @@ def remove_made(p, targets, removed, failed=None, keep=()):
                 removed.append(k)
             elif kind.startswith("tree:") and os.path.isdir(k) and not os.path.islink(k):
                 allowed = FORGE_NAMES if kind == "tree:forge" else GIT_NAMES if kind == "tree:git" else None
+                no_mount_inside(k)                    # M300: the whole tree stays, not the one name that holds it
                 names = os.listdir(k)                 # read now, at the moment of removal
                 other = [x for x in names if allowed is not None and x not in allowed and not x.endswith(".lock")]
                 held = [t for t in keep if inside(t, k)]          # M180: another account's, at any depth
@@ -7741,9 +9536,11 @@ def remove_made(p, targets, removed, failed=None, keep=()):
                     as_dir.append(k)                  # still the skill's folder: it goes once it is empty
                 else:
                     rmtree_whole_path(k)
-                if kind == "tree:git":
+                if other or held:                     # M239 (G9.3): one that stays is not counted as removed
+                    pass
+                elif kind == "tree:git":
                     caches += 1
-                elif not other and not held:
+                else:
                     removed.append(k)
             elif kind == "dir" and os.path.isdir(k) and not os.path.islink(k) and not os.listdir(k):
                 os.rmdir(k)
@@ -7889,7 +9686,7 @@ def kept_forge_words(p):
 
 def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign=(), unreadable=None,
                      left_service=(), unread_service=None, kept_jobs=(), told_off=(), not_deleted=False,
-                     stays=None, owners=None, stuck=None, flags=()):
+                     stays=None, owners=None, stuck=None, flags=(), there=None, away=""):
     """Rule 8: the last thing uninstall prints says what is gone now, what is kept, and (G9.8) what is still on this
     computer because of the skill that uninstall does not take. Run twice, it says so. Rule 23: "gone" only of what
     it removed by name; what it did not make is named as the person's, with each folder that stayed for it."""
@@ -7982,16 +9779,18 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
                "as you delete any folder of yours; the skill's own copy is gone now, and if another copy of this skill "
                "is on this computer, its uninstall --delete-copies does it, in a terminal window of your own")
         files, size, who = kept_forge_words(p)
-        say(f"Kept: the folder of copies, {p['data']} ({n} copies, {size}), with the record of what the skill did "
-            "here" + (" and the forge's own data: " + ", ".join(files[:-1]) + (" and " if files[:-1] else "") + files[-1]
+        say(f"Kept: the folder of copies, {p['data']} ({n if there is None else there} copies, {size}), with the record of "
+            "what the skill did here" + (" and the forge's own data: " + ", ".join(files[:-1]) + (" and " if files[:-1] else "") + files[-1]
                       if files else "") + f". {who} It "
             f"is yours; delete it only when you are sure, {how}. Setup run again later finds this folder and goes on "
             "from it: the mirror account gets a new key, and your Gitea account and its password are left as they "
             "are.")
     elif record_here:
         say(f"Kept: {p['data']}, the record of what the skill did here. It is yours.")
-    elif not foreign and not stuck:
+    elif not foreign and not stuck and not away:
         say("Kept: nothing; there is no folder of copies and no record of the skill's on this computer now.")
+    if away:                               # M303
+        say(away)
     left = still_here(p, st or {}, record, stuck or ())
     if left:
         say("Still on this computer, and not uninstall's to take:")
@@ -8045,6 +9844,8 @@ def one_run(fn):
 def main(argv=None):
     # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
     # read or made before it: no lock, no process asked after, no folder.
+    if (sys.argv[1:] if argv is None else list(argv)) == ["session-line"]:     # M272: the plugin's hook, silent on Windows
+        return 0 if sys.platform == "win32" else cmd_session_line()
     if sys.platform == "win32":
         # G1.28 (M211): first, the streams. Windows gives a pipe its code page (cp1252 on GitHub's runner),
         # which cannot write most of the world's characters; UTF-8 can, and a character no stream can write
@@ -8054,8 +9855,8 @@ def main(argv=None):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors=errors)
         say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
-            "there. Nothing was made. Windows is planned for version 0.2.0; its date is not set yet. Until then, run "
-            "it on Linux or a Mac.")
+            "there. Nothing was made. Windows is planned for version 0.2.0; the README's Windows part says when. Until "
+            "then, run it on Linux or a Mac.")
         return 3
     take_what_comes_in()            # G6.38 (M222), before any command reads what the person types or pipes in
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
@@ -8099,6 +9900,9 @@ def main(argv=None):
     g.set_defaults(fn=cmd_go)
     lo = sub.add_parser("left-out", help="the names of the projects your include list and exclude patterns leave out")
     lo.set_defaults(fn=cmd_left_out)
+    es = sub.add_parser("end-sync", help="end a sync that stands still: the step status prints, with its process number")
+    es.add_argument("process", type=int, metavar="N")
+    es.set_defaults(fn=cmd_end_sync)
     st_ = sub.add_parser("status", help="what is copied, what is behind, and when the next sync runs")
     st_.add_argument("--check-release", action="store_true", help="ask GitHub for the latest release now")
     st_.set_defaults(fn=cmd_status)
@@ -8157,7 +9961,7 @@ def main(argv=None):
         say(floor)
         return 2
     try:
-        if a.cmd not in ("uninstall", "status", "run-forge", "expose"):
+        if a.cmd not in ("uninstall", "status", "run-forge", "expose", "end-sync"):
             # M151, M154, M157: the kept files are read first, so a command that cannot read one stops before it
             # changes anything. Uninstall never stops on them (a leave always goes to its end); status says them in
             # its lines.
@@ -8167,9 +9971,19 @@ def main(argv=None):
             answer, why = forge_ini_read(paths())   # M159: never a new settings file over one in its place
             if answer == "could not be read":
                 raise KeptUnread(paths()["app_ini"], why)
+        if a.cmd in ("setup", "sync", "go", "backup"):      # M259: nothing is written in a forge that is to go back
+            owed = way_back_owed(paths(), load_state(paths()))
+            if owed:
+                say(f"Stopped: {owed}. {a.cmd} changed nothing; run it again after that.")
+                return 2
         return a.fn(a)
     except DoorShut as e:
         say(str(e))
+        return 1
+    except OSError as e:             # M283: a full disk, wherever a command met it, ends in words, not in a raw error
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        say(full_stop_words(paths(), e, a.cmd))
         return 1
     except KeptUnread as e:          # a kept file that could not be read stops the command before any change
         say(kept_stop_words(paths(), e, a.cmd))

@@ -1,0 +1,120 @@
+(Recorded as printed. Only the home folder is shown as ~ and the runtime folder as $XDG_RUNTIME_DIR.)
+== recorded 2026-12-16T05:18:32Z on Linux, systemd 255 (255.4-1ubuntu8.19), a user's own manager (systemctl --user)
+-- 1. running: systemd-run --user --unit wsm-rec-m329-run -p Restart=on-failure -p RestartSec=10 /bin/sleep 120
+Running as unit: wsm-rec-m329-run.service; invocation ID: 4c3042bde14e4629a9f2f4ff78007204
+[code 0]
+$ systemctl --user show wsm-rec-m329-run -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=0
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=active
+SubState=running
+[code 0]
+-- 2. failing: systemd-run --user --unit wsm-rec-m329-fail -p Restart=on-failure -p RestartSec=10 /bin/false
+Running as unit: wsm-rec-m329-fail.service; invocation ID: b0533dfef67f48658aef8f4e957e179f
+[code 0]
+$ systemctl --user show wsm-rec-m329-fail -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=exit-code
+NRestarts=0
+ExecMainStatus=1
+LoadState=loaded
+ActiveState=activating
+SubState=auto-restart
+[code 0]
+-- 2b. the same, 12 s later (after a restart)
+$ systemctl --user show wsm-rec-m329-fail -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=exit-code
+NRestarts=1
+ExecMainStatus=1
+LoadState=loaded
+ActiveState=activating
+SubState=auto-restart
+[code 0]
+-- 3. activating: ExecStartPre=/bin/sleep 30, ExecStart=/bin/sleep 120
+Running as unit: wsm-rec-m329-pre.service
+[code 0]
+$ systemctl --user show wsm-rec-m329-pre -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=0
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=activating
+SubState=start-pre
+[code 0]
+-- 4. a unit that is not there
+$ systemctl --user show wsm-rec-m329-none -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=0
+ExecMainStatus=0
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+[code 0]
+-- taking off
+Failed to reset failed state of unit wsm-rec-m329-run.service: Unit wsm-rec-m329-run.service not loaded.
+Failed to reset failed state of unit wsm-rec-m329-fail.service: Unit wsm-rec-m329-fail.service not loaded.
+Result=success
+NRestarts=0
+Result=success
+NRestarts=0
+Result=success
+NRestarts=0
+== recorded 2026-12-16T05:18:59Z on Linux, systemd 255 (255.4-1ubuntu8.19), a user's own manager (systemctl --user)
+-- 5. failed, no restart: systemd-run --user --unit wsm-rec-m329-dead /bin/false
+Running as unit: wsm-rec-m329-dead.service; invocation ID: 6394125f85f944f5a5790ea0223b8b81
+[code 0]
+$ systemctl --user show wsm-rec-m329-dead -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=exit-code
+NRestarts=0
+ExecMainStatus=1
+LoadState=loaded
+ActiveState=failed
+SubState=failed
+[code 0]
+-- 6. failed once, then runs: Restart=on-failure RestartSec=2; its program exits 1 the first time, then sleeps 120
+Running as unit: wsm-rec-m329-once.service; invocation ID: 396b026af0e440c5a250a46851ddd12e
+[code 0]
+$ systemctl --user show wsm-rec-m329-once -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=1
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=active
+SubState=running
+[code 0]
+-- taking off
+Failed to reset failed state of unit wsm-rec-m329-once.service: Unit wsm-rec-m329-once.service not loaded.
+$ systemctl --user show wsm-rec-m329-dead -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+LoadState=not-found
+ActiveState=inactive
+$ systemctl --user show wsm-rec-m329-once -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+LoadState=not-found
+ActiveState=inactive
+== recorded 2026-12-16T05:22:36Z on Linux, systemd 255 (255.4-1ubuntu8.19), a user's own manager (systemctl --user)
+-- 7. a unit file of its own, loaded, never started: [Service] ExecStart=/bin/sleep 120
+[daemon-reload code 0]
+$ systemctl --user show wsm-rec-m329-file.service -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=0
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+[code 0]
+-- 8. the same, started, then stopped by hand
+[start code 0]
+[stop code 0]
+$ systemctl --user show wsm-rec-m329-file.service -p ActiveState -p SubState -p NRestarts -p Result -p ExecMainStatus -p LoadState
+Result=success
+NRestarts=0
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=inactive
+SubState=dead
+[code 0]
+-- taking off
+[daemon-reload code 0]
+LoadState=not-found
+ActiveState=inactive
+ls: cannot access '~/.config/systemd/user/wsm-rec-m329-file.service': No such file or directory

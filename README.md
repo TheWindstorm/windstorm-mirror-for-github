@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.2 (2026-12-14)
+Status: 0.1.3 (2026-12-16)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -13,7 +13,8 @@ was seen set up there; with any other agent: not seen. It has not been tried ins
 through a chat app (OpenClaw, Hermes or another gateway): install nothing of it into one, also when you install it
 for someone else.
 
-On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and makes nothing.
+On Windows no part of the mirror works yet: every command says so in one line and makes nothing. Windows is planned
+for version 0.2.0, due Tuesday 2026-12-22.
 
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
@@ -31,14 +32,18 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.2 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.3 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
 Claude Code again after installing the plugin (seen by us); by Claude Code's documentation, `/reload-plugins`
 typed in a running session also loads it (not tried by us). The same holds after a plugin update.
-After a plugin update, run `setup` once more as well: the syncs run a copy of the tool that setup made, and a plugin
-update does not change that copy. Until then `status` says which version the syncs run, as a problem.
+The syncs run a copy of the tool that setup made. After a plugin update, the next timed sync puts the newer release in
+that copy's place by itself, with nobody asked again, as long as the plugin is marked enabled in the settings of the
+scope it was installed in; `status` says when it did, or why it did not and the one step. It never goes back to an
+older release. Two copies do not follow: one that 0.1.2 or an older release set up, and one set up from a folder you
+cloned. For those, run `setup` with the newer version once; until then `status` says which version the syncs run, as a
+problem.
 
 ```bash
 claude plugin marketplace add https://github.com/TheWindstorm/windstorm-mirror-for-github.git
@@ -126,8 +131,14 @@ away; not seen on a Mac.
 - **Only what it made.** The skill keeps a record of every file and folder it writes in its folders. Uninstall
   takes only what that record holds, a folder only once it is empty. Anything else it finds in its folders when it
   runs stays where it is: uninstall names it as yours, with each folder that stayed because of it, and still goes
-  to its end for everything that is the skill's. **Not so in this release inside the forge's own folder, nor for a folder
-  or disk mounted inside the mirror's folder:** see the first item of "Known, and not right yet".
+  to its end for everything that is the skill's. The forge's own folder is another thing: `--delete-copies` deletes it
+  whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
+  yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
+  out first. What is put deeper, inside a copy's own folders, goes with that copy; inside a cache repository's own
+  folders (under `cache`), it goes with that repository, also at a plain uninstall; and `upgrade-forge` takes the folder
+  `upgrade-rollback` whole. So keep nothing of your own in there. No folder is deleted while another folder or disk is
+  mounted inside it; uninstall names the mounted one, with the command that takes it off. Copies that lie on it are not
+  deleted: uninstall says how many there are, and how you delete them there yourself.
   If that record is lost (it could not be read, or is not there)
   while the folder holds your mirror, setup and uninstall say so and take nothing; setup names the way back,
   `setup --use-this-folder`, which is yours to type. It takes as the skill's what stands under the skill's own names
@@ -173,7 +184,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.2 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.3 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could, and
   says so there when a key ends sooner than two weeks. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
@@ -194,7 +205,9 @@ away; not seen on a Mac.
 
 Every branch and every tag of every repository that you own, or that the organisations you name own. To copy only
 some of them, name them with `config include`. Large files are copied too, when git lfs is installed. When GitHub
-rewrites or deletes a branch, the old commit is kept in the copy as `kept/<date>/<name>`, for 90 days.
+rewrites or deletes a branch, the old commit is kept in the copy as `kept/<date>/<name>`, for 90 days at least; one that
+nothing else in the copy holds stays after that too. A copy follows GitHub: what you add to one in the forge yourself goes
+under `kept/` at the next change on GitHub, so keep work of your own in a project of your own, not in a copy.
 When GitHub moves or deletes a tag, the copy's tags follow GitHub's at the next sync, and the commit the old tag
 pointed at is kept as `kept/<date>/tags/<name>`. For an annotated tag only that commit is kept, not the tag's own
 message; a tag that pointed at a file or a folder, not a commit, cannot be kept, and the sync says so.
@@ -235,6 +248,22 @@ interval set to 1 minute to shorten the sitting: `status` counted its copy as cu
 unchanged, and as behind once the timer was stopped. The key was a broader one of ours, not the read-only one the
 steps give.
 
+As of 2026-12-14, on the Ubuntu guest below, each time with the tool of 0.1.3's line on that day, a stand-in for GitHub
+and the real Gitea. With the disk really full while a backup was written, and with not one byte free: backup ended 1,
+left no part of a file under a backup's name and no work folder of its own, said the disk is full and to keep every
+older backup, and the forge answered again; status and sync ended 1 and named the full disk first, with the next step
+(rows M281, M282 and M283; log sha256 76c9afc7ac9cc552). With a folder of the same disk, or another disk, mounted inside
+a copy, inside the forge's data folder, as the folder the copies lie in, and inside a cache repository: uninstall
+stopped, named the mounted folder and the command that takes it off, and the person's files were all there; run again
+once it was off, it went to its end (row M300; log sha256 1a6972bbd6eec2a7). With projects the person had made in the
+forge, and folders put there by hand: `uninstall --delete-copies` changed nothing and named each, and after the way out
+it gives the person's files were all there (row M301; logs sha256 0b8739d114a6031a and 0ff17108e8e1705c). `self-update`
+from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
+On 2026-12-16, there, with the tool of 0.1.3's line that day: where the forge's service could not start, setup said so in the service manager's own words, named what it left and the one next step, and ended 1, and so did the run after it (row M329; log sha256 a2143e0ec3240a1e). On a Mac this is read in the code, not yet seen (2026-12-16).
+Seen only in the test suite, on this computer and on GitHub's runners below: where git fails as a sync reads a project's
+names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
+computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309); and where a disk folds two names into one, `setup --from` names what did not come back, with that disk made by hand in the test (row M306): cured in the code, not tried on a Mac.
+
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
   - setup;
@@ -247,9 +276,8 @@ steps give.
   - a restore onto a second computer.
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 243 tests in each run. These runs use a stand-in for
-  GitHub. A person's setup has not been seen on either. On GitHub's Windows runner (windows-2025, Python 3.9 and 3.13),
-  4 of those tests are run: the ones for what the tool says there, each passed; the other 239 are not run on Windows.
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 281 tests in each run. These runs use a stand-in for
+  GitHub. A person's setup has not been seen on either.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
   login on and FileVault off. The skill itself was not run there.
@@ -258,6 +286,13 @@ steps give.
   (2026-12-04): setup, setup run again three times while the forge ran (each time launchd ran the forge again), and
   uninstall, after which neither of the skill's jobs was left. macOS showed its notice "Background Items Added" for
   python3, not by the skill's name.
+  Seen on that Mac (2026-12-16), in a test account not logged in at its screen and reached by key only: the
+  tool's own read of its forge's launchd job, run on three jobs of the account's own shaped like the forge's
+  (started again when they end with an error), said "failed" for a program that ends with code 1 (launchd showed it
+  as "spawn scheduled" between tries), "running" for one that runs, "ended" for one that ends with code 0, and
+  "absent" once each job was taken off. With no session at the screen those jobs were put by root in the account's
+  background domain (user/510), each saying LimitLoadToSessionType Background, which the skill's own job does not;
+  the skill itself reads the screen session's domain (gui/UID), and that read has not been seen yet.
 - **macOS 27.2.1 on Apple Silicon: a test account that is not an administrator, on a Mac that carries Apple's
   developer tools** (its python3 3.9.6), logged in at the Mac's screen, with no GitHub key. Seen with 0.1.0's own
   tool (2026-11-24), and before it with an earlier version (2026-11-23): the skill's dry run, setup (the pinned
@@ -311,71 +346,18 @@ steps give.
     the copies and the record that uninstall keeps. That text is built and tested; an agent following it was not seen
     by us;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.2 prints one line there,
-    in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, with
-    the same words but the version: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
+  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.3 prints one line there,
+    in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, in
+    that line's earlier words: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
     page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
     reach by us for that session. This release's own code: on GitHub's Windows runner, as above. Not seen: Windows 11
     Home, and the plugin installed by Claude Code on Windows. On Windows, 0.1.0 and 0.1.1 end with Python's own error
     instead (no module named fcntl);
-  - updating from 0.1.1 with `self-update`: not seen by us at this release's tag. The road that always works:
-    Claude Code's own plugin update, then `setup`;
+  - updating from 0.1.2 with `self-update`: not seen by us at this release's tag (from 0.1.1 to 0.1.2 it was seen,
+    above). The road that always works: Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
-  - **uninstall can delete files and projects of your own**, though its question says that only what the skill made goes
-    and that anything else stays. Three kinds, each seen by us on a virtual machine (Ubuntu 24.04), not on a person's
-    computer, and not tried on a Mac that carries Apple's developer tools. (1) A project you made yourself in the
-    forge, signed in there with the account setup gave you: `uninstall --delete-copies` deletes it with the copies,
-    does not count it in the number it asks for, and does not name it. Clone it to a folder outside the mirror first,
-    and check that your files are in that clone; issues and notes you wrote in the forge are in its database, which
-    goes too. (2) A file or folder you put by hand into the forge's data folder, the folder of the copies or one copy:
-    `uninstall --delete-copies` deletes it and does not name it. Move every file of your own out of the mirror's
-    folder first. (3) A folder or a disk of yours that is mounted inside the mirror's folder: uninstall, with or
-    without `--delete-copies`, can delete the files on it.
-    `mount | grep windstorm-mirror` shows one, on Linux and on a Mac (with `WSM_HOME` set, the name of that folder in
-    place of `windstorm-mirror`); take off each folder it names after "on" first, with `sudo umount "FOLDER"` on Linux or
-    `diskutil unmount "FOLDER"` on a Mac, but not the one that is the mirror's whole folder: that is the disk your mirror
-    lives on. A plain uninstall keeps the copies and the forge's data, so it deletes nothing of (1) and (2). The same in
-    0.1.0 and 0.1.1. Due 0.1.3;
-  - uninstall, where something of your own on the computer starts the forge again after each stop (a keep-alive, say),
-    rightly says the forge still runs and takes nothing away, but its step, to run uninstall again in a minute, comes
-    back to the same answer. Take that off first, then run uninstall again. Due 0.1.3 (row M253);
-  - where something of your own starts the forge again at the moment uninstall stops it, uninstall could say "Gone now"
-    while the forge runs. Read in the code, not met by us outside a test. Take such a thing off first, then run
-    uninstall. Due 0.1.3 (row M254, and issue #339);
-  - `backup` ends before the forge it started again answers, so a sync run in the same moment can say that the forge
-    does not answer. Nothing is lost, and the backup is whole. After a backup give the forge a few seconds; if a sync
-    says the forge does not answer, run it again. Seen by us once, on a virtual machine; 0.1.1's code is the same
-    there. Due 0.1.3;
-  - the mirror does not answer after a `backup` that stopped because the disk was full, and `status` may end in an error
-    that says `No space left on device`. First make room on the disk that holds your copies. On Linux the mirror then
-    starts again by itself: seen by us once (Ubuntu 24.04, 0.1.2), within two seconds, the copy and the older backup
-    whole. Not seen on a Mac that carries Apple's developer tools, in any account: if `status` still says there that
-    it does not answer, run `setup` again, which keeps every copy. One thing that can go is the work folder of the
-    backup that failed: while no backup runs, delete the folder whose whole path `backup`'s own message showed (it
-    ends in `backup-` and eight characters, like `backup-1vr67i2d`, before `/gitea-dump.tar.gz`). Due 0.1.3;
-  - `backup` ended in an error, and a new file lies in your backup folder all the same: it may be only a part of a
-    backup, though its name looks right. Do not delete an older backup before `tar -tzf FILE` has ended without an error
-    on the new one: a part can list the same first name and then end in an error. `setup --from` refuses such a part and
-    changes nothing (its advice there, to make the file readable, does not help: take another backup). Seen by us once on
-    a full disk (Ubuntu 24.04, 0.1.2); 0.1.0's and 0.1.1's code writes the file the same way. Due 0.1.3;
-  - folders named `backup-` and eight characters lie in the folder of copies (`~/.local/share/windstorm-mirror`; on a
-    Mac `~/Library/Application Support/windstorm-mirror`): each is what a `backup` that failed, for any reason, left
-    there, and it can be as large as your copies. While no backup runs, delete them by hand. The folder `backups` there
-    is another thing: it holds the backups `upgrade-forge` made, so keep it, and keep every backup file of your own,
-    whose name ends in `.tar.gz`. Seen by us in tests on Linux, not looked for on a Mac that carries Apple's developer
-    tools, in any account. Due 0.1.3;
-  - bringing a Linux backup back on a Mac: of two branches or tags whose names differ only in upper and lower case, or
-    only in how an accented letter is written, one does not come back, and `setup --from` does not say so. Keep the
-    backup file, and run `restore --check`: it names them. Read in the code, and not tried on a Mac that carries Apple's
-    developer tools, in any account. Due 0.1.3;
-  - a sync can lose an old commit that it should have kept. It keeps the old commit of a branch or tag that GitHub rewrote
-    or deleted, under a name that starts with `kept/`. Where git fails at the moment the sync reads the project's names on
-    your computer (it is out of memory, say), the sync can take such a commit, or every `kept/` branch of that project,
-    out of the copy, with no word of it. What GitHub holds now is right in the copy. A file made by `backup` holds what
-    the copies held when it was made, the `kept/` branches too. Made to happen by us in a test on Linux, never seen on a
-    person's computer; the same in 0.1.0 and 0.1.1. Due 0.1.3;
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -460,9 +442,11 @@ says it cannot open the file, and nothing is changed. The copy you ran setup fro
 a Mac, from the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall`), and it changes
 nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
-after you type how many copies it holds. **Before you do: take your own things out first.** In this release it also deletes,
-without naming them, a project you made yourself in the forge and any file you put by hand into the forge's folder; the
-first item of "Known, and not right yet" says what to do.
+after you type how many copies it holds. Every copy goes, with everything inside it, and the forge's own database with
+whatever was written in the forge, such as issues and notes, and what you added to a copy in the forge yourself. While a
+project you made in the forge is in there, or a file put there by hand, this command changes nothing and names it: move
+it out of that folder first. To open a project's folder, clone it with git into a new folder, and check that your files
+are in it.
 
 The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
 size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),
@@ -481,11 +465,11 @@ python3 -I ~/.local/share/windstorm-mirror/mirror.py uninstall --delete-copies
 After an uninstall has run, that line finds no script; the copy you ran setup from does it, on Linux or a Mac, from
 the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall --delete-copies`.
 
-Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running:
-they run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall
-line at the top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the plugin was removed,
-with that command. Nothing of the skill's acts on your Claude Code sessions, and nothing runs from the plugin's old
-folder: a command run from there stops and names the copy setup made.
+Claude Code's own `claude plugin uninstall` takes the plugin away, but the forge and the sync timer keep running: they
+run the copy of the script that setup made in the folder of copies, not the plugin's files. The uninstall line at the
+top of this section takes them off, and needs nothing else installed. From then on, `status` and each sync say the
+plugin was removed, with that command. Nothing of the skill's runs in your Claude Code sessions, and nothing runs
+from the plugin's old folder: a command run from there stops and names the copy setup made.
 
 ## Report a problem
 
@@ -535,7 +519,7 @@ If setup has not run, on Linux or a Mac, in the folder you downloaded the skill 
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.2`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.3`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).

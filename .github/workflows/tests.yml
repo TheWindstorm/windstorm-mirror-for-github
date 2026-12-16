@@ -130,8 +130,37 @@ jobs:
           name: report-${{ matrix.os }}-${{ matrix.python }}
           path: ${{ runner.temp }}/report.json
           if-no-files-found: error
+  test-windows-suite:
+    # T16 (M210): the whole suite on GitHub's Windows runner. A test that needs the stand-in home (Linux and macOS
+    # only: the tool keeps no mirror on Windows yet) is "not run here" there, by one fixed reason; anything else that
+    # does not pass is refused.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, python: "3.9"}
+          - {os: windows-2025, python: "3.13"}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # a release branch is compared with main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The whole suite, on Windows' own Python
+        env:
+          WSM_TEST_REPORT: ${{ runner.temp }}/report.json
+        run: python -I tests/test_mirror.py -v --without-rule3-gate
+      - name: Keep what this job saw pass, for the join
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-suite-${{ matrix.os }}-${{ matrix.python }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
   gate:
-    needs: [test, test-mac, test-windows]
+    needs: [test, test-mac, test-windows, test-windows-suite]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -147,8 +176,8 @@ jobs:
           path: reports
       - name: Every proof the plan names, and every built row's test, passed on at least one of the event's jobs
         # T4: the reports of the event it runs on: four on a pull request, five on main and release-*; T12: and
-        # the two Windows job reports, each with every test named for it passed.
-        run: python -I tests/test_mirror.py --join --expect ${{ github.event_name == 'pull_request' && 4 || 5 }} --windows 2 reports/*/report.json
+        # the two Windows job reports, each with every test named for it passed; T16: and the whole suite's two.
+        run: python -I tests/test_mirror.py --join --expect ${{ github.event_name == 'pull_request' && 4 || 5 }} --windows 2 --windows-suite 2 reports/*/report.json
   rule-3-gate:
     # T9 (M131): the family's rule 3, alone: a row whose test leans on a stand-in is proven on a real machine
     # before its version is tagged. Red here says what is still to prove, and hides no other red.

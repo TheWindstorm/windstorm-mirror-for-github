@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests for Windstorm Mirror for GitHub. Standard library only: python3 tests/test_mirror.py -v"""
+import ast
 import atexit
 import contextlib
+import errno
 import hashlib
 import shlex
 import signal
@@ -27,6 +29,135 @@ import types
 import unittest
 import urllib.error
 import urllib.request
+import uuid
+
+try:
+    import pwd
+except ImportError:         # Windows has none
+    pwd = None
+
+# T11 (M229): the gate's own time limit. Every run but the join is a child of a small first process, which reads nothing
+# and makes nothing of its own. At the limit, and when it is told to stop, that process ends the child and everything the
+# child started. The longest whole run seen took 133 minutes (a shared Mac runner); GitHub ends a job at 360.
+GATE_MINUTES = 240
+GATE_LIMIT, GATE_INSIDE = "WSM_GATE_MINUTES", "WSM_GATE_INSIDE"       # the limit in minutes; set for the child alone
+GATE_GRACE = 10                                                     # seconds to end by itself, before force
+
+
+def _suites_processes(child, mark, groups):
+    """{pid: its process group} of everything that runs of the suite, on Linux and macOS, as ps lists it: the child, each
+    process started by one of these, each in one of their groups, and each that still carries the child's mark in its
+    environment. So a process whose own parent has ended is found by its group or by the mark. One that left the group,
+    lost its parent and was given an environment without the mark is not found. `groups` grows by what is seen."""
+    shown = ["ps", "-A", "-E", "-ww"] if sys.platform == "darwin" else ["ps", "axeww"]
+    got = subprocess.run(shown + ["-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "stat=", "-o", "command="],
+                         stdin=subprocess.DEVNULL, capture_output=True, timeout=60).stdout      # never printed
+    rows, found, mine = [], {}, (os.getpid(), os.getpgrp())
+    for line in got.splitlines():
+        part = line.split(None, 4)
+        if len(part) > 3 and not part[3].startswith(b"Z") and int(part[0]) != mine[0]:
+            rows.append((int(part[0]), int(part[1]), int(part[2]), mark.encode() in line))
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent, group, marked in rows:
+            if pid not in found and (pid == child.pid or marked or parent in found or group in groups):
+                found[pid], grew = group, True
+                if group != mine[1]:
+                    groups.add(group)
+    return found
+
+
+def _end_the_suite(child, mark, sig):
+    """Ends the whole tree on Linux and macOS: first asked with `sig`, then by force. Gives (how many, pids left)."""
+    groups = {child.pid}
+    def tell(found, with_):
+        for g in {g for g in found.values() if g in groups}:
+            with contextlib.suppress(OSError):
+                os.killpg(g, with_)
+        for pid in (p for p, g in found.items() if g not in groups):      # in this process's own group: one by one
+            with contextlib.suppress(OSError):
+                os.kill(pid, with_)
+    found = _suites_processes(child, mark, groups)
+    seen, end, forced = set(found), time.monotonic() + GATE_GRACE, 0
+    tell(found, sig)
+    while found and forced < 20:
+        time.sleep(0.25)
+        child.poll()
+        found = _suites_processes(child, mark, groups)
+        seen |= set(found)
+        if found and time.monotonic() >= end:
+            tell(found, signal.SIGKILL)
+            forced += 1
+    return len(seen), sorted(found)
+
+
+def _job_object():
+    """Windows has no process group to end: this process puts itself in a Job Object before it starts the suite, so all
+    that the suite starts is in it too, whoever its parent is. Gives the function that ends everything in the job, this
+    process with it, or None where Windows refused."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    job = k.CreateJobObjectW(None, None)
+    if not job or not k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        return None
+    return lambda code: k.TerminateJobObject(job, code)
+
+
+def gate_within_its_limit(argv):
+    """Runs the gate, `argv`, as a child, and gives its exit code; 1 at the limit, 128 and the signal when stopped."""
+    word = os.environ.get(GATE_LIMIT) or str(GATE_MINUTES)
+    try:
+        minutes = float(word)
+    except ValueError:
+        minutes = 0
+    if not 0 < minutes < 1e6:
+        print(f"GATE: {GATE_LIMIT} is {word!r}, and it must be a number of minutes above 0.", file=sys.stderr)
+        return 2
+    end_the_job = _job_object() if os.name == "nt" else None
+    if os.name == "nt" and not end_the_job:
+        print("GATE: Windows gave no Job Object, so a limit could not end what the suite starts. Nothing was run.",
+              file=sys.stderr)
+        return 1
+    told, mark = [], uuid.uuid4().hex
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):                     # Windows has no SIGHUP
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda sig, frame: told.append(sig))
+    began = time.monotonic()
+    child = subprocess.Popen([sys.executable, *subprocess._args_from_interpreter_flags(), *argv],
+                             env=dict(os.environ, **{GATE_INSIDE: mark}), start_new_session=os.name == "posix")
+    def until(end):
+        while child.poll() is None and time.monotonic() < end and (not told or stopping):
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(1)
+    stopping = False
+    until(began + minutes * 60)
+    if child.returncode is not None and not told:
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+    code, stopping = 128 + told[0] if told else 1, True
+    why = (f"the gate was told to stop (signal {told[0]})" if told else
+           f"the suite did not end within the gate's limit of {minutes:g} minutes ({GATE_LIMIT})")
+    if end_the_job:
+        if told:                                                    # Ctrl+C reached the child as well
+            until(time.monotonic() + GATE_GRACE)
+        print(f"GATE: {why}. Everything it started is ended now, this process with it.", flush=True)
+        end_the_job(code)
+        return code
+    print(f"GATE: {why}. Everything it started is being ended.", flush=True)
+    many, left = _end_the_suite(child, mark, told[0] if told else signal.SIGTERM)
+    print(f"GATE: {many} processes of the suite were asked to end"
+          + (f"; still there after force: {', '.join(map(str, left))}" if left else ", and none of them runs."), flush=True)
+    return code
+
+
+if __name__ == "__main__" and GATE_INSIDE not in os.environ and sys.argv[1:2] != ["--join"]:
+    sys.exit(gate_within_its_limit(sys.argv))
+
 
 GIT_TRAP = "[[[ this home's git config is a trap: a git call of the suite read it instead of GIT_CONFIG_GLOBAL\n"
 
@@ -47,6 +178,8 @@ def _a_home_of_the_suites_own():
     open(empty, "w").close()
     os.environ.update(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), GIT_CONFIG_GLOBAL=empty,
                       GIT_CONFIG_NOSYSTEM="1")
+    if os.name == "nt":                  # what Python, and so the tool, reads as the home there
+        os.environ["USERPROFILE"] = home
     for k in SESSION_AND_MOVED:          # the account's session, and any setting that would move the tool's folders
         os.environ.pop(k, None)
     try:
@@ -62,6 +195,7 @@ def _a_home_of_the_suites_own():
     return home, empty, knows
 
 
+THE_ACCOUNTS_HOME = os.path.expanduser("~") if os.name == "nt" else pwd.getpwuid(os.getuid()).pw_dir
 SUITE_HOME, SUITE_GITCONFIG, GIT_TRAP_SET = _a_home_of_the_suites_own()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -234,6 +368,36 @@ def fread(path):
         return f.read()
 
 
+def proc_start(pid):
+    """Linux: when process `pid` began, from /proc/PID/stat (field 22, clock ticks since boot), as text; None where
+    that cannot be read (another system, or no such process)."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            stat = f.read().decode("ascii", "replace")
+        return stat[stat.rindex(")") + 2:].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def end_planted(pid, start, state=None, started=proc_start, kill=os.kill):
+    """T11's cleanup of one process it planted: the process is ended only where it can be shown to be still that one:
+    the system says it runs with no mark of another account, and its start time now is the one it wrote when it was
+    planted (Linux). On a Mac and on Windows there is no such read, so nothing is ended there. Returns None where the
+    process is gone or was ended, else the words for what was left; a refused end is said, never raised."""
+    got, why = (state or mirror.process_state)(pid)
+    if got == "gone":
+        return None
+    if got != "runs" or why:
+        return f"process {pid} was left alone: the system says {got}" + (f" ({why})" if why else "")
+    if not start or started(pid) != start:
+        return f"process {pid} was left alone: it cannot be shown to be the one planted"
+    try:
+        kill(pid, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
+    except OSError as e:
+        return f"process {pid} could not be ended: {e}"
+    return None
+
+
 def jload(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -305,6 +469,19 @@ def _no_road_to_github(real):
 urllib.request.urlopen = _no_road_to_github(urllib.request.urlopen)
 
 
+def take_a_repository_away(d):
+    """git writes its objects read-only, and Windows removes no read-only file, so a plain rmtree leaves the folder
+    there (a folder of T6's was left on a real Windows 11, 2026-12-13): each file is made writable first, and a folder
+    that stays all the same fails the test."""
+    for at, _, files in os.walk(d):
+        for f in files:
+            with contextlib.suppress(OSError):
+                os.chmod(os.path.join(at, f), stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(d, ignore_errors=True)
+    if os.path.lexists(d):
+        raise AssertionError(f"the suite's own folder {d} is still there: {sum(len(f) for _, _, f in os.walk(d))} files")
+
+
 def _stop_everything(*_):
     for pr in STARTED:
         if pr.poll() is None:
@@ -328,21 +505,30 @@ for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signa
 
 
 GITEA_MISSING = ["not looked for yet"]     # why the last real_gitea() gave nothing, in its own words
+HOST_SYSTEM = mirror.system()               # this computer's own system, read before any test stands one in
+_HOST_SYSTEM_READ = mirror.system           # and the function that reads it
 
 
 def real_gitea():
-    """The real pinned Gitea for this system, downloaded once into WSM_TEST_CACHE and checked against the pin.
-    Without WSM_TEST_CACHE the tests that need it are skipped. CI sets WSM_REQUIRE_GITEA=1 as well, so there a
-    missing binary fails instead of skipping, with why it is missing (gitea_required_words)."""
-    pin = mirror.PINS.get(mirror.system())
+    """The real pinned Gitea for THIS computer's own system (HOST_SYSTEM), whatever system a test stands in,
+    downloaded once into WSM_TEST_CACHE under a name that carries its system, and checked against the pin. Without
+    WSM_TEST_CACHE the tests that need it are skipped. CI sets WSM_REQUIRE_GITEA=1 as well, so there a missing binary
+    fails instead of skipping, with why it is missing (gitea_required_words). No fetch is made while a test stands
+    in another system: on 2026-12-16 one that stood in a Mac fetched the Mac's build over the one cache name, and a
+    suite beside it fetched this computer's back (about 236 MB in all)."""
+    pin = mirror.PINS.get(HOST_SYSTEM)
     if not os.environ.get("WSM_TEST_CACHE"):
         GITEA_MISSING[0] = "WSM_TEST_CACHE is not set, so no fetch was tried"
         return None        # the real forge runs only where WSM_TEST_CACHE says so: CI, or a booked test account
-    cache = os.path.join(os.environ["WSM_TEST_CACHE"], f"gitea-{mirror.GITEA_VERSION}")
+    cache = os.path.join(os.environ["WSM_TEST_CACHE"], f"gitea-{mirror.GITEA_VERSION}-{'-'.join(HOST_SYSTEM)}")
     if pin and os.path.exists(cache) and mirror.sha256_of(cache) == pin[1]:
         return cache
     if not pin:
-        GITEA_MISSING[0] = f"no pin for {mirror.system()}, so no fetch was tried"
+        GITEA_MISSING[0] = f"no pin for {HOST_SYSTEM}, so no fetch was tried"
+        return None
+    if mirror.system() != HOST_SYSTEM:
+        GITEA_MISSING[0] = (f"a test stands in {'/'.join(mirror.system())}, so no fetch was tried: the forge is placed "
+                            "before a system is stood in (stood_in_system)")
         return None
     try:
         mirror.fetch_forge({"bin": cache})
@@ -350,6 +536,30 @@ def real_gitea():
     except SystemExit as e:
         GITEA_MISSING[0] = f"the fetch stopped: {e.code}"
         return None
+
+
+@contextlib.contextmanager
+def stood_in_system(name):
+    """A test's stand-in for another system, named whole (os, machine). The forge a test runs is always this
+    computer's own build, placed before (real_gitea), so here it stands in for that system's: fetch_forge answers
+    that the forge is there when its file is this computer's pinned build, and FAILS the test on any other call, so a
+    stood-in system never fetches anything (2026-12-16). The door floor and door read run this computer's own way
+    (doors_the_hosts_way), as the forge that answers is this computer's."""
+    saved_system, saved_fetch = mirror.system, mirror.fetch_forge
+    saved_doors = doors_the_hosts_way(_HOST_SYSTEM_READ, always=True)
+    host_sum = mirror.PINS[HOST_SYSTEM][1]
+
+    def no_fetch(p, *args, **kw):
+        if os.path.exists(p["bin"]) and mirror.sha256_of(p["bin"]) == host_sum:
+            return False
+        raise AssertionError(f"a fetch of the forge was tried while {'/'.join(name)} is stood in: {p['bin']}")
+
+    mirror.system, mirror.fetch_forge = (lambda: name), no_fetch
+    try:
+        yield
+    finally:
+        mirror.system, mirror.fetch_forge = saved_system, saved_fetch
+        mirror.read_door, mirror.door_floor = saved_doors
 
 
 def gitea_required_words():
@@ -435,17 +645,103 @@ def sd_standin_unit(text, home):
     return starts, env
 
 
+NO_HOME_HERE = "the suite's stand-in home is for Linux and macOS"
+NO_NUMBERS_HERE = "what this test reads goes by account numbers, which are for Linux and macOS"
+STOPS_HERE = "the tool's commands stop on Windows before what this test reads"
+
+
+def needs_a_home():
+    """T16 (M210): on Windows the tool keeps no mirror yet, so a test that needs the stand-in home, with its account
+    numbers, file modes and service managers, is not run there, for this reason, and never counts as a pass."""
+    if os.name == "nt":
+        raise unittest.SkipTest(NO_HOME_HERE)
+
+
+def needs_account_numbers():
+    """What Windows has no os.getuid for: the account's number, and the reads of other systems that go by it."""
+    if os.name == "nt":
+        raise unittest.SkipTest(NO_NUMBERS_HERE)
+
+
+def needs_a_command_that_runs():
+    """On Windows every command stops with the tool's own words (G1.28), and these tests read what comes after."""
+    if os.name == "nt":
+        raise unittest.SkipTest(STOPS_HERE)
+
+
+# M329 (G6.60): systemd's own answers to `systemctl --user show <unit> -p ActiveState -p SubState -p NRestarts -p Result
+# -p ExecMainStatus -p LoadState`, RECORDED 2026-12-16 on systemd 255.4 (units of the maintainer's own account; the whole
+# output: tests/systemd-show/systemd-255.4.txt). Each answered code 0, in this order.
+SD_SERVICE_READ = ["-p", "ActiveState", "-p", "SubState", "-p", "NRestarts", "-p", "Result", "-p", "ExecMainStatus", "-p",
+                   "LoadState"]
+RECORDED_SD = {
+    "running": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=active\nSubState=running\n",
+    "auto-restart": "Result=exit-code\nNRestarts=0\nExecMainStatus=1\nLoadState=loaded\nActiveState=activating\n"
+                    "SubState=auto-restart\n",
+    "auto-restart-again": "Result=exit-code\nNRestarts=1\nExecMainStatus=1\nLoadState=loaded\nActiveState=activating\n"
+                          "SubState=auto-restart\n",
+    "start-pre": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=activating\n"
+                 "SubState=start-pre\n",
+    "failed": "Result=exit-code\nNRestarts=0\nExecMainStatus=1\nLoadState=loaded\nActiveState=failed\nSubState=failed\n",
+    "failed-once-runs": "Result=success\nNRestarts=1\nExecMainStatus=0\nLoadState=loaded\nActiveState=active\n"
+                        "SubState=running\n",
+    "not-found": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=not-found\nActiveState=inactive\nSubState=dead\n",
+    # a unit file of its own, loaded and never started; the same, started and stopped by hand, reads the same
+    "inactive": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=inactive\nSubState=dead\n",
+}
+
+def recorded_mac_job(part):
+    """The lines of `launchctl print` RECORDED for one job on macOS 13.7.8 (2026-12-16, tests/launchd-state), part n
+    of that file (its "-- n." line), with each \\t as printed turned back into a tab; the job's header line left out."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launchd-state", "macos-13.7.8-x86_64.txt")
+    with open(here, encoding="utf-8") as f:
+        parts = f.read().split("\n-- ")
+    body = next(x for x in parts if x.startswith(f"{part}. ")).split("\n")[3:]
+    return "\n".join(x.replace("\\t", "\t") for x in body if not x.startswith("[code "))
+
+
+def mac_job_state_lines(text):
+    """The recorded print's lines of the job's STATE only: its program, its arguments and its environment blocks
+    (the recorded job's own /bin/sleep) are left out, as are active count, path and type, since the stand-in's own
+    print of the job (launchd_job) gives those for the job under test."""
+    out, skip = [], False
+    for x in text.split("\n"):
+        if skip:
+            skip = x != "\t}"
+            continue
+        if x.startswith(("\targuments = {", "\tdefault environment = {", "\tenvironment = {",
+                         "\tinherited environment = {")):
+            skip = True
+            continue
+        if not x.startswith(("\tactive count =", "\tpath =", "\ttype =", "\tprogram =")):
+            out.append(x)
+    return out
+
+
+# M329 on a Mac: `launchctl print` of the forge's job, RECORDED on macOS 13.7.8 with KeepAlive SuccessfulExit=false
+# (tests/launchd-state): a program that ends 1 ("spawn scheduled" between its tries), one that runs, one that ends 0.
+# Read when a test asks for it, so a copy of this file made with no tests/launchd-state beside it (the gate's own
+# tests) still loads.
+MAC_JOB_PART = {"failed": 1, "running": 3, "ended": 4}
+
+
 class Home:
     """A person's home of their own for one test: WSM_HOME, HOME and XDG_CONFIG_HOME all inside a temp folder, and
     the service managers (systemctl, loginctl, launchctl) stood in for, so a test never touches the real ones."""
 
     def __init__(self, linger="no", enable_linger_ok=False, service_ok=True):
+        needs_a_home()
         self.tmp = tempfile.mkdtemp(prefix="wsm-")
         TEMPS.append(self.tmp)
         self.calls = []
         self.linger, self.enable_ok, self.service_ok = linger, enable_linger_ok, service_ok
         self.timer_next = "Sun 2026-11-22 19:15:00 UTC"     # what the system says of the sync timer's next run
         self.forge_follows = False      # when True, stopping and starting the service stops and starts the forge
+        # M279: seconds after the service manager's "started" at which the forge's process begins, with no wait for its
+        # answer, as systemd's start of a Type=simple service returns (seen 2026-12-13 on a stock Ubuntu 24.04 guest: the
+        # service active, the connection refused, the first answer within about a second). None: the start below waits
+        # for the answer itself, which no service manager does.
+        self.forge_slow = None
         self.auto_login, self.filevault = None, False      # a Mac's automatic login after a restart, and FileVault
         self.pkcheck = 1             # polkit's exit for "may this person switch on their own lingering"; None: no pkcheck
         self.timer_mono = ""         # the timer's next run on the boot clock (systemd's NextElapseUSecMonotonic)
@@ -464,10 +760,34 @@ class Home:
         # bus: No medium found" and changes nothing; stop_reads: how many reads a stopped unit still reads deactivating.
         self.units_up, self.user_bus, self.stop_reads, self.stopping = set(), True, 0, {}
         self.show_answer = None      # (code, stdout) every `show <unit> -p ActiveState` answers instead, when set
+        # M329 (G6.60): systemd's read of the forge's service (`show <unit> -p` the six of SERVICE_READ). None: a unit
+        # up reads as RECORDED_SD["running"], one not up as RECORDED_SD["inactive"]; else a key of RECORDED_SD, a
+        # (code, stdout, stderr) answered instead, or "timeout" (the read runs past its limit).
+        self.forge_read = None
+        # M329 on a Mac: what `launchctl print` of the forge's job says of its state. None: running while it is loaded
+        # (the header RECORDED on GitHub's Macs, tests/launchd-print); else a key of MAC_JOB_PART, a (code, stdout, stderr)
+        # answered instead, or "timeout".
+        self.forge_job = None
         # refuse_stop: units a person's own RefuseManualStop=yes keeps systemd from stopping by hand. RECORDED on
         # systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26): `disable --now` takes the links, stops
         # the others, says refuse_words(unit) on standard error, and ENDS WITH CODE 0; `stop` alone says the same, 4.
         self.refuse_stop = set()
+        # M253, SEEN 2026-12-12 on a stock Ubuntu 24.04 guest (systemd 255): a unit of the person's own with
+        # Upholds= on the forge's unit starts the forge again at once after each stop, which ends with code 0, under
+        # another main process (2162 before, 2645 after). started_again: what its main process's number grows by at
+        # a stop it comes back from (0, MADE UP: the same process, still there), or None: it does not come back.
+        # main_pid: the forge's main process while it runs. upheld_by: what `show -p UpheldBy` answers for the forge (the property's form is
+        # systemd 255's own, read empty on a machine; a name in it is MADE UP for the test), or None: a systemd before
+        # 249, which has no such property and answers nothing, code 0. upheld_late: systemd names it only once the
+        # forge was stopped (a unit that came in between; MADE UP). stopped_reads: how many reads after such a stop say
+        # inactive before the forge runs again (M254: the instant between the two; read in the code, not seen).
+        self.started_again, self.main_pid, self.upheld_by, self.upheld_late = None, 2162, "", False
+        self.stopped_reads, self.gap = 0, 0
+        # M256 (MADE UP, read in the code): at_timer_read, when set, is called once as uninstall reads the sync timer's
+        # state: a start by something systemd does not name falls there, after the forge read stopped and while its unit
+        # file still stands. SEEN 2026-12-13 on systemd 255 (a stock Ubuntu 24.04 guest): once that file is gone, a start
+        # is refused, before the daemon-reload too. at_reload: the same at `systemctl --user daemon-reload`.
+        self.at_timer_read = self.at_reload = None
         # G1.24: the user manager's bus (busctl), answering from the unit files on disk as sd_standin_unit reads them.
         # bus_answer: (code, stdout) every busctl call answers instead, when set; bus_starts: the start lines every
         # ExecStart read gives instead, when set (a manager that parsed something other than what was meant).
@@ -515,12 +835,20 @@ class Home:
             return done(125, "", "Could not print domain: 125: Domain does not support specified action\n")
         if cmd[:3] == ["launchctl", "bootstrap", dom] and len(cmd) == 4 and self.service_ok:
             label = os.path.basename(cmd[3])[:-len(".plist")]
+            # "Bootstrap failed: 5: Input/output error": not recorded on a real Mac; the tool reads only the return code
             if label in self.loaded or label in self.tearing:
                 return done(5, "", "Bootstrap failed: 5: Input/output error\n")
+            if self.forge_follows and cmd[3] == mirror.paths()["plist"] and self.forge_slow == "fails":
+                return done(5, "", "Bootstrap failed: 5: Input/output error\n")   # the same words: not recorded either
             self.loaded.add(label)
             self.gone.discard(label)
             if self.forge_follows and cmd[3] == mirror.paths()["plist"]:
-                self.start_forge()
+                # M279 (G7.13): the forge late, as on systemd's road below; until 2026-12-14 this road started it at
+                # once, so the Mac legs never made a forge that does not answer in time
+                if self.forge_slow is not None:
+                    self.start_forge_later(self.forge_slow)
+                else:
+                    self.start_forge()
             return done(0)
         if cmd[:2] == ["launchctl", "bootout"] and len(cmd) == 3 and cmd[2].startswith(dom + "/"):
             label = cmd[2][len(dom) + 1:]
@@ -751,9 +1079,7 @@ class Home:
                         for u in verb[1:] if "--now" in cmd else []:     # as the plain disable --now below
                             if u in refused:
                                 continue
-                            if u in self.units_up and self.stop_reads:
-                                self.stopping[u] = self.stop_reads
-                            self.units_up.discard(u)
+                            self.unit_stops(u)
                         if "--now" in cmd and mirror.SERVICE in verb[1:] and mirror.SERVICE not in refused:
                             self.forge_ends()
                         return subprocess.CompletedProcess(cmd, 0, "", "".join(x + "\n" for x in said)
@@ -762,17 +1088,47 @@ class Home:
                     # RECORDED on systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26): after uninstall's
                     # daemon-reload, a unit whose file is of mode 000 is no longer held (load=not-found)
                     self.bus_loaded.clear()
+                    if self.at_reload:              # M256: what changes as it comes, once
+                        at, self.at_reload = self.at_reload, None
+                        at()
+                if verb == ["start", mirror.SERVICE] and not self.forge_follows and mirror.SERVICE not in self.bus_loaded:
+                    # M256: SEEN 2026-12-13 on systemd 255 (a stock Ubuntu 24.04 guest, log sha256 d884875b15201f89): a start
+                    # by name of a stopped unit whose file is gone is refused, "Unit <name> not found." (asked over the
+                    # bus; systemctl's own frame around it and its code are after `stop`'s above, NOT SEEN BY US)
+                    if not os.path.lexists(mirror.paths()["unit"]) and mirror.SERVICE not in self.units_up:
+                        return subprocess.CompletedProcess(cmd, 5, "", "Failed to start {0}.service: Unit {0}.service not "
+                                                           "found.\n".format(mirror.SERVICE))
                 if verb[:1] in (["enable"], ["start"]) and ("--now" in cmd or verb[0] == "start"):
                     self.units_up |= set(verb[1:])
                 elif verb[:1] in (["disable"], ["stop"]) and ("--now" in cmd or verb[0] == "stop"):
                     for u in verb[1:]:
-                        if u in self.units_up and self.stop_reads:
-                            self.stopping[u] = self.stop_reads
-                        self.units_up.discard(u)
+                        self.unit_stops(u)
+                elif verb[:1] == ["show"] and cmd[4:] == SD_SERVICE_READ:
+                    self.kws.append(kw)
+                    a = self.forge_read
+                    if a == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+                    if a is None:
+                        a = "running" if cmd[3] in self.units_up else "inactive"
+                    if isinstance(a, str):
+                        return subprocess.CompletedProcess(cmd, 0, RECORDED_SD[a], "")
+                    return subprocess.CompletedProcess(cmd, *a)
+                elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "MainPID"] and len(cmd) == 6:
+                    there = cmd[3] == mirror.SERVICE and (cmd[3] in self.units_up or cmd[3] in self.stopping)
+                    return subprocess.CompletedProcess(cmd, 0, f"MainPID={self.main_pid if there else 0}\n", "")
+                elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "UpheldBy"] and len(cmd) == 6:
+                    return subprocess.CompletedProcess(cmd, 0, "" if self.upheld_by is None else
+                                                       f"UpheldBy={'' if self.upheld_late else self.upheld_by}\n", "")
                 elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "ActiveState"] and len(cmd) == 6:
                     u = cmd[3]
+                    if u == mirror.SYNC_UNIT + ".timer" and self.at_timer_read:
+                        at, self.at_timer_read = self.at_timer_read, None
+                        at()
                     if self.show_answer is not None:
                         return subprocess.CompletedProcess(cmd, self.show_answer[0], self.show_answer[1], "")
+                    if u == mirror.SERVICE and self.gap:
+                        self.gap -= 1
+                        return subprocess.CompletedProcess(cmd, 0, "ActiveState=inactive\n", "")
                     if u in self.stopping:
                         self.stopping[u] -= 1
                         if self.stopping[u] <= 0:
@@ -788,7 +1144,7 @@ class Home:
                 if self.linger == "unread":       # a read that fails: code and words MADE UP for the test
                     return subprocess.CompletedProcess(cmd, 1, "", "Failed to get user: made up for this test\n")
                 return subprocess.CompletedProcess(cmd, 0, f"Linger={self.linger}\n", "")
-            if self.forge_follows:
+            if self.forge_follows and self.service_ok:     # M329: a manager that refuses every start starts nothing
                 label = f"gui/{os.getuid()}/{mirror.LAUNCHD_LABEL}"
                 if cmd in (["systemctl", "--user", "stop", mirror.SERVICE], ["launchctl", "bootout", label]):
                     self.forge_ends()
@@ -800,6 +1156,11 @@ class Home:
                     self.forge_ends()
                 if cmd == ["systemctl", "--user", "start", mirror.SERVICE] or (
                         cmd[:2] == ["launchctl", "bootstrap"] and cmd[-1] == mirror.paths()["plist"]):
+                    if self.forge_slow == "fails":       # code and words MADE UP for the test
+                        return subprocess.CompletedProcess(cmd, 1, "", "Job failed: made up for this test")
+                    if self.forge_slow is not None:
+                        self.start_forge_later(self.forge_slow)
+                        return subprocess.CompletedProcess(cmd, 0, "", "")
                     self.start_forge()
                     return subprocess.CompletedProcess(cmd, 0, "", "")
                 # setup's own start (M105): `enable --now` starts a service that is not running, as systemd does
@@ -819,9 +1180,20 @@ class Home:
                                                    else "Could not find domain for user gui: " + str(os.getuid()))
             if cmd[:2] == ["launchctl", "print"]:
                 label = cmd[2].rsplit("/", 1)[-1]
+                head = ""
+                if label == mirror.LAUNCHD_LABEL:            # M329: the job's own first lines, its state among them
+                    self.kws.append(kw)
+                    a = self.forge_job or "running"
+                    if a == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+                    if isinstance(a, tuple):
+                        return subprocess.CompletedProcess(cmd, *a)
+                    own = mac_job_state_lines(recorded_mac_job(MAC_JOB_PART[a]))
+                    head = (f"{cmd[2]} = {{\n\tactive count = {1 if a == 'running' else 0}\n\tpath = "
+                            f"{mirror.paths()['plist']}\n\ttype = LaunchAgent\n" + "\n".join(own) + "\n")
                 if self.timer_next is None and label == mirror.SYNC_LABEL:
                     return subprocess.CompletedProcess(cmd, 113, "", "Could not find service")
-                return subprocess.CompletedProcess(cmd, 0, "state = waiting\n\trun interval = 900 seconds\n"
+                return subprocess.CompletedProcess(cmd, 0, head + "state = waiting\n\trun interval = 900 seconds\n"
                                                    + (self.launchd_form if self.launchd_form is not None
                                                       else self.launchd_job(label)), "")
             if cmd[:2] == ["loginctl", "disable-linger"]:
@@ -834,6 +1206,17 @@ class Home:
                 return subprocess.CompletedProcess(cmd, 1, "", "Access denied")
             return subprocess.CompletedProcess(cmd, 0 if self.service_ok else 1, "", "" if self.service_ok else "Failed to connect to bus")
         return self.saved_run(cmd, **kw)
+
+    def unit_stops(self, u):
+        """systemd stops one unit: it reads deactivating for stop_reads reads, then inactive; the forge's, with
+        started_again, runs again at once under another main process (M253)."""
+        if u in self.units_up and self.stop_reads:
+            self.stopping[u] = self.stop_reads
+        if u == mirror.SERVICE and u in self.units_up and self.started_again is not None:
+            self.main_pid += self.started_again
+            self.upheld_late, self.gap = False, self.stopped_reads
+        else:
+            self.units_up.discard(u)
 
     def forge_ends(self):
         """With forge_follows: the forge's service is stopped, so the forge's process has ended when this returns,
@@ -882,6 +1265,10 @@ class Home:
         shutil.copyfile(g, p["bin"])
         os.chmod(p["bin"], 0o755)
         mirror.claim(p["bin"])          # what the skill's own download records (rule 23)
+        # M329 (G6.60): setup ends 0 only once its forge answered, so with the real forge placed the stand-in service
+        # starts it, and setup waits for it as long as it does on a person's computer. A test of a forge that does not
+        # answer says so itself (forge_follows False).
+        self.forge_follows, mirror.SETUP_WAIT = True, self.saved_wait
         return p
 
     def setup(self, *args, choose=True):
@@ -889,6 +1276,18 @@ class Home:
         if choose and not {"--dry-run", "--linger", "--no-linger"} & set(args):
             args = (*args, "--linger")
         return quiet(mirror.main, ["setup", *args])
+
+    def start_forge_later(self, seconds):
+        """M279: the forge's process, begun `seconds` from now; this returns at once."""
+        p = mirror.paths()
+        script = p["script"] if os.path.exists(p["script"]) else SCRIPT
+        pr = subprocess.Popen([sys.executable, "-I", "-c", "import os,sys,time; time.sleep(float(sys.argv[1])); "
+                               "os.execv(sys.executable, [sys.executable, '-I', sys.argv[2], 'run-forge'])",
+                               str(seconds), script], env=dict(os.environ), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(pr)
+        STARTED.append(pr)
+        return pr
 
     def start_forge(self, seconds=None):
         """Start the forge and wait for its first answer, as long as setup itself waits (G1.9). If it stops or does
@@ -1939,6 +2338,268 @@ class G1(unittest.TestCase):
         finally:
             mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
 
+    def test_G1_35_a_forge_started_again_after_the_stop_is_said_so_with_what_did_it(self):
+        """M253 (SEEN 2026-12-12 on a stock Ubuntu 24.04 guest, systemd 255): with a unit of the person's own that
+        starts the forge again after every stop, uninstall ended 3, rightly removing no file, and said only "run
+        uninstall again in a minute", which ended the same way. Now its words say that something on this computer
+        started the forge again, under which main process, and name the unit that did where systemd names one; the
+        step on is to take that off first, never "in a minute"; the same forge still running, or one still on its
+        way down, keeps the old words, for nothing started it."""
+        saved, saved_wait = mirror.system, mirror.SYSTEMD_WAIT
+        mirror.system, mirror.SYSTEMD_WAIT = lambda: ("linux", "x86_64"), 1
+        keeper = "keep-the-forge.service"
+        try:
+            with Home() as h:
+                p = mirror.paths()
+                os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                self.assertTrue(mirror.install_service(p)[0])
+                self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                kept = [p["script"], p["bin"], p["settings"], p["state"]]
+                for x in kept:
+                    mirror.write_file(x, "{}\n")
+                    mirror.claim(x)
+                kept += [p["unit"], os.path.join(p["data"], mirror.MADE_RECORD)]
+                step, back = mirror.own_command(p, "uninstall"), mirror.own_command(p, "setup")
+                timer = mirror.SYNC_UNIT + ".timer"
+
+                def leave(*more):
+                    """uninstall once more with the units up as setup leaves them: its lines from "Not now" on."""
+                    h.stopping.clear()
+                    h.main_pid, h.upheld_late = 2162, True      # named before the stop, it is M254's (G1.36)
+                    h.units_up |= {mirror.SERVICE, timer}
+                    rc, out = quiet(mirror.main, ["uninstall", *more])
+                    self.assertEqual(rc, 3, out)
+                    self.assertEqual([x for x in kept if not os.path.exists(x)], [], "a file was removed")
+                    self.assertNotIn("Gone now", out)
+                    lines = out.splitlines()
+                    at = [i for i, l in enumerate(lines) if l.startswith("Not now: ")]
+                    self.assertEqual(len(at), 1, out)
+                    return lines[at[0]:]
+
+                said = ("Not now: systemd stopped the forge's service, and something on this computer started it "
+                        "again: 1 s after the stop it runs under another main process (2645; before the stop it was "
+                        "2162)")
+                now = (". As systemd reads them now: the forge's service: running (active), not switched on for "
+                       "restarts; the sync's service: stopped, for restarts systemd answers: static; the sync's timer: "
+                       "stopped, not switched on for restarts. No file of the mirror was removed.")
+                last = "To have the mirror running as before instead, run setup again, which keeps every copy: " + back
+                h.started_again = 483
+                # (1) systemd names the unit that keeps it up, and it runs: named, with where to read it
+                h.upheld_by = keeper
+                h.units_up.add(keeper)
+                named = [said + f", and systemd names what keeps it up: {keeper}" + now,
+                         f"To go on leaving: first stop {keeper}, or take the Upholds= line for the forge out of it, or "
+                         "the forge is started again after every stop. What systemd holds for it shows with: "
+                         f"systemctl --user cat {keeper}",
+                         f"Once nothing starts the forge again, run uninstall again: {step}", last]
+                self.assertEqual(leave(), named)
+                # the step as printed, with the keeper still there: the same words, and never "in a minute"
+                self.assertEqual(leave(*shlex.split(step)[4:]), named)
+                # (2) systemd names none, has no such property (before 249), or names one that does not run: what
+                # could have done it, no unit, and no word that systemd names none
+                h.units_up.discard(keeper)
+                for answer in ("", None, keeper):
+                    h.upheld_by = answer
+                    self.assertEqual(leave(), [
+                        said + now,
+                        "To go on leaving: first find what starts the forge again (a service, a timer or a script on "
+                        "this computer that is not the skill's) and take that off, or uninstall run again ends the "
+                        "same way.", f"Once nothing starts the forge again, run uninstall again: {step}", last], answer)
+                # (3) two keepers; a name is handed to a shell as it stands there, quoted where it needs it
+                h.upheld_by = "a\\x2db.service " + keeper
+                h.units_up |= set(h.upheld_by.split())
+                got = leave()
+                self.assertTrue(got[1].endswith("What systemd holds for them shows with: systemctl --user cat "
+                                                f"'a\\x2db.service' {keeper}"), got[1])
+                self.assertEqual(shlex.split(got[1].rsplit(": ", 1)[1])[3:], h.upheld_by.split())
+                # (4) with a refusal on the timer beside it, both stand in the way and both are said
+                h.upheld_by, h.refuse_stop = keeper, {timer}
+                got = leave()
+                self.assertIn("; systemd did not stop the sync's timer. As systemd", got[0])
+                self.assertEqual([l for l in got if "in a minute" in l], [])
+                self.assertEqual(got[-2], "Once it can be stopped and nothing starts the forge again, run uninstall "
+                                 f"again: {step}")
+                h.refuse_stop = set()
+                # (5) not shown to be started again, though a keeper is named: the same process on its way down,
+                # another one on its way down, and the same process still running, keep the old words and step
+                for grows, reads, state in ((None, 10 ** 6, "deactivating"), (483, 10 ** 6, "deactivating"),
+                                            (0, 0, "active")):
+                    h.started_again, h.stop_reads = grows, reads
+                    got = leave()
+                    self.assertTrue(got[0].startswith(f"Not now: systemd still had the forge's service {state} 1 s "
+                                                      "after it was told to stop it"), got[0])
+                    self.assertEqual(got[1], f"To go on leaving: run uninstall again in a minute: {step}")
+                    self.assertNotIn("started it again", "\n".join(got))
+                # (6) the keeper taken off: the step as printed ends 0
+                h.stopping.clear()
+                h.started_again, h.stop_reads, h.upheld_by, h.upheld_late = None, 0, "", False
+                h.units_up |= {mirror.SERVICE, timer}
+                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                self.assertEqual(rc, 0, out)
+                self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
+        finally:
+            mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
+
+    def test_G1_36_uninstall_stops_nothing_while_a_running_unit_keeps_the_forge_up(self):
+        """M254 (read in the code 2026-12-12, not seen: where a unit of the person's own starts the forge again after
+        every stop, uninstall's first read can fall in the instant between the two, say stopped, and "Gone now" follows
+        while systemd starts the forge again over the files it took). Here the start lands in that instant: the read
+        after the stop says inactive once, and the forge runs again. While systemd names a running unit that keeps
+        the forge up, uninstall says so first: it names the unit and the step, tells systemd nothing, removes nothing
+        and ends 3. With the unit stopped, the step as printed ends 0."""
+        saved = mirror.system
+        mirror.system = lambda: ("linux", "x86_64")
+        keeper = "keep-the-forge.service"
+        try:
+            with Home() as h:
+                p = mirror.paths()
+                os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                self.assertTrue(mirror.install_service(p)[0])
+                self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                for x in (p["script"], p["bin"], p["settings"], p["state"]):
+                    mirror.write_file(x, "{}\n")
+                    mirror.claim(x)
+                h.units_up |= {mirror.SERVICE, mirror.SYNC_UNIT + ".timer", keeper}
+                h.started_again, h.stopped_reads, h.upheld_by = 483, 1, keeper
+                step, before, asked = mirror.own_command(p, "uninstall"), tree(h.tmp), len(h.calls)
+                rc, out = quiet(mirror.main, ["uninstall"])
+                self.assertNotIn("Gone now", out)
+                self.assertEqual(rc, 3, out)
+                lines = out.splitlines()
+                at = [i for i, l in enumerate(lines) if l.startswith("Not now: ")]
+                self.assertEqual(lines[at[0]:], [
+                    "Not now: systemd names what keeps the forge up, and starts the forge again after every stop: "
+                    f"{keeper}. Nothing was stopped and nothing was removed.",
+                    f"To go on leaving: first stop {keeper}, or take the Upholds= line for the forge out of it, or the "
+                    "forge is started again after every stop. What systemd holds for it shows with: systemctl --user "
+                    f"cat {keeper}", f"Then run uninstall again: {step}"], out)
+                self.assertEqual(tree(h.tmp), before, "something was removed or made")
+                told = [c for c in h.calls[asked:] if c[:1] in (["systemctl"], ["loginctl"])
+                        and [x for x in c[1:] if not x.startswith("-")][:1] not in (["show"], ["is-enabled"],
+                                                                                    ["show-user"])]
+                self.assertEqual(told, [], "systemd was told something")
+                self.assertEqual(h.main_pid, 2162, "the forge was stopped")
+                # a named unit that does not run keeps nothing up; with it stopped, the step as printed goes on
+                h.units_up.discard(keeper)
+                h.started_again = None
+                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                self.assertEqual(rc, 0, out)
+                self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
+        finally:
+            mirror.system = saved
+
+    def test_G1_37_a_forge_started_while_the_unit_files_go_is_stopped_before_anything_else_goes(self):
+        """M256 (read in the code 2026-12-12, not seen): a start that falls between the read that says stopped and the
+        removal of the forge's unit file, from something systemd does not name, left a forge running behind "Gone now",
+        and with --delete-copies the copies went under it. The forge is read once more there. (a) it runs: it is
+        stopped again before anything else goes, and uninstall goes on to its end, 0. (b) that stop does not hold, or
+        (c) the read is not answered: nothing else goes, no copy is touched, the number is not asked, "Gone now" is
+        not said, it ends 3, and its step as printed ends 0 once nothing stands in the way. (d) a start that comes only
+        after the unit file is gone is refused by systemd (seen): nothing is stopped again, no word of it, 0."""
+        saved, saved_wait = mirror.system, mirror.SYSTEMD_WAIT
+        mirror.system, mirror.SYSTEMD_WAIT = lambda: ("linux", "x86_64"), 1
+        find = ("first find what starts the forge again (a service, a timer or a script on this computer that is not the "
+                "skill's) and take that off.")
+        try:
+            for case in ("stopped again", "the stop does not hold", "not read", "after the file is gone"):
+                for flags in ([], ["--delete-copies"]):
+                    with self.subTest(case=case, flags=flags), Home() as h:
+                        p = mirror.paths()
+                        os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
+                        self.assertTrue(mirror.install_service(p)[0])
+                        self.assertEqual(mirror.install_timer(p, 15), (True, ""))
+                        for x in (p["script"], p["bin"], p["settings"], p["state"]):
+                            mirror.write_file(x, "{}\n")
+                            mirror.claim(x)
+                        mirror.write_file(p["state"], json.dumps({"repos": {"1": {"forge_id": 1, "forge_name": "a",
+                                                                                 "full_name": "someone/a"}}}) + "\n")
+                        copy = os.path.join(p["forge"], "data", "gitea-repositories", "mirror", "a.git", "HEAD")
+                        os.makedirs(os.path.dirname(copy))
+                        mirror.write_file(copy, "ref: refs/heads/main\n")
+                        units = [p["unit"]] + [os.path.join(os.path.dirname(p["unit"]), mirror.SYNC_UNIT + x)
+                                               for x in (".service", ".timer")]
+                        h.units_up |= {mirror.SERVICE, mirror.SYNC_UNIT + ".timer"}
+                        there, answers = [], []
+                        def person_starts():       # a script of the person's own; its call is not one of uninstall's
+                            self.assertNotIn(mirror.SERVICE, h.units_up, "the forge had not read stopped")
+                            answers.append(h.fake_run(["systemctl", "--user", "start", mirror.SERVICE]))
+                            h.calls.pop()
+                        def starts():       # every unit file stands: systemd takes a start
+                            self.assertEqual([u for u in units if os.path.lexists(u)], units)
+                            if case != "after the file is gone":
+                                person_starts()
+                                h.main_pid += 483
+                        def reloads():
+                            self.assertFalse([u for u in units if os.path.lexists(u)], "a unit file stood still")
+                            there.extend(x for x in (p["script"], p["bin"], p["settings"], copy) if os.path.exists(x))
+                            if case == "not read":
+                                h.show_answer = (1, "")
+                            if case == "the stop does not hold":
+                                h.stop_reads = 10 ** 6
+                            if case == "after the file is gone":
+                                person_starts()
+                        h.at_timer_read, h.at_reload = starts, reloads
+                        asked = len(h.calls)
+                        step = mirror.own_command(p, "uninstall", *flags)
+                        terminal, sys.stdin = sys.stdin, AtTerminal("no number\n")
+                        try:
+                            rc, out = quiet(mirror.main, ["uninstall", *flags])
+                        finally:
+                            sys.stdin = terminal
+                        refused = [(5, "Failed to start windstorm-mirror-forge.service: Unit windstorm-mirror-forge.service "
+                                       "not found.\n")]
+                        self.assertEqual([(a.returncode, a.stderr) for a in answers],
+                                         refused if case == "after the file is gone" else [(0, "")])
+                        self.assertEqual(there, [p["script"], p["bin"], p["settings"], copy])
+                        verbs = [c[2:] for c in h.calls[asked:] if c[:2] == ["systemctl", "--user"]]
+                        after = verbs[verbs.index(["daemon-reload"]) + 1:]
+                        self.assertEqual(after[0], ["show", mirror.SERVICE, "-p", "ActiveState"])
+                        self.assertEqual(["stop", mirror.SERVICE] in after, case in ("stopped again", "the stop does not hold"))
+                        if case in ("stopped again", "after the file is gone"):
+                            self.assertNotIn(mirror.SERVICE, h.units_up, "the forge runs")
+                            again = ("Something on this computer started the forge again while uninstall took its service "
+                                     "files. It was stopped again before anything else went.\n")
+                            self.assertEqual(out.count(again), 1 if case == "stopped again" else 0, out)
+                            self.assertEqual(out.count("started the forge again"), out.count(again), out)
+                            self.assertIn("Gone now", out)
+                            self.assertFalse(os.path.exists(p["script"]) or os.path.exists(p["bin"]), out)
+                            if flags:
+                                self.assertIn("type the number", out)
+                            else:
+                                self.assertEqual(rc, 0, out)
+                            if case == "stopped again":
+                                self.assertLess(out.index(again), out.index("Gone now"))
+                                self.assertLess(out.index(again), out.index("type the number") if flags else len(out))
+                            self.assertTrue(os.path.exists(copy), out)
+                            continue
+                        self.assertEqual(rc, 3, out)
+                        self.assertNotIn("Gone now", out)
+                        self.assertNotIn("type the number", out)
+                        for x in (p["script"], p["bin"], p["settings"], copy):
+                            self.assertTrue(os.path.exists(x), x)
+                        lines = out.splitlines()
+                        lines = lines[[i for i, l in enumerate(lines) if l.startswith("Not now: ")][0]:]
+                        self.assertEqual(lines[0], "Not now: " + (
+                            "something on this computer started the forge again after it was stopped, and systemd still had the "
+                            "forge's service deactivating 1 s after it was told to stop it once more" if case != "not read" else
+                            "whether the forge's service runs now could not be read (systemctl --user answered code 1)")
+                            + f". Gone: {', '.join(units)}. Nothing else was removed: the forge's program, the settings, the "
+                            "keys and every copy are where they were.")
+                        self.assertEqual(lines[1:-1], [f"To go on leaving: {find}", f"Then run uninstall again: {step}"]
+                                         if case != "not read" else [f"To go on leaving: run uninstall again: {step}"])
+                        self.assertEqual(lines[-1], "To have the mirror running as before instead, run setup again, which keeps "
+                                         f"every copy: {mirror.setup_again(p)}")
+                        h.stopping.clear()
+                        h.stop_reads, h.show_answer = 0, None
+                        h.units_up.discard(mirror.SERVICE)
+                        if not flags:
+                            rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                            self.assertEqual(rc, 0, out)
+                            self.assertFalse(os.path.exists(p["script"]) or os.path.exists(p["bin"]), out)
+                            self.assertTrue(os.path.exists(copy))
+        finally:
+            mirror.system, mirror.SYSTEMD_WAIT = saved, saved_wait
+
     def test_G1_16_on_a_mac_with_no_login_session_setup_says_so_in_the_persons_words(self):
         """M58 (a Mac test account, 2026-11-23): setup over ssh into an account that is not logged in at the Mac's
         screen could not load the forge's launch agent, and said launchctl's own words ("Bootstrap failed: 125:
@@ -1967,6 +2628,17 @@ class G1(unittest.TestCase):
                 h.service_ok = True
                 self.assertEqual(mirror.install_service(p), (True, ""))
                 self.assertTrue([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]])
+            # the whole setup on that road, on every system's run: the person's words, the left line, and code 1
+            mirror.system = saved
+            with Home() as h:
+                h.place_gitea()                     # this computer's own build, before a system is stood in
+                with stood_in_system(("darwin", "arm64")):
+                    h.mac_session = False
+                    rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"The forge's service did not start: {mirror.MAC_NO_SESSION}", out)
+                self.assertIn("Setup stopped before the forge ran.", out)
+                self.assertFalse([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]], "nothing loaded")
         finally:
             mirror.system = saved
         for fn in (mirror.cmd_setup, mirror.setup_from):      # both say `why` whole, after the same words
@@ -1979,7 +2651,9 @@ class G1(unittest.TestCase):
         read with no session, seen on macOS 13.7.8 and 27.2.1) changes a line: the dry run says the forge cannot start
         now, why, and the step; status's forge line says the cause and a step that works there, in both states (setup
         not finished: log in, then setup again; both jobs' files in place: the login, then status again), and its
-        timer and first-copy lines name no step that cannot work. Any other answer leaves every line as it was."""
+        timer and first-copy lines name no step that cannot work. An answer of 0 leaves every line as it was; any
+        other code (M331, the owner's ruling of 2026-12-16: an error is never taken for a session) leaves them as they
+        were too, and adds that the read could not be made, with its code, in status and in the dry run."""
         import socket
         saved, door, rel = mirror.system, mirror.read_door, mirror.release_check
         mirror.system = lambda: ("darwin", "arm64")
@@ -2018,8 +2692,15 @@ class G1(unittest.TestCase):
                     self.assertEqual(rc, 1, lines)
                     self.assertIn(today_forge, lines, code)
                     self.assertTrue([x for x in lines if x.startswith(today_go)], (code, lines))
-                    self.assertIn(today_plan, plan, code)
                     self.assertFalse([x for x in lines if "logged in at this Mac's screen" in x], (code, lines))
+                    unread = (f"whether this account has a session at this Mac's screen could not be read: launchctl "
+                              f"print gui/{os.getuid()} answered code {code}")
+                    if code in (0, None):                       # a session (the stand-in's own answer is 0)
+                        self.assertIn(today_plan, plan, code)
+                        self.assertFalse([x for x in lines if "could not be read: launchctl print" in x], lines)
+                    else:                                       # M331: any other code is unread, with its code
+                        self.assertIn(f"problem: {unread}", lines, code)
+                        self.assertIn(f"{today_plan}; {unread}, so setup may stop there: run status", plan, code)
                 h.domain_code, h.mac_session = None, False      # the domain answers 125, as seen
                 rc, lines, plan = look()
                 self.assertEqual(rc, 1, lines)
@@ -2191,6 +2872,7 @@ class G1(unittest.TestCase):
             # setup: the first port it picks is taken by the time it reads it, and so is the one it moves to
             with Home(linger="yes") as h:
                 h.place_gitea()
+                h.forge_follows = False       # this world: a stranger holds the port, and no forge of ours follows
                 mirror.free_port = lambda: next(picks)
                 mirror.SETUP_WAIT = 5
                 rc, out = h.setup()
@@ -2207,6 +2889,7 @@ class G1(unittest.TestCase):
             backup = backup_of_one_copy(self)
             with Home(linger="yes") as h2:
                 h2.place_gitea()
+                h2.forge_follows = False       # this world: a stranger holds the port, and no forge of ours follows
                 mirror.free_port = lambda: ports[1]
                 mirror.SETUP_WAIT = 5
                 rc, out = h2.setup("--from", backup)
@@ -2225,11 +2908,11 @@ class G1(unittest.TestCase):
             h.place_gitea()
             saved = mirror.wait_forge
             try:
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": False
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: False
                 rc, out = h.setup()
                 self.assertIn("not answering yet", out)
                 self.assertNotIn("The forge runs as your own service", out)
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": True
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: True
                 rc, out = h.setup()
                 self.assertIn("The forge runs as your own service", out)
             finally:
@@ -2328,6 +3011,8 @@ class G1(unittest.TestCase):
                 return True
             stack.callback(setattr, mirror, "fetch_forge", mirror.fetch_forge)
             mirror.fetch_forge = fetched
+            h.forge_follows, mirror.SETUP_WAIT = True, h.saved_wait     # M329: the real forge, placed by setup's
+            # own download stood in, follows its service as place_gitea's does, and setup waits for it
             self.assertFalse(os.path.exists(os.environ["WSM_HOME"]))
             mirror._made_start.update(data=None, fresh=None, use=False)
             rc, out = h.setup()
@@ -2415,8 +3100,8 @@ class G1(unittest.TestCase):
             "sys.platform = 'win32'; sys.modules.update(fcntl=None, pwd=None, grp=None, termios=None, resource=None)"])
             + [""])
         words = (f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet; none of its "
-                 "commands works there. Nothing was made. Windows is planned for version 0.2.0; its date is not "
-                 "set yet. Until then, run it on Linux or a Mac.")
+                 "commands works there. Nothing was made. Windows is planned for version 0.2.0; the README's "
+                 "Windows part says when. Until then, run it on Linux or a Mac.")
 
         def run(home, cmd, direct=False):
             env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
@@ -2434,7 +3119,7 @@ class G1(unittest.TestCase):
                           for d, _, fs in os.walk(top) for n in fs)
 
         cmds = (["setup"], ["setup", "--dry-run"], ["sync"], ["sync", "--from-timer"], ["go"], ["status"],
-                ["left-out"], ["config", "include", "a/b"], ["key", "set", "someone"], ["restore", "--check"],
+                ["left-out"], ["end-sync", "4242"], ["config", "include", "a/b"], ["key", "set", "someone"], ["restore", "--check"],
                 ["backup", "somewhere"], ["upgrade-forge"], ["self-update"], ["uninstall"], ["expose"],
                 ["run-forge"], ["--version"], ["--help"], ["no-such-command"])
         seen = []
@@ -2656,6 +3341,54 @@ class G1(unittest.TestCase):
             self.assertIn(stop, r.stdout, ("Git Bash", line, r.stdout, r.stderr))
         print(f"G1.28 (M249): Git Bash: {len(bash_lines)} lines reached the stop with 3", flush=True)
 
+    def test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python(self):
+        """M240 (seen 2026-12-08 on GitHub's Windows runner: py -3 ran the newest Python there, 3.15.2, on both
+        Windows jobs, so through py the tool's stop was never seen on 3.9 or 3.13). The README's version line and
+        SKILL.md's PowerShell form of M are read from those files, and on the Windows job each is run in Windows
+        PowerShell 5.1 and in PowerShell 7 twice: as a person types it, with py -3, and with py pinned to the job's
+        own version. Each reaches the tool's one stop line and ends with 3. The Python each line runs is asked of the
+        same line up to its -I, and said; for a pinned line it must be the job's own. Elsewhere that half is not run."""
+        flat = lambda text: re.sub(r"\s*\n\s*", " ", text)
+        own = "py -%d.%d " % sys.version_info[:2]
+        typed = [l for l in re.findall(r"(?m)^\$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I .*$",
+                                       fread(os.path.join(ROOT, "README.md")))]
+        typed += re.findall(r"In PowerShell, `M` means `([^`]+)`",
+                            flat(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md"))))
+        setting = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
+        self.assertEqual(typed, [setting + "py -3 -I scripts\\mirror.py --version",
+                                 setting + 'py -3 -I "<that path>"'])
+        pinned = [line.replace("py -3 ", own) for line in typed]
+        self.assertEqual(pinned, [setting + own + "-I scripts\\mirror.py --version",
+                                  setting + own + '-I "<that path>"'])
+        if sys.platform != "win32":
+            print("\nG1.28 (M240): the py lines are not run here; the Windows job runs them, in Windows PowerShell "
+                  "5.1 and PowerShell 7", flush=True)
+            return
+        home = tempfile.mkdtemp(prefix="wsm home ")          # a home whose path holds a space
+        TEMPS.append(home)
+        folder = os.path.join(home, "the skill")
+        os.makedirs(os.path.join(folder, "scripts"))
+        script = os.path.join(folder, "scripts", "mirror.py")
+        shutil.copy2(SCRIPT, script)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
+        stop = f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet"
+        for name, exe in (("Windows PowerShell 5.1", "powershell.exe"), ("PowerShell 7", "pwsh")):
+            self.assertTrue(shutil.which(exe), f"{name} ({exe}) is not on this system")
+            for line in typed + pinned:
+                head = line.split(" -I ", 1)[0]
+                whole = line.replace("<that path>", script) + (" setup --dry-run" if "<that path>" in line else "")
+                for what, want in ((whole, 3), (head + ' -I -c "import sys; print(sys.version.split()[0])"', 0)):
+                    r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command",
+                                        f"{what}; exit $LASTEXITCODE"], capture_output=True, encoding="utf-8",
+                                       errors="replace", env=env, cwd=folder, stdin=subprocess.DEVNULL, timeout=120)
+                    self.assertEqual(r.returncode, want, (name, what, r.stdout, r.stderr))
+                    if want == 3:
+                        self.assertIn(stop, r.stdout, (name, what, r.stdout, r.stderr))
+                ran = r.stdout.strip()
+                print(f"G1.28 (M240): {name}: the stop with 3, on Python {ran}: {line}", flush=True)
+                if line in pinned:
+                    self.assertEqual(ran, sys.version.split()[0], (name, line))
+
     def test_G1_11_the_first_start_waits_are_measured_and_said(self):
         # The waits come from the figure measured on a slow machine, and the plan says where it was measured.
         self.assertGreaterEqual(mirror.FIRST_START_WAIT, 3 * mirror.FIRST_START_SEEN)
@@ -2691,7 +3424,7 @@ class G1(unittest.TestCase):
             h.place_gitea()
             saved = mirror.wait_forge
             try:
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": False
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: False
                 rc, out = h.setup()
             finally:
                 mirror.wait_forge = saved
@@ -3139,11 +3872,9 @@ class G1(unittest.TestCase):
         link left behind, the chmod line of a folder of the skill's own, a command with the skill's own copy, and a
         command with another home's WSM_HOME in front) is run as printed in this system's own shells, from an empty
         folder: it ends 0 and does what it says, and no canary runs. A path the tool does not print as it is (a
-        backtick, a dollar-parenthesis) gets no line, only words that say so. On Windows the lines are PowerShell's,
-        run only once the Windows job is in the gate (row M210): until then this test is not run there, never a pass."""
-        if sys.platform == "win32":
-            raise unittest.SkipTest("not run here: the printed lines on Windows are run in PowerShell 5.1 and 7 by the "
-                                    "Windows job, which joins the gate with row M210")
+        backtick, a dollar-parenthesis) gets no line, only words that say so. On Windows every command stops before it
+        prints such a line, so this test is not run there, never a pass."""
+        needs_a_command_that_runs()
         shells = ["zsh", "sh"] if sys.platform == "darwin" else ["bash", "sh"]
         here = tempfile.mkdtemp(prefix="wsm-here-")
         TEMPS.append(here)
@@ -3825,6 +4556,7 @@ class G1(unittest.TestCase):
         BUS_WAIT; past it the answer is "could not be read", never a wait without end. Status reads each service once
         and the warning about the person's own entry uses those reads; setup reads that warning once. Setup's own
         record not there is its own answer, "unrecorded", with setup again as the first step and no bus read."""
+        needs_account_numbers()
         seen = []
 
         def slow(cmd, **kw):
@@ -3864,6 +4596,25 @@ class G1(unittest.TestCase):
                 h.bus_answer = "timeout"
                 self.assertEqual(mirror.service_read(p, "forge")[0], "unread")
                 self.assertIn("could not be read", mirror.restart_line(p, {}))
+                # M331 (the owner's word, 2026-12-16, after walk31b on b71fdfc: two read-back lines did not name their
+                # wait): a read-back whose busctl read ran past its limit says so by its wait, as every other M331
+                # line does; another cause keeps its own words.
+                late = f"as setup wrote it could not be read: busctl did not answer in {mirror.BUS_WAIT} s, so"
+                for which in ("forge", "sync"):
+                    held, _, parts = mirror.service_read(p, which)
+                    self.assertIn(late, mirror.read_back_words(which, held, mirror.not_set_up(held), parts=parts),
+                                  which)
+                self.assertIn(late, mirror.restart_line(p, {}))
+                h.bus_answer = (1, "")
+                held, _, parts = mirror.service_read(p, "forge")
+                self.assertEqual(held, "unread")
+                said = mirror.read_back_words("forge", held, mirror.not_set_up(held), parts=parts)
+                self.assertIn("as setup wrote it could not be read, so", said)
+                self.assertNotIn("did not answer", said)
+                h.bus_answer = "timeout"
+                mirror.service_read(p, "forge")                 # a late read, then one that answers with an error:
+                h.bus_answer = (1, "")
+                self.assertNotIn("did not answer", mirror.restart_line(p, {}), "a late read before is never this one's")
                 h.bus_answer = None
                 os.remove(os.path.join(p["data"], mirror.SERVICE_MEANT))
                 n = len(h.calls)
@@ -3885,6 +4636,186 @@ class G1(unittest.TestCase):
             self.assertEqual(setup_src.count("theirs_line("), 1)
         finally:
             mirror.system = saved
+
+    @plants(6)
+    def test_G1_24_every_service_manager_call_in_the_source_has_the_skills_own_limit(self):
+        """M331 (read 2026-12-16 in 0.1.3's code before its tag, after a walk where status took 110 s with the
+        person's service manager stopped): M148's "Every read of a service manager has a time limit" held for the
+        busctl and launchctl reads it was proven on, and not for eleven others (systemctl show and is-enabled,
+        loginctl show-user, three launchctl prints), which waited as long as the program itself waits. Now every
+        read of a service manager in the source is given the skill's own limit, found by reading the source, so a
+        new read with none fails here; and each read past it answers "could not be read", never "not running" or
+        "not there". (A service manager's actions, start, stop and the like, are not reads: a question for 0.1.4.)"""
+        found = manager_reads_without_limit(fread(SCRIPT))
+        self.assertEqual(found, [], "a read of a service manager with no limit of the skill's own")
+        for case, src in (
+                ("systemctl show with no limit", 'def f(u):\n    return run(["systemctl", "--user", "show", u, "-p", "X"])\n'),
+                ("launchctl print with no limit", 'def f(u):\n    return run(["launchctl", "print", f"gui/{u}"])\n'),
+                ("loginctl show-user with no limit", 'def f(u):\n    return run(["loginctl", "show-user", u])\n'),
+                ("a read named first, then run", 'def f(u):\n    cmd = ["systemctl", "--user", "is-enabled", u]\n'
+                                                 '    return run(cmd)\n'),
+                ("a bus read whose verb is not written out", 'def f(*a):\n    return run(["busctl", "--user", *a])\n'),
+                ("a read verb handed in by a caller", 'def f(p, verb):\n    return run(["systemctl", "--user", verb, "x"])\n'
+                                                      'def g(p):\n    return f(p, "stop") or f(p, "show")\n')):
+            planted_refused(case, manager_reads_without_limit(src))
+        self.assertEqual(manager_reads_without_limit('def f(u):\n    return run(["systemctl", "--user", "show", u], '
+                                                     'timeout=BUS_WAIT)\n'), [])
+        # each read past the limit: the stand-in answers every read given a limit as one that ran past it
+        seen = []
+
+        def late(cmd, **kw):
+            seen.append((cmd[:3], kw.get("timeout")))
+            if kw.get("timeout") is None:
+                return subprocess.CompletedProcess(cmd, 0, "", "")      # an action: not this test's
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        w = mirror.BUS_WAIT
+        with Home() as h, contextlib.ExitStack() as stack:
+            stack.enter_context(stood_in_system(("linux", "x86_64")))
+            stack.callback(setattr, mirror, "run", mirror.run)
+            p = mirror.paths()
+            mirror.run = late
+            self.assertEqual(mirror.next_sync(),
+                             ("", f"the sync timer could not be read: systemctl --user show did not answer in {w} s. "
+                                 "Run status from a terminal window of your own; if this line comes back there, "
+                                 "open an issue with this line"))
+            self.assertEqual(mirror.linger_read(), ("unknown", f"loginctl did not answer in {w} s"))
+            self.assertEqual(mirror.unit_state(mirror.SERVICE), (None, f"no answer in {w} s"))
+            self.assertEqual(mirror.unit_main(mirror.SERVICE), 0)
+            self.assertEqual(mirror.kept_up_by(mirror.SERVICE), [])
+            self.assertEqual(mirror.unit_enabled(mirror.SERVICE), (None, f"systemctl --user did not answer in {w} s"))
+            self.assertEqual(mirror.still_running(p), "What systemd runs of the skill's could not be read, so it may "
+                                                      "still run.")
+            del seen[:]
+            mirror.systemd_off(p)                       # uninstall's stop: its read of each unit has the limit too
+            self.assertTrue([t for c, t in seen if c == ["systemctl", "--user", "show"]] and
+                            all(t == w for c, t in seen if c == ["systemctl", "--user", "show"]), seen)
+        with Home() as h, contextlib.ExitStack() as stack:
+            stack.enter_context(stood_in_system(("darwin", "arm64")))
+            stack.callback(setattr, mirror, "run", mirror.run)
+            stack.callback(setattr, mirror, "LAUNCHD_WAIT", mirror.LAUNCHD_WAIT)
+            p = mirror.paths()
+            mirror.run, mirror.LAUNCHD_WAIT = late, 2
+            del seen[:]
+            t0 = time.monotonic()
+            answer, waited, code = mirror.launchd_off(p, mirror.LAUNCHD_LABEL)
+            took = time.monotonic() - t0
+            self.assertEqual((answer, code), ("unread", None), "a domain and a job that never answered are not gone")
+            prints = [t for c, t in seen if c[:2] == ["launchctl", "print"]]
+            self.assertTrue(len(prints) >= 2 and all(t is not None and 1 <= t <= w for t in prints), prints)
+            self.assertLess(took, mirror.LAUNCHD_WAIT + 2, "the loop as a whole ran past its own end")
+            self.assertEqual(mirror.launchd_not_off("the forge's job", answer, waited, code, "setup"),
+                             f"whether launchd let go of the forge's job could not be read (launchctl print did not "
+                             f"answer in {w} s), so it was not loaded again. Run setup again, and if it stops here "
+                             "again, run status")
+            os.makedirs(os.path.dirname(p["plist"]), exist_ok=True)
+            ok, why = mirror.install_service(p)
+            self.assertFalse(ok)
+            self.assertEqual(why, "whether this account is logged in at this Mac's screen could not be read (launchctl "
+                                  f"print did not answer in {w} s), so the forge was not started. Run setup again; if "
+                                  "it stops here again, run status")
+            self.assertNotEqual(why, mirror.MAC_NO_SESSION)
+
+    def test_G1_24_a_session_read_that_answers_another_code_is_could_not_be_read(self):
+        """M331 (the owner's question of 12-16): setup's read of this account's own domain at the Mac's screen has
+        three answers. 125, the code seen for no session (macOS 13.7.8 and 27.2.1), is "not logged in"; 0 is a
+        session; any other code is "could not be read", with the code, and nothing is loaded. An error is never
+        said as an absence."""
+        with Home() as h, stood_in_system(("darwin", "arm64")):
+            p = mirror.paths()
+            os.makedirs(os.path.dirname(p["plist"]), exist_ok=True)
+            h.domain_code = 5                               # a code no one recorded for no session
+            ok, why = mirror.install_service(p)
+            self.assertFalse(ok)
+            self.assertEqual(why, "whether this account is logged in at this Mac's screen could not be read (launchctl "
+                                  "print answered code 5), so the forge was not started. Run setup again; if it "
+                                  "stops here again, run status")
+            self.assertNotEqual(why, mirror.MAC_NO_SESSION)
+            self.assertFalse([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]], "nothing loaded")
+            h.domain_code = mirror.LAUNCHD_NO_SCREEN
+            self.assertEqual(mirror.install_service(p), (False, mirror.MAC_NO_SESSION))
+            h.domain_code = None                            # the stand-in's own session: 0
+            self.assertEqual(mirror.install_service(p), (True, ""))
+            # the screen read status and the dry run make: the same three answers, and a code 5 is never a session
+            unread = (f"whether this account has a session at this Mac's screen could not be read: launchctl print "
+                      f"gui/{os.getuid()} answered code 5")
+            h.domain_code = 5
+            self.assertEqual(mirror.mac_screen_read(), unread)
+            self.assertFalse(mirror.mac_no_screen())
+            self.assertIn(f"install the forge as your own service (a launch agent) and start it; {unread}, so setup "
+                          "may stop there: run status", mirror.service_plan(p))
+            h.domain_code = mirror.LAUNCHD_NO_SCREEN
+            self.assertIs(mirror.mac_screen_read(), True)
+            h.domain_code = 0
+            self.assertIs(mirror.mac_screen_read(), False)
+            self.assertIn("install the forge as your own service (a launch agent) and start it", mirror.service_plan(p))
+
+
+MANAGERS = ("systemctl", "busctl", "launchctl", "loginctl")
+# M331: the verbs of a service manager that only read (a start, stop or load is an action: the 0.1.4 question)
+MANAGER_READS = ("show", "is-enabled", "print", "show-user", "get-property", "call", "--version", "show-environment",
+                 "list-units", "status", "cat")
+MANAGER_FLAGS = ("--user", "--json=short", "--no-ask-password", "--no-pager")
+
+
+def manager_reads_without_limit(source):
+    """M331 (G1.24): each call of run() in `source` whose command is a service manager's read (its verb written out
+    and one of MANAGER_READS, or not written out at all) and that passes no timeout: ['line N: <the call>']. A
+    command named first in the same function, as a list, is read where it was named."""
+    found, tree_ = [], ast.parse(source)
+    calls = [c for c in ast.walk(tree_) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)]
+
+    def verbs_given(fn, name):
+        """A verb taken from the function's own parameter: what every call of that function writes there, or None
+        when one call does not write it out."""
+        params = [a.arg for a in fn.args.args]
+        if name not in params:
+            return None
+        k, got = params.index(name), set()
+        for c in calls:
+            if c.func.id == fn.name:
+                if len(c.args) <= k or not isinstance(c.args[k], ast.Constant):
+                    return None
+                got.add(c.args[k].value)
+        return got or None
+    def own(fn):
+        """The nodes of this function (or of the module's own top level), never those of a function inside it."""
+        todo = list(ast.iter_child_nodes(fn))
+        while todo:
+            n = todo.pop()
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                continue
+            yield n
+            todo.extend(ast.iter_child_nodes(n))
+    for fn in ast.walk(tree_):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            continue
+        named = {}
+        for n in own(fn):
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.List):
+                for t in n.targets:
+                    if isinstance(t, ast.Name):
+                        named[t.id] = n.value
+        for c in own(fn):
+            if not (isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "run" and c.args):
+                continue
+            argv = c.args[0]
+            if isinstance(argv, ast.Name):
+                argv = named.get(argv.id, argv)
+            if not (isinstance(argv, ast.List) and argv.elts and isinstance(argv.elts[0], ast.Constant)
+                    and argv.elts[0].value in MANAGERS):
+                continue
+            rest = [e for e in argv.elts[1:] if not (isinstance(e, ast.Constant) and e.value in MANAGER_FLAGS)]
+            if rest and isinstance(rest[0], ast.Constant):
+                verbs = {rest[0].value}
+            elif rest and isinstance(rest[0], ast.Name) and not isinstance(fn, ast.Module):
+                verbs = verbs_given(fn, rest[0].id)        # every caller writes it out, or it is not known
+            else:
+                verbs = None
+            if verbs and not verbs & set(MANAGER_READS):
+                continue                                    # an action, written out
+            if not any(k.arg == "timeout" for k in c.keywords):
+                found.append(f"line {c.lineno}: {ast.unparse(c)[:120]}")
+    return sorted(set(found))
 
 
 def files_holding(root, needle):
@@ -4026,13 +4957,14 @@ class G2(unittest.TestCase):
 SLEEPS = "import time; time.sleep(120)"
 
 
-def run_of_the_skill(tmp, *argv):
+def run_of_the_skill(tmp, *argv, text=SLEEPS):
     """A process that is a run of the skill by its command line (M275): Python running a file named mirror.py, in a
-    folder whose path holds a space, as the copy a Mac's syncs run does. It only sleeps; the caller ends it."""
+    folder whose path holds a space, as the copy a Mac's syncs run does. It only sleeps, or does what `text` says; the caller
+    ends it."""
     script = os.path.join(tmp, "a run of the skill", "mirror.py")
     os.makedirs(os.path.dirname(script), exist_ok=True)
     with open(script, "w") as f:
-        f.write(SLEEPS + "\n")
+        f.write(text + "\n")
     return subprocess.Popen([sys.executable, "-I", script, *argv])
 
 
@@ -4163,11 +5095,13 @@ class World:
         self.home = Home(linger="yes").__enter__()
         try:
             self.home.place_gitea()
-            rc, out = self.home.setup()
+            # M329 (G6.60): setup ends 0 only once its forge answered, so the stand-in service starts the real forge
+            # at setup's own `enable --now`, and setup waits for it as long as it does on a person's computer
+            rc, out = self.home.setup()     # place_gitea: the forge follows its service, and setup waits for it
             self.tc.assertEqual(rc, 0, out)
+            self.tc.assertIn("The forge runs as your own service", out)
             self.setup_out = out
-            self.port, _ = self.home.start_forge()
-            self.home.forge_follows = True
+            self.port = mirror.load_json(mirror.paths()["state"], {})["port"]
         except BaseException:
             self.home.__exit__(None, None, None)
             raise
@@ -5890,6 +6824,121 @@ class G4(unittest.TestCase):
             self.assertIn("Run setup first.", out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its sync")
 
+    def test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers(self):
+        """M209 (seen 2026-12-03 on GitHub's Windows runner: the check sent signal 0, which Windows takes as Ctrl+C
+        to the whole console, and the suite ended there). Real processes of this test's own on each system, Windows
+        too: one that runs is said to run, and goes on running, its console untouched; one that ended is gone; a
+        number no process can have is gone. Windows' answers one by one, by a stand-in for its kernel32 with the
+        numbers Windows' own documentation gives them (MADE UP as a world: a refusal of another kind). An answer that
+        could not be read is never 'gone': sync, setup's way in (its settings file), backup and uninstall all leave
+        the lock, do nothing, and name the next step."""
+        import ast
+        # (1) real processes, on the system this runs on
+        live = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read(1); sys.exit(7)"],
+                                stdin=subprocess.PIPE)
+        try:
+            for _ in range(3):
+                self.assertEqual(mirror.process_state(live.pid), ("runs", ""))
+            time.sleep(0.3)
+            self.assertIsNone(live.poll(), "the check ended the process it asked after")
+            self.assertEqual(mirror.process_state(os.getpid()), ("runs", ""))
+            live.communicate(b"x", timeout=30)
+            self.assertEqual(live.returncode, 7, "it ended some other way than its own")
+            self.assertEqual(mirror.process_state(live.pid), ("gone", ""))
+        finally:
+            if live.poll() is None:
+                live.kill()
+                live.wait(10)
+        self.assertEqual(mirror.process_state(10 ** 15), ("gone", ""))
+
+        # (2) Windows' answers, one by one
+        class Kernel:
+            def __init__(self, handle, error=0, wait=None):
+                self.handle, self.error, self.wait, self.asked, self.closed = handle, error, wait, [], []
+
+            def OpenProcess(self, right, inherit, pid):
+                self.asked.append((right, inherit, pid))
+                return self.handle
+
+            def last_error(self):
+                return self.error
+
+            def WaitForSingleObject(self, handle, ms):
+                self.asked.append((handle, ms))
+                return self.wait
+
+            def CloseHandle(self, handle):
+                self.closed.append(handle)
+        for k, want in ((Kernel(8, wait=0x102), ("runs", "")), (Kernel(8, wait=0), ("gone", "")),
+                        (Kernel(None, error=5), ("runs", "")), (Kernel(None, error=87), ("gone", "")),
+                        (Kernel(None, error=8), ("could not be read", "Windows' OpenProcess answered error 8")),
+                        (Kernel(8, wait=0xFFFFFFFF),
+                         ("could not be read", "Windows' WaitForSingleObject answered 4294967295"))):
+            self.assertEqual(mirror.windows_process(4242, k), want)
+            self.assertEqual(k.asked, [(0x00100000, 0, 4242)] + ([(8, 0)] if k.handle else []))
+            self.assertEqual(k.closed, [8] if k.handle else [], "a handle was left open")
+        # on Windows no call of the tool's is os.kill, whose 0 is Ctrl+C there; elsewhere it stands in one place
+        kills = [n for n in ast.walk(ast.parse(fread(SCRIPT))) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) in ("os.kill", "os.killpg", "signal.raise_signal")]
+        # (the second is end-sync's, M276: no command gets that far on Windows, G1.28)
+        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(pid, 0)", "os.kill(pid, s)"])
+        saved, saved_windows, saved_kill = sys.platform, mirror.windows_process, os.kill
+
+        def never(*a):
+            raise AssertionError(f"os.kill{a} on Windows")
+        try:
+            sys.platform, os.kill = "win32", never
+            mirror.windows_process = lambda pid: ("runs", f"asked of Windows, {pid}")
+            self.assertEqual(mirror.process_state(4242), ("runs", "asked of Windows, 4242"))
+        finally:
+            sys.platform, mirror.windows_process, os.kill = saved, saved_windows, saved_kill
+        if saved == "win32":
+            return                              # the commands below do not run on Windows yet (M208)
+
+        # (3) an answer that could not be read: the lock stays, nothing is done, and the next step is said
+        saved_state = mirror.process_state
+        with Home() as h:
+            h.place_gitea()
+            rc, out = h.setup()
+            self.assertEqual(rc, 0, out)
+            p = mirror.paths()
+            lock = os.path.join(p["data"], "sync.lock")
+            mirror.write_file(lock, "4242", 0o600)
+            before = tree(h.tmp)
+            why = ("a lock names process 4242 as a running sync, and whether that process still runs could not be "
+                   "read (made up for this test), so the lock stays and this one did not start. If no process 4242 "
+                   f"runs on this computer, remove {lock}")
+            mirror.process_state = lambda pid: ("could not be read", "made up for this test")
+            waits = []
+            saved_sleep, mirror.time.sleep = time.sleep, waits.append
+            try:
+                for args, said in ((["sync"], f"Not now: {why}; then run sync again."),
+                                   (["backup", os.path.join(h.tmp, "kept")],
+                                    f"No backup was made: {why}. Run backup again when it has ended."),
+                                   (["uninstall"], f"Not now: {why}; then run uninstall again. Nothing was removed. "
+                                                   f"The command: {mirror.own_command(p, 'uninstall')}")):
+                    rc, out = quiet(mirror.main, args)
+                    self.assertEqual(rc, 3, out)
+                    self.assertEqual(out.splitlines()[-1], said)
+                    self.assertEqual(waits, [], "it waited for a sync nobody saw running")
+                    self.assertNotIn("a sync is running", out)
+                self.assertEqual(tree(h.tmp), before, "something was changed")
+                # setup's one way in to the lock: its settings file is not there, so it would be written new
+                os.remove(p["app_ini"])
+                before = tree(h.tmp)
+                rc, out = h.setup()
+                self.assertEqual(rc, 3, out)
+                self.assertEqual(out.splitlines()[-1], f"Not now: {why}; then run setup again: "
+                                 + mirror.own_command(p, "setup", "--linger"))
+                self.assertEqual(tree(h.tmp), before, "something was changed")
+                self.assertEqual(fread(lock), "4242")
+            finally:
+                mirror.time.sleep, mirror.process_state = saved_sleep, saved_state
+            # the process gone, as read for real: the lock is taken over and the sync goes on
+            mirror.write_file(lock, str(live.pid), 0o600)
+            rc, out = quiet(mirror.main, ["sync"])
+            self.assertIn(f"a lock left by a sync that is gone (process {live.pid}) was taken over", out)
+
     def test_G4_14_a_lock_whose_number_another_program_has_stops_no_sync(self):
         """M275 (run 2026-12-13): a sync cut by a power loss leaves its lock, and after the restart its number can be
         another program's. Every sync then said that another one ran, and waited for it. The lock is made by hand here,
@@ -5968,20 +7017,21 @@ class G4(unittest.TestCase):
                 pid = names(py("-c", SLEEPS, "a program of another kind"))
                 with mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
                     rc, out = quiet(mirror.main, ["sync"])
-                self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"a lock names process {pid} as a running sync, and what that process is could not be "
+                self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"Not now: a lock names process {pid} as a running sync, and what that process is could not be "
                                                         f"read (no answer), so the lock stays and this one did not start (ps -p {pid} -o args= "
-                                                        f"shows what it is: if it is not a Python running mirror.py, remove {lock}). Then run sync again."))
-                with mock.patch.object(mirror, "UNINSTALL_WAIT", 0), \
-                        mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
+                                                        f"shows what it is: if it is not a Python running mirror.py, remove {lock}); then run sync again."))
+                with mock.patch.object(mirror, "lock_process", lambda n: ("could not be read", "no answer")):
                     rc, out = quiet(mirror.main, ["uninstall"])
                 stays = (f"a lock names process {pid} as a running sync, and what that process is could not be read (no answer), "
-                         f"so the lock stays (ps -p {pid} -o args= shows what it is: if it is not a Python running mirror.py, remove {lock})")
+                         f"so the lock stays and this one did not start (ps -p {pid} -o args= shows what it is: if it is not a Python running mirror.py, "
+                         f"remove {lock})")
                 # and that step, taken as printed, shows it
                 shown = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, encoding="utf-8", timeout=20)
                 self.assertEqual((shown.returncode, "mirror.py" in shown.stdout, "a program of another kind" in shown.stdout), (0, False, True))
-                self.assertEqual((rc, out.strip().splitlines()[-2:]),
-                                 (3, [f"Waiting: {stays}; uninstall goes on as soon as it is gone, for up to 0 minutes.",
-                                      f"Not now: {stays}. Nothing was removed. Then run uninstall again."]))
+                self.assertEqual((rc, out.strip().splitlines()[-1]),
+                                 (3, f"Not now: {stays}; then run uninstall again. Nothing was removed. The command: "
+                                     + mirror.own_command(p, "uninstall")))
+                self.assertNotIn("Waiting", out)                           # nothing is waited for that nobody saw run
                 self.assertTrue(os.path.exists(p["forge"]))
                 self.assertEqual(fread(lock), str(pid))
                 # and the read itself: three answers on either system, from what the system gives
@@ -6000,6 +7050,9 @@ class G4(unittest.TestCase):
                     self.assertEqual(mirror.lock_process(pid), ("another", ""))
                     self.assertEqual(mirror.lock_process(ours), ("ours", ""))
                     self.assertEqual(mirror.lock_process(held[1].pid), ("another", ""))        # the pager
+                # a run of this skill for another account is another mirror's: its command line is not asked for here
+                with mock.patch.object(mirror, "process_state", lambda n: ("runs", mirror.OTHERS)):
+                    self.assertEqual(mirror.lock_process(ours), ("another", ""))
                 # it ends between the question and the read of its command line: nothing is left to wait for
                 def ends(path, *a, **k):
                     if str(path).endswith("/cmdline"):
@@ -6385,6 +7438,58 @@ class G5(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(len([r for r in w.forge_refs("someone--alpha") if "/kept/" in r]), 4)
 
+    def test_G5_10_github_is_blamed_only_for_what_its_last_list_held(self):
+        """M302 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): the person put a commit on a branch of a copy, and one on
+        a branch of their own there; the next refresh kept both, as it should, and said that GitHub had rewritten the one
+        and deleted the other. Nothing of that was done on GitHub. Three cases in one sync: GitHub removed a branch,
+        GitHub rewrote one, and two that were never on GitHub as the copy held them; then the same with no list in the
+        state."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            first = w.gh.commit("someone/alpha", {"a": b"1"})
+            second = w.gh.commit("someone/alpha", {"a": b"2"})
+            for b in ("side", "gone"):
+                w.gh.git("someone/alpha", "branch", b, second)
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            cache = next(os.path.join(w.p["cache"], d) for d in os.listdir(w.p["cache"]))
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+
+            def theirs(text, parent):
+                return subprocess.run(["git", "--git-dir", cache, "commit-tree", "-p", parent, "-m", text, f"{parent}^{{tree}}"],
+                                      check=True, capture_output=True, encoding="utf-8", env=dict(
+                                          os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.invalid",
+                                          GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.invalid")).stdout.strip()
+
+            def not_githubs(branch, kept):
+                return (f"someone/alpha: {branch} in the copy held a commit that the last list read from GitHub did not have: "
+                        "something added it to the copy in the forge, or a sync was cut short. That commit is kept in the copy "
+                        f"as kept/{day}/{kept}. A copy follows GitHub: keep work of your own in a project of your own")
+            mine, own = theirs("mine", second), theirs("my own branch", second)
+            w.forge_push(cache, "someone--alpha", f"{mine}:refs/heads/main", f"{own}:refs/heads/my-own")
+            w.gh.git("someone/alpha", "branch", "-D", "gone")
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/side", first)
+            w.gh.commit("someone/alpha", {"a": b"3"})
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"someone/alpha: gone was deleted on GitHub; its old commit is kept as kept/{day}/gone", out)
+            self.assertIn(f"someone/alpha: side was rewritten or moved back on GitHub; its old commit is kept as kept/{day}/side", out)
+            for b in ("main", "my-own"):
+                self.assertIn(not_githubs(b, b), out)
+                self.assertNotIn(f"someone/alpha: {b} was ", out)
+            refs = w.forge_refs("someone--alpha")
+            self.assertEqual([refs[f"refs/heads/kept/{day}/{b}"] for b in ("gone", "side", "main", "my-own")],
+                             [second, second, mine, own])
+            # a state that holds no list of GitHub's for it: nothing is said of GitHub
+            st = mirror.load_json(w.p["state"], {})
+            for r in st["repos"].values():
+                r["refs"] = {}
+            mirror.write_file(w.p["state"], json.dumps(st))
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/main", first)
+            rc, out = w.sync()
+            self.assertIn(not_githubs("main", "main-2"), out)
+            self.assertNotIn("on GitHub; its old commit", out)
+
     def test_G5_2_kept_refs_live_for_the_set_period(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
@@ -6443,6 +7548,106 @@ class G5(unittest.TestCase):
                 out = subprocess.run(["git", "--git-dir", cache, "push", "github", "HEAD"], capture_output=True, encoding="utf-8", text=True)
                 self.assertNotEqual(out.returncode, 0)
             self.assertEqual(w.gh.writes(), [])
+
+    def test_G5_11_names_git_could_not_read_here_move_nothing_and_delete_nothing_in_the_copy(self):
+        """M307 (seen 2026-12-13 here, with a real git that failed at one call): a sync read "no names" where git had failed
+        to read them, and the push then took old commits away with nothing kept, or every kept commit the copy held, while
+        the sync said it had kept them and ended well; the next sync mended nothing. Each read of names of one sync fails
+        once, each in a project of its own, all changed on GitHub in the same way; so do a list that breaks off after its
+        first line, the look whether a kept name is taken, and the write of git's settings. The copy then holds exactly
+        what it held, nothing is said to be kept, and the next sync keeps every old commit."""
+        from unittest import mock
+        reads = 12
+        names = [f"p{i}" for i in range(reads)] + ["part", "taken", "locked"]
+        with World(self) as w:
+            sha = {}
+            for n in names:
+                full = "someone/" + n
+                w.gh.add_repo("someone", n)
+                sha[n] = [w.gh.commit(full, {"a.txt": f"{n} {k}\n".encode()}) for k in range(3)]
+                w.gh.commit(full, {"b.txt": b"side\n"}, branch="side")
+                w.gh.git(full, "tag", "v1", sha[n][2])
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            for n in names:                                                    # each copy has a kept commit from before
+                w.gh.git("someone/" + n, "update-ref", "refs/heads/main", sha[n][1])
+            self.assertEqual(w.sync()[0], 0)
+            before = {n: w.forge_refs("someone--" + n) for n in names}
+            for n in names:
+                self.assertEqual([r for r in before[n] if r.startswith("refs/heads/kept/")], [
+                    f"refs/heads/kept/{time.strftime('%Y-%m-%d', time.gmtime())}/main"])
+                w.gh.git("someone/" + n, "update-ref", "refs/heads/main", sha[n][0])
+                w.gh.git("someone/" + n, "update-ref", "-d", "refs/heads/side")
+                w.gh.git("someone/" + n, "tag", "-f", "v1", sha[n][0])
+            which = {g + ".git": r["full_name"].split("/")[1] for g, r in mirror.load_json(w.p["state"], {})["repos"].items()}
+            real, seen, failed = mirror.git, {}, {}
+
+            def broken(cache, *a, **k):
+                """The real git, at this one call, in a folder that is no git repository for that moment."""
+                os.rename(os.path.join(cache, "HEAD"), os.path.join(cache, "HEAD.away"))
+                try:
+                    out = real(cache, *a, **k)
+                finally:
+                    os.rename(os.path.join(cache, "HEAD.away"), os.path.join(cache, "HEAD"))
+                self.assertEqual(out.returncode, 128, out)
+                return out
+
+            def git(cache, *a, **k):
+                n = which.get(os.path.basename(cache or ""))
+                if n and a[:2] == ("for-each-ref", "--format=%(objectname) %(refname)"):
+                    seen[n] = seen.get(n, 0) + 1
+                    if n == f"p{seen[n]}":
+                        failed[n] = " ".join(a[2:])
+                        return broken(cache, *a, **k)
+                    if n == "part" and a[2:] == ("refs/forge/heads", "refs/forge/tags") and n not in failed:
+                        failed[n] = "a part of the list"
+                        out = real(cache, *a, **k)
+                        return subprocess.CompletedProcess(out.args, -9, out.stdout.splitlines(True)[0], "")
+                if n == "taken" and a[:3] == ("rev-parse", "--verify", "-q") and a[3].startswith("refs/kept/") and n not in failed:
+                    failed[n] = a[3]
+                    return broken(cache, *a, **k)
+                return real(cache, *a, **k)
+            locked = os.path.join(w.p["cache"], next(g for g, n in which.items() if n == "locked"), "config.lock")
+            with open(locked, "w", encoding="utf-8"):
+                pass
+            with mock.patch.object(mirror, "git", git):
+                rc, out = w.sync()
+            os.remove(locked)
+            self.assertEqual(rc, 1, out)
+            self.assertLess(seen["p0"], reads, "more reads than projects that fail one: add some")
+            self.assertEqual(len(failed), seen["p0"] + 2, failed)
+            lists = {"refs/heads refs/tags", "refs/forge/heads refs/forge/tags", "refs/kept"}
+            self.assertEqual(set(failed.values()) & lists, lists)
+            for n in list(failed) + ["locked"]:
+                with self.subTest(n, read=failed.get(n, "git's settings not written")):
+                    self.assertEqual(w.forge_refs("someone--" + n), before[n], out)
+                    said = [x for x in out.splitlines() if f"someone/{n}:" in x]
+                    self.assertEqual(len(said), 1, out)
+                    self.assertIn({"taken": "an old commit could not be kept, so the copy was not moved",
+                                   "locked": "git could not write its settings in "}.get(
+                                       n, "its branches and tags could not be read on this computer (git's words: "), said[0])
+                    self.assertIn("the copy was not moved" if n in ("taken", "locked") else "so its copy was not moved", said[0])
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            for n in names:
+                now = w.forge_refs("someone--" + n)
+                self.assertEqual(now["refs/heads/main"], sha[n][0])
+                self.assertNotIn("refs/heads/side", now)
+                self.assertEqual(set(before[n].values()) - set(now.values()), set(), n)
+
+            # the same read in restore --check and restore --to: never a difference, and nothing is sent
+            def unread(cache, *a, **k):
+                return broken(cache, *a, **k) if cache and a[0] == "for-each-ref" else real(cache, *a, **k)
+            home = bare_home(w.home.tmp, "a new home")
+            with mock.patch.object(mirror, "git", unread):
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{len(names)} copies, 0 whole, 0 difference(s), {len(names)} could not be read", out)
+                rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/p0"])
+            self.assertEqual(rc, 1, out)
+            self.assertIn("someone/p0: its branches and tags could not be read on this computer (git's words: fatal: ", out)
+            self.assertIn("Nothing was pushed. Run restore --check, then restore --to again.", out)
+            self.assertEqual(lsremote(home), {})
 
     def test_G5_4_a_read_that_failed_is_never_taken_for_a_no(self):
         """A read that failed is a third answer, "could not be read", never a no (the family's rule, after a
@@ -6850,6 +8055,31 @@ def status():
 
 
 class G6(unittest.TestCase):
+    def test_G6_55_a_mac_process_line_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
+        """M311 (seen 2026-12-14 on a Mac, macOS 13.7.8: /bin/ps prints a byte of a process's command line that is not
+        UTF-8 as it is, in args= and in comm=). The tool read ps's words as strict UTF-8, so one such process of the
+        person ended the read of the system's list of processes in a traceback (status, setup, backup, restore,
+        upgrade-forge, a command that met a lock). A stand-in ps, a real program first on PATH, prints such a byte as
+        the Mac's does: each of the three reads goes on, the byte read as a replacement character."""
+        needs_account_numbers()              # the reads go by the account's number (os.getuid): not on Windows
+        d = tempfile.mkdtemp(prefix="wsm-ps-")
+        TEMPS.append(d)
+        with open(os.path.join(d, "ps"), "wb") as f:
+            f.write(b'#!/bin/sh\ncase "$*" in\n  *uid=*) printf "  %s caf\\351\\n" "$(id -u)";;\n'
+                    b'  *) printf "/usr/bin/perl -e sleep caf\\351\\n";;\nesac\n')
+        os.chmod(os.path.join(d, "ps"), 0o755)
+        saved_path, saved_system = os.environ["PATH"], mirror.system
+        os.environ["PATH"] = d + os.pathsep + saved_path
+        mirror.system = lambda: ("darwin",) + tuple(saved_system()[1:])
+        try:
+            with self.subTest("every process of the person (own_forge_running)"):
+                self.assertIs(mirror.own_forge_running(mirror.paths()), False)
+            with self.subTest("one process (mac_proc: uid=,comm= and args=)"):
+                self.assertEqual(mirror.mac_proc(4242), (os.getuid(), "caf\ufffd", "/usr/bin/perl -e sleep caf\ufffd"))
+        finally:
+            os.environ["PATH"] = saved_path
+            mirror.system = saved_system
+
     def test_G6_38_a_byte_that_is_not_utf_8_never_ends_a_read_with_a_traceback(self):
         """M222 (read in 0.1.0's code, seen 2026-12-12 on Linux: key set with one byte that is not UTF-8 in what was
         piped in ended with UnicodeDecodeError's traceback, and with UnicodeEncodeError's where the language lets the
@@ -7022,7 +8252,185 @@ class G6(unittest.TestCase):
             self.assertEqual(when, "")
             self.assertNotIn("not running", why)
             self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
-                          "(Failed to connect to bus: No medium found)", why)
+                          "(Failed to connect to bus: No medium found). Run status from a terminal window of your own; "
+                          "if this line comes back there, open an issue with this line", why)
+
+    def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
+        """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
+        code): a forge that could not start was started again and again under Restart=on-failure, so `enable --now`
+        ended 0, and setup said "The forge's service is started, and it was not answering yet", pointed at a log the
+        forge never wrote, and ended 0. Now "started" comes from the service manager's own read, with its three
+        answers (running, failed, could not be read), and a forge that never answered never ends setup 0. Every
+        systemd answer below is RECORDED (RECORDED_SD); the Mac's failed job is MADE UP until its real-Mac sitting."""
+        needs_a_home()                       # a Linux or macOS service manager in the stand-in home: not on Windows
+        sd = "journalctl --user -u " + mirror.SERVICE + " -n 20 --no-pager"
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.callback(setattr, mirror, "SETUP_WAIT", mirror.SETUP_WAIT)
+        stack.callback(setattr, mirror, "FIRST_START_WAIT", mirror.FIRST_START_WAIT)
+        if not real_gitea() and os.environ.get("WSM_REQUIRE_GITEA"):     # this computer's own build, before a
+            raise AssertionError(gitea_required_words())                 # system is stood in
+        # (d)'s backup file, made on this computer's own system before Linux is stood in: its backup reads who holds
+        # the forge's port the way this system does (on a Mac, Linux's /proc tables are not there; seen 2026-12-16
+        # on GitHub's macOS runner: "Who holds the forge's port ... could not be read", and no backup was made)
+        backup = backup_of_one_copy(self)
+        stack.enter_context(stood_in_system(("linux", "x86_64")))
+        # (a) setup, the forge's start failing again and again: did not start, systemd's words, the left line, 1;
+        # and the run after it the same. The wait ends at the first read that says so, not at its end.
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            h.forge_follows = False         # this test's world: the forge's start fails, so no forge follows it
+            h.forge_read = "auto-restart-again"
+            for run_no, wait in ((1, 0), (2, 60)):
+                mirror.SETUP_WAIT = wait
+                t0 = time.monotonic()
+                rc, out = h.setup()
+                took = time.monotonic() - t0
+                self.assertEqual(rc, 1, out)
+                self.assertIn("The forge's service did not start: systemd says it is activating (auto-restart), its "
+                              "result exit-code, started again 1 time(s), its last exit code 1. Its own words: "
+                              + sd + ".", out)
+                self.assertIn("Setup stopped before the forge ran.", out)
+                self.assertNotIn("is started", out)
+                self.assertNotIn("gitea.log", out)
+                self.assertNotIn("After a restart it starts by itself", out)
+                if wait:
+                    self.assertLess(took, 30, f"run {run_no}: the wait went on after systemd said it failed")
+            # (i) the service is not there: said as systemd says it
+            mirror.SETUP_WAIT = 0
+            h.forge_read = "not-found"
+            rc, out = h.setup()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service did not start: systemd says it holds no such service. Its own words: "
+                          + sd + ".", out)
+            # (j) systemd says it ended (inactive after the start; by the maintainer's ruling of 2026-12-16, whatever
+            # its result): not running, in systemd's words, never "did not start"; the wait ends at the first read
+            h.forge_read = "inactive"
+            mirror.SETUP_WAIT = 60
+            t0 = time.monotonic()
+            rc, out = h.setup()
+            self.assertLess(time.monotonic() - t0, 30, "the wait went on after systemd said it ended")
+            mirror.SETUP_WAIT = 0
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service is not running: systemd says it ended (result: success), its last exit "
+                          "code 0. Its own words: " + sd + ".", out)
+            self.assertIn("Setup stopped before the forge ran.", out)
+            self.assertNotIn("did not start", out)
+            self.assertNotIn("is started", out)
+            # (b) the read itself fails, in the words RECORDED in walk31 (the user's manager stopped), or runs past
+            # its limit: could not be read, 1, never "started" and never "did not start"
+            for answer, words in (((1, "", "Failed to get properties: Transport endpoint is not connected\n"),
+                                   "systemctl --user show answered code 1: Failed to get properties: Transport endpoint "
+                                   "is not connected"),
+                                  ("timeout", f"systemctl --user show did not answer in {mirror.BUS_WAIT} s")):
+                h.forge_read = answer
+                rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"Whether the forge's service runs could not be read ({words}), and the forge did not "
+                              "answer on http://127.0.0.1:", out)
+                self.assertNotIn("is started", out)
+                self.assertNotIn("did not start", out)
+                self.assertNotIn("After a restart it starts by itself", out)
+            # (c) systemd says it runs, and the forge never answers: the words of G1.9, and setup ends 1, not 0
+            h.forge_read = "running"
+            rc, out = h.setup()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service is started, and it was not answering yet", out)
+            self.assertNotIn("After a restart it starts by itself", out)
+            # (h) a start still in progress: neither, so the wait goes on to its end, and that is said
+            h.forge_read = "start-pre"
+            mirror.SETUP_WAIT = 6
+            t0 = time.monotonic()
+            rc, out = h.setup()
+            self.assertGreaterEqual(time.monotonic() - t0, 5.5, out)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service has not started yet: systemd says it is activating (start-pre), its "
+                          "result success, started again 0 time(s), its last exit code 0, after 6 s. Run status in 5 "
+                          "minutes; if it still has not started, its own words are in " + sd + ".", out)
+            self.assertNotIn("After a restart it starts by itself", out)
+            # (e) backup and upgrade-forge start the forge again: the same read, the mirror said to stand still
+            saved, mirror.FIRST_START_WAIT = mirror.FIRST_START_WAIT, 0
+            h.forge_read = "failed"
+            p = mirror.paths()
+            said = mirror.forge_not_back(p, mirror.load_json(p["state"], {})["port"], True)
+            mirror.FIRST_START_WAIT = saved
+            self.assertEqual(said, "problem: the forge's service did not start again, so the mirror stands still: "
+                             "systemd says it is failed (failed), its result exit-code, started again 0 time(s), its "
+                             "last exit code 1. Its own words: " + sd + ". The one next step, once that is mended: run "
+                             "setup, which starts it and keeps every copy.")
+            saved, mirror.FIRST_START_WAIT = mirror.FIRST_START_WAIT, 0
+            h.forge_read = "inactive"
+            said = mirror.forge_not_back(p, mirror.load_json(p["state"], {})["port"], True)
+            mirror.FIRST_START_WAIT = saved
+            self.assertEqual(said, "problem: the forge's service is not running, so the mirror stands still: systemd "
+                             "says it ended (result: success), its last exit code 0. Its own words: " + sd + ". The one "
+                             "next step, once that is mended: run setup, which starts it and keeps every copy.")
+        # (g) a forge that failed once and runs now reads running; running is decided first
+        with Home(linger="yes") as h:
+            for key, answer in (("running", "running"), ("failed-once-runs", "running"), ("auto-restart", "failed"),
+                                ("auto-restart-again", "failed"), ("failed", "failed"), ("inactive", "ended"),
+                                ("start-pre", "starting"), ("not-found", "absent")):
+                h.forge_read = key
+                self.assertEqual(mirror.forge_service_read(mirror.paths())[0], answer, key)
+            self.assertTrue(h.kws and all(k.get("timeout") == mirror.BUS_WAIT for k in h.kws), h.kws)
+        # (d) setup --from, the forge's start failing: did not start, the left line, 1 (its backup file is made above)
+        mirror.SETUP_WAIT = 0
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            h.forge_follows = False         # the same world, at restore
+            h.forge_read = "auto-restart"
+            rc, out = h.setup("--from", backup)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service did not start: systemd says it is activating (auto-restart)", out)
+            self.assertIn("Setup stopped before the forge ran.", out)
+            self.assertNotIn("is started", out)
+            self.assertNotIn("After a restart it starts by itself", out)
+        # (k) setup --from with the forge not answering on the other roads (running and not answering, still starting,
+        # could not be read): the same rule as setup's own (b), (c) and (h), by the maintainer's word of 2026-12-16:
+        # 1, its line with the one step, and never "After a restart it starts by itself" while the forge has not answered
+        for answer, words in (("running", "The forge's service is started, and it was not answering yet"),
+                              ("start-pre", "The forge's service has not started yet: systemd says it is activating "
+                                            "(start-pre)"),
+                              ((1, "", "Failed to get properties: Transport endpoint is not connected\n"),
+                               "Whether the forge's service runs could not be read (systemctl --user show answered "
+                               "code 1")):
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                h.forge_follows = False
+                h.forge_read = answer
+                rc, out = h.setup("--from", backup)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(words, out)
+                self.assertNotIn("After a restart it starts by itself", out)
+                self.assertNotIn("The forge runs as your own service", out)
+        # (f) a Mac: launchd's read of the forge's job, the same answers
+        stack.enter_context(stood_in_system(("darwin", "arm64")))
+        with Home(linger="yes") as h:
+            os.makedirs(os.path.dirname(mirror.paths()["plist"]), exist_ok=True)
+            h.loaded.add(mirror.LAUNCHD_LABEL)
+            self.assertEqual(mirror.forge_service_read(mirror.paths())[0], "running")
+            h.forge_job = "failed"
+            self.assertEqual(mirror.forge_service_read(mirror.paths()),
+                             ("failed", "it is spawn scheduled, its last exit code 1, run 1 time(s)"))
+            p = mirror.paths()
+            self.assertEqual(mirror.forge_not_up(p, 3000, 90, mirror.forge_service_read(p)),
+                             "The forge's service did not start: launchd says it is spawn scheduled, its last exit "
+                             "code 1, run 1 time(s). Its own words: the last lines of "
+                             + os.path.join(p["forge"], "log", "launchd.log") + ".")
+            # a job that ended with code 0 at once: ended, as systemd's inactive (by the maintainer's ruling of
+            # 2026-12-16), so the wait ends, and never "did not start"
+            h.forge_job = "ended"
+            self.assertEqual(mirror.forge_service_read(p), ("ended", "it ended, its last exit code 0, run 1 time(s)"))
+            self.assertEqual(mirror.forge_not_up(p, 3000, 90, mirror.forge_service_read(p)),
+                             "The forge's service is not running: launchd says it ended, its last exit code 0, run 1 "
+                             "time(s). Its own words: the last lines of "
+                             + os.path.join(p["forge"], "log", "launchd.log") + ".")
+            h.forge_job = "timeout"
+            self.assertEqual(mirror.forge_service_read(p),
+                             ("unread", f"launchctl print did not answer in {mirror.LAUNCHCTL_WAIT} s"))
+            h.loaded.discard(mirror.LAUNCHD_LABEL)
+            h.forge_job = None
+            self.assertEqual(mirror.forge_service_read(p), ("absent", "it holds no such job"))
 
     def test_G6_44_the_count_in_sync_and_in_status_is_what_the_keys_show(self):
         """M257 (seen on 0.1.1's code): with 3 projects at GitHub and 1 in the include list, sync said "3 on GitHub"
@@ -7205,6 +8613,75 @@ class G6(unittest.TestCase):
             rc, said, out = status()
             self.assertEqual((rc, said), (0, []), out)
 
+    def test_G6_47_status_says_when_lingering_is_off_since_setup(self):
+        """M270: lingering that was on when setup ended, and is off now, was read by no line of status. On a Mac there is
+        no lingering, and status says nothing of it in any of these worlds."""
+        mac = mirror.system()[0] == "darwin"
+        with World(self) as w:
+            h, p = w.home, w.p
+            user = mirror.getpass.getuser()
+
+            def status():
+                before = len(h.calls)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertFalse([c for c in h.calls[before:] if "enable-linger" in c or "disable-linger" in c],
+                                 "status changed lingering")
+                return rc, [x for x in out.splitlines() if "ingering" in x], out
+
+            def recorded(by_setup, said=None):
+                st = mirror.load_json(p["state"], {})
+                for k, v in (("linger_by_setup", by_setup), ("linger_said", said)):
+                    st.pop(k, None)
+                    if v is not None:
+                        st[k] = v
+                mirror.save_state(p, st)
+            line = mirror.own_command(p, "setup", "--linger")
+            off = ("problem: lingering is off for your account, and it was on when setup ended: the mirror stops when you "
+                   "log out, and after a restart it waits until you log in. The one next step, if you want it on again: "
+                   f"run setup with your yes to it: {line} (if off is what you want, the same line with --no-linger, and "
+                   "status no longer says this)")
+            h.linger, h.enable_ok = "no", True
+            if not mac:                                                  # setup's own switch, and its own record of it
+                self.assertEqual(h.setup("--linger")[0], 0)
+                self.assertEqual((h.linger, mirror.load_json(p["state"], {}).get("linger_by_setup")), ("yes", True))
+            for by_setup in (True, False):                               # switched on by setup; on before it
+                with self.subTest(by_setup=by_setup):
+                    recorded(by_setup)
+                    h.linger = "yes"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, []), out)
+                    h.linger = "no"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, []) if mac else (1, [off]), out)
+                    h.linger = "unread"
+                    rc, said, out = status()
+                    self.assertEqual((rc, said), (0, [] if mac else [
+                        "note: whether lingering is still on for your account could not be read (loginctl answered code 1: "
+                        "Failed to get user: made up for this test); it was on when setup ended"]), out)
+            h.linger = "no"
+            recorded(None)                                               # never on: setup said so when it ended
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            recorded(True, "no")                                         # the person's own no
+            rc, said, out = status()
+            self.assertEqual((rc, said), (0, []), out)
+            if mac:
+                return
+            # the line's two roads, as printed: --no-linger ends it, and --linger brings lingering back
+            recorded(True)
+            self.assertEqual(h.setup("--no-linger")[0], 0)
+            rc, said, out = status()
+            self.assertEqual((rc, said, h.linger), (0, [], "no"), out)
+            self.assertEqual(h.setup("--linger")[0], 0)
+            rc, said, out = status()
+            self.assertEqual((rc, said, h.linger), (0, [], "yes"), out)
+            # where this computer refuses the switch, setup names the administrator's line, and status goes on saying it
+            h.linger, h.enable_ok = "no", False
+            rc, out = h.setup("--linger")
+            self.assertIn(f"sudo loginctl enable-linger {user}", out)
+            rc, said, out = status()
+            self.assertEqual((rc, said), (1, [off]), out)
+
     def test_G6_40_an_owner_with_no_key_is_named_and_no_number_stands_for_a_read_not_made(self):
         """M92 (seen 2026-11-24 on a stock virtual machine, after a restore): status said "1 copied, 0 behind" and
         nothing of the missing key; restore had said status would show the copies behind; the sync line began
@@ -7349,6 +8826,174 @@ class G6(unittest.TestCase):
                 self.assertTrue(lines[at[0]].endswith(":"), lines[at[0]])
                 self.assertEqual(lines[at[0] + 1], "    " + cmd, out)
 
+    def test_G6_52_a_command_says_what_it_has_to_say_though_the_disk_is_full(self):
+        """M283 (seen 2026-12-13 on a stock guest whose disk had 4096 bytes free): status saved the state before it
+        printed its first line, so on a full disk it ended in a raw error and said nothing of the disk or the forge."""
+        needs_a_home()                       # before the import: Windows has no resource module
+        import errno
+        import resource
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            for r in w.gh.repos.values():                       # last pushed two hours ago, so a sync reads them as unchanged
+                r["pushed_at"] = mirror.stamp_of(time.time() - 7200)
+            self.assertEqual(w.first_sync()[0], 0)
+            p, put = w.p, mirror.put_whole
+            folder = mirror.shown_one(p["data"])[0]
+            full = (f"problem: the disk is full, so nothing could be written in {folder}: until there is room, no sync and "
+                    "no backup can run there, and the forge may not answer. The one next step: make room on that disk")
+            wrote, refuse = [], {"at": 0, "why": errno.ENOSPC}
+
+            def counted(path, text, mode):
+                wrote.append(path)
+                if refuse["at"] and len(wrote) >= refuse["at"]:
+                    raise OSError(refuse["why"], os.strerror(refuse["why"]))
+                put(path, text, mode)
+
+            def run(*argv, at=0, why=errno.ENOSPC):
+                wrote.clear()
+                refuse.update(at=at, why=why)
+                kept = fread_bytes(p["state"])
+                mirror.put_whole = counted
+                try:
+                    rc, out = quiet(mirror.main, list(argv))
+                finally:
+                    mirror.put_whole = put
+                if at:
+                    self.assertEqual(fread_bytes(p["state"]), kept, argv)
+                return rc, said(out)
+
+            def same(out):                                 # the free room moves between two runs on a computer in use
+                return [x for x in out.splitlines() if not x.startswith("disk: ")]
+
+            # status: every one of its writes refused in turn, for a full disk and for a folder that takes no file
+            rc, plain = run("status")
+            self.assertEqual(rc, 0, plain)
+            writes = len(wrote)
+            self.assertGreaterEqual(writes, 1)
+            for at in range(1, writes + 1):
+                with self.subTest(status=at):
+                    rc, out = run("status", at=at)
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(out.startswith(full), out)
+                    self.assertEqual(same(out)[1:], same(plain))
+                    self.assertIn("\ndisk: ", out)
+                    rc, out = run("status", at=at, why=errno.EACCES)
+                    self.assertEqual(rc, 1, out)
+                    self.assertTrue(out.startswith(f"problem: what this command read could not be written in {folder}: "
+                                                   "the system said: Permission denied. The one next step: "), out)
+                    self.assertEqual(same(out)[1:], same(plain))
+
+            # and the kernel's own limit on what may be written
+            soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+            try:
+                with contextlib.redirect_stdout(io.StringIO()) as got:
+                    rc = mirror.main(["status"])
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+            out = said(got.getvalue())
+            self.assertEqual(rc, 1, out)
+            self.assertIn("the system said: File too large. The one next step: ", out.splitlines()[0])
+            self.assertEqual(same(out)[1:], same(plain))
+            self.assertEqual([x for x in os.listdir(p["data"]) if x.endswith(".tmp")], [])
+
+            # sync: each road on which it saves and then speaks says the same lines as with room, and the disk
+            def refused_sync(line, first=0):
+                rc, with_room = run("sync")
+                self.assertEqual(rc, first, with_room)
+                self.assertIn(line, with_room)
+                last = len(wrote)
+                self.assertGreaterEqual(last, 1)
+                rc, out = run("sync", at=last)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(out.splitlines()[-1].startswith(full), out)
+                digits = lambda x: re.sub(r"[0-9]+", "#", x)
+                self.assertEqual([digits(x) for x in out.splitlines()[:-1]], [digits(x) for x in with_room.splitlines()])
+            refused_sync("0 copied now, 2 unchanged, 0 problem(s)")
+            floor = mirror.load_json(p["settings"], {}).get("disk_floor_mb")
+            put_settings(p, disk_floor_mb=10 ** 9)
+            refused_sync("The sync did not start: only ", 1)
+            put_settings(p, disk_floor_mb=0 if floor is None else floor)
+            call = mirror.Forge.call
+            mirror.Forge.call = lambda f, m, path, *a, **k: (0, None) if path == "/version" else call(f, m, path, *a, **k)
+            try:
+                refused_sync("problem: the forge does not answer on 127.0.0.1:", 1)
+                rc, out = run("status", at=1)                  # the disk is said before the forge, whose cause it can be
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(out.startswith(full), out)
+                self.assertTrue(out.splitlines()[1].startswith("problem: the forge does not answer on 127.0.0.1:"), out)
+            finally:
+                mirror.Forge.call = call
+            door = mirror.door
+
+            def shut(*a, **k):
+                raise mirror.DoorShut("other", "problem: another program answers on the forge's port", False)
+            mirror.door = shut
+            try:
+                refused_sync("problem: another program answers on the forge's port", 1)
+            finally:
+                mirror.door = door
+            lists = mirror.list_owner
+
+            def spent(owner, kind, key, low, info):
+                info["spent_until"] = time.time() + 1800
+                return None, "spent", 1
+            mirror.list_owner = spent
+            try:
+                state = fread_bytes(p["state"])
+                rc, out = run("sync", at=1)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("GitHub's allowance for your keys is spent until ", out.splitlines()[0])
+                self.assertTrue(out.splitlines()[-1].startswith(full), out)
+                self.assertEqual(fread_bytes(p["state"]), state)
+            finally:
+                mirror.list_owner = lists
+
+            # every other command that meets it where it has no words of its own: one line, the disk and the step
+            disk = f"the disk that holds {folder}"
+            for argv, then in ((["config", "include", "someone/*"], "run config again"), (["setup"], "run setup again"),
+                               (["sync"], "run sync again")):
+                with self.subTest(command=argv[0]):
+                    usage, lock = shutil.disk_usage, mirror.take_lock
+                    if argv == ["sync"]:
+                        mirror.take_lock = lambda p: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device"))
+                    for free, where in ((0, disk), (1 << 40, "a disk this command writes to")):
+                        shutil.disk_usage = lambda f, free=free: usage(f)._replace(free=free)
+                        try:
+                            rc, out = run(*argv, at=1)
+                        finally:
+                            shutil.disk_usage = usage
+                        self.assertEqual(rc, 1, out)
+                        self.assertEqual(out.splitlines()[-1], f"Stopped: {where} is full, so {argv[0]} did not go to its end. "
+                                         f"The one next step: make room on that disk, then {then}.")
+                    mirror.take_lock = lock
+            self.assertEqual(mirror.full_stop_words(p, OSError(errno.EDQUOT, "x", p["state"]), "upgrade-forge"),
+                             f"Stopped: the disk that holds {mirror.shown_one(p['state'])[0]} has no room left for this "
+                             "account, so upgrade-forge did not go to its end. The one next step: make room on that disk, "
+                             "then run status, which says what stands.")
+            # uninstall, which needs the lock too, says that it took nothing away, and it did not
+            mirror.take_lock, lock = (lambda p: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device"))), mirror.take_lock
+            before = sorted(os.path.join(a, x) for d in (p["data"], p["conf"]) for a, _, c in os.walk(d) for x in c)
+            try:
+                rc, out = run("uninstall")
+            finally:
+                mirror.take_lock = lock
+            self.assertEqual(rc, 1, out)
+            self.assertRegex(out, r"Stopped: .* is full, so uninstall did not go to its end\. The one next step: make room on "
+                                  r"that disk, then run uninstall again\. Nothing was taken away\.$")
+            self.assertEqual(sorted(os.path.join(a, x) for d in (p["data"], p["conf"]) for a, _, c in os.walk(d) for x in c), before)
+            # an error that is not a full disk is still a raw one: nothing hides a fault of the skill's own
+            mirror.take_lock, lock = (lambda p: (_ for _ in ()).throw(OSError(errno.EIO, "Input/output error"))), mirror.take_lock
+            try:
+                with self.assertRaises(OSError):
+                    run("sync")
+            finally:
+                mirror.take_lock = lock
+            self.assertEqual(run("status")[0], 0)                 # with room again, nothing is left of it
+
     def test_G6_49_a_quiet_project_is_not_called_behind(self):
         """M273 (found 2026-12-13): a project with no new push is read as unchanged by each sync, and status called its
         copy behind once its last real refresh was older than twice the interval. The kept times are moved back here, as
@@ -7451,8 +9096,8 @@ class G6(unittest.TestCase):
                 self.assertEqual((rc, n), (1, 2), out)
                 self.assertIn(f"problem: a sync runs since {when} (process {pid}) and has finished no project since {when}, "
                               "longer than the 2 hours this tool gives it; no other sync starts while it runs. The one next "
-                              f"step: end it with kill {pid} ; the next timed sync starts by itself and does that project "
-                              "again", out.splitlines())
+                              f"step: {mirror.end_sync_line(pid)} ; it ends that process only while it is still this sync, "
+                              "and the next timed sync starts by itself and does that project again", out.splitlines())
                 # it began a project an hour ago: that is a step
                 st = mirror.load_json(p["state"], {})
                 first, second = st["repos"].values()
@@ -7527,6 +9172,121 @@ class G6(unittest.TestCase):
                                                    "sync interval"]), out)
                 self.assertIn("problem: a sync runs since ", out)
                 self.assertNotIn("stopped part-way", out)
+            finally:
+                for c in held:
+                    c.kill()
+                    c.wait()
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(lock)
+
+    def test_G6_51_the_step_that_ends_a_sync_reads_again_what_it_ends(self):
+        """M276 (read 2026-12-13): status gave 'end it with kill N' for a sync that stands still. A person may type that
+        hours later, when the number is another program's. The step is taken here as status prints it, in a shell of
+        its own, while the process is the sync, is stopped, is gone, has become another program (a process that starts
+        another program keeps its number), or is a sync that is not this mirror's."""
+        from unittest import mock
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, lock, held = w.p, os.path.join(w.p["data"], "sync.lock"), []
+            code = ("import os, time\n"
+                    "end = time.time() + 120\n"
+                    "while time.time() < end and not os.path.exists({!r}): time.sleep(.02)\n"
+                    "os.execvp('sleep', ['sleep', '120'])")
+
+            def stands_still(n):
+                """A sync that began three hours ago and has finished nothing, and the step status prints for it."""
+                turn = os.path.join(w.home.tmp, f"turn{n}")
+                c = run_of_the_skill(turn + ".d", "sync", "--from-timer", text=code.format(turn))
+                held.append(c)
+                with open(lock, "w") as f:
+                    f.write(str(c.pid))
+                os.utime(lock, (time.time() - 3 * 3600,) * 2)
+                st = mirror.load_json(p["state"], {})
+                for rec in st["repos"].values():
+                    rec["last_good"] = mirror.stamp_of(time.time() - 4 * 3600)
+                mirror.save_state(p, st)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual(rc, 1, out)
+                self.assertNotRegex(out, r"\bkill\b")
+                line = re.search(r"The one next step: (python3 -I .* end-sync \d+) ; it ends that", out).group(1)
+                self.assertEqual(shlex.split(line)[2], os.path.abspath(mirror.__file__))   # never a copy that may lack it
+                return c, turn, line
+
+            def step(line):
+                r = subprocess.run(["sh", "-c", line], capture_output=True, encoding="utf-8", timeout=60, env=dict(os.environ))
+                self.assertEqual(r.stderr, "")
+                return r.returncode, r.stdout.strip().splitlines()[-1]
+            ended = ("ended process {}, a sync of this skill. The next timed sync starts by itself and does again the project it "
+                     "was at.")
+            other = ("process {} is not a sync of this skill; nothing was ended. Run status again: it names a sync that stands "
+                     "still, if one does.")
+            try:
+                for n, stopped in enumerate((False, True)):                 # it still stands still; stopped, too
+                    with self.subTest(stopped=stopped):
+                        c, _, line = stands_still(n)
+                        if stopped:
+                            os.kill(c.pid, signal.SIGSTOP)
+                        threading.Thread(target=c.wait, daemon=True).start()       # as any parent does, its end is taken note of
+                        self.assertEqual(step(line), (0, ended.format(c.pid)))
+                        self.assertEqual(c.wait(5), -signal.SIGTERM)
+                # ended, and typed a second time; a settings file that cannot be read stops no step of this kind
+                gone = (0, f"process {c.pid} is not running any more; nothing was ended. The next timed sync starts by itself.")
+                self.assertEqual(step(line), gone)
+                kept = fread(p["settings"])
+                mirror.write_file(p["settings"], "{", 0o600)
+                self.assertEqual(step(line), gone)
+                mirror.write_file(p["settings"], kept, 0o600)
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"a lock left by a sync that is gone (process {c.pid}) was taken over", out)
+                # the number is another program's by the time the step is typed
+                c, turn, line = stands_still(2)
+                open(turn, "w").close()
+                names = lambda: subprocess.run(["ps", "-o", "args=", "-p", str(c.pid)], capture_output=True,
+                                               encoding="utf-8").stdout
+                end = time.time() + 20
+                while "mirror.py" in names() and time.time() < end:
+                    time.sleep(.05)
+                self.assertNotIn("mirror.py", names())
+                self.assertEqual(step(line), (1, other.format(c.pid)))
+                self.assertIsNone(c.poll(), "another program was ended")
+                # so it is when that program was given the skill's file, and when it is another run of the skill
+                for start in (lambda: subprocess.Popen([sys.executable, "-c", SLEEPS, p["script"], "sync"]),
+                              lambda: run_of_the_skill(w.home.tmp, "backup", "sync")):
+                    held.append(start())
+                    with open(lock, "w") as f:
+                        f.write(str(held[-1].pid))
+                    self.assertEqual(step(line.replace(str(c.pid), str(held[-1].pid))), (1, other.format(held[-1].pid)))
+                    self.assertIsNone(held[-1].poll(), "another program was ended")
+                # a sync that does not hold this mirror's lock is another mirror's
+                c, _, line = stands_still(3)
+                os.remove(lock)
+                self.assertEqual(step(line), (1, other.format(c.pid)))
+                self.assertIsNone(c.poll(), "another mirror's sync was ended")
+                # what it is could not be read, or it does not end: said, with the next step
+                c, _, line = stands_still(4)
+                with mock.patch.object(mirror, "system", lambda: ("darwin", "arm64")), \
+                        mock.patch.object(mirror, "mac_proc", mock.Mock(side_effect=mirror.DoorUnread(False, "no answer"))):
+                    rc, out = quiet(mirror.main, ["end-sync", str(c.pid)])
+                self.assertEqual((rc, out.strip().splitlines()[-1]),
+                                 (1, f"what process {c.pid} is could not be read (no answer); nothing was ended. Run the same "
+                                     "line again."))
+                self.assertIsNone(c.poll())
+                with mock.patch.object(mirror, "system", lambda: ("darwin", "arm64")), \
+                        mock.patch.object(mirror, "mac_proc", lambda n: (os.getuid(), "python3", "")):
+                    self.assertEqual(quiet(mirror.main, ["end-sync", str(c.pid)])[1].strip().splitlines()[-1],
+                                     f"what process {c.pid} is could not be read (ps gave no command line); nothing was ended. "
+                                     "Run the same line again.")
+                self.assertIsNone(c.poll())
+                with mock.patch.object(mirror, "END_WAIT", 1), mock.patch.object(mirror.os, "kill", lambda *a: None):
+                    rc, out = quiet(mirror.main, ["end-sync", str(c.pid)])
+                self.assertEqual((rc, out.strip().splitlines()[-1]),
+                                 (1, f"process {c.pid}, a sync of this skill, was told to end and is still there 1 seconds later. "
+                                     "Run the same line again in a minute; if it says this again, restart the computer: the "
+                                     "next timed sync starts by itself after it."))
             finally:
                 for c in held:
                     c.kill()
@@ -7847,6 +9607,7 @@ class G6(unittest.TestCase):
         does the whole of its work (setup --dry-run reads this computer to its end and changes nothing). Its own
         code is the one the same run gives with a reader: where setup's floors stop it (G8.7, G1.24: a shell with
         no user bus), that is 2 both ways; past them, 0."""
+        needs_a_command_that_runs()
         home = tempfile.mkdtemp(prefix="wsm-pipe-")
         TEMPS.append(home)
         read = subprocess.run([sys.executable, "-I", SCRIPT, "setup", "--dry-run"], capture_output=True, encoding="utf-8", text=True,
@@ -8108,6 +9869,322 @@ class G6(unittest.TestCase):
             out = quiet(mirror.main, ["status", "--check-release"])[1]
             self.assertIn(f"that release pins Gitea 28.9.2 (this forge runs {mirror.GITEA_VERSION});", out)
             self.assertNotIn("SECURITY", out)
+
+    def test_G6_37_status_says_whether_this_is_the_newest_released(self):
+        """M207, M219 (read 2026-12-03): after a bare version a person cannot tell whether a newer release is out. Every
+        answer is planted in the form Claude Code 2.1.346 keeps its catalogs (read 2026-12-13); nothing is fetched."""
+        mine, now = mirror.VERSION, time.time()
+        with Home() as h:
+            conf = os.path.join(h.tmp, "cc", "plugins")
+            file = os.path.join(conf, "cache", "shop", mirror.PLUGIN, "an-old-folder-name", "scripts", "mirror.py")
+            known, shop = os.path.join(conf, "known_marketplaces.json"), os.path.join(conf, "marketplaces", "shop")
+
+            def put(path, what):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(what if isinstance(what, str) else json.dumps(what))
+
+            def world(lists, age=0, own=mine):
+                shutil.rmtree(conf, ignore_errors=True)
+                put(file, "")
+                put(os.path.join(conf, "cache", "shop", mirror.PLUGIN, "an-old-folder-name", ".claude-plugin", "plugin.json"),
+                    {"name": mirror.PLUGIN, "version": own})
+                put(known, {"shop": {"installLocation": shop, "lastUpdated": mirror.stamp_of(now - age)[:-1] + ".123Z"}})
+                put(os.path.join(shop, ".claude-plugin", "marketplace.json"), {"name": "shop", "plugins": [
+                    {"name": "another", "source": {"source": "url", "ref": "v99.0.0"}},
+                    {"name": mirror.PLUGIN, "source": {"source": "url", "url": "x", "ref": "v" + lists}}]})
+
+            at = lambda age, words: f"{mirror.local_time(mirror.stamp_of(now - age))} ({words} ago)"
+            said = lambda: mirror.release_words(file, now)
+            world(mine)
+            self.assertEqual(said(), f"version: the newest released ({mine}), read from its catalog at {at(0, 'less than a day')}")
+            world("99.1.0", 3 * 86400)
+            self.assertEqual(said(), f"version: newer released: 99.1.0 (you have {mine}), read from its catalog at {at(3 * 86400, '3 days')}")
+            world("0.0.9", 86400 + 60)
+            self.assertEqual(said(), f"version: {mine}: the catalog's copy, read at {at(86400 + 60, '1 day')}, lists 0.0.9, older than "
+                                     f"this copy ({mine}): not known")
+            world(mine, 8 * 86400)                              # an old read never says newest
+            self.assertEqual(said(), f"version: {mine}: the catalog's copy, read at {at(8 * 86400, '8 days')}, lists this version; "
+                                     "whether a newer one is out since then is not known")
+            world("99.1.0", own="0.0.0")
+            self.assertEqual(said(), "version: 0.0.0: not released")
+            self.assertEqual(mirror.release_words(os.path.join(h.tmp, "clone", "scripts", "mirror.py"), now),
+                             f"version: {mine}: installed without a catalog: no release check")
+            world("99.1.0", own="99.1.0")                       # the copy's own manifest, not its folder and not this file
+            self.assertIn("the newest released (99.1.0)", said())
+            not_known = f"version: {mine}: the catalog could not be read at {mirror.local_time(mirror.stamp_of(now))}: not known ("
+            entry = os.path.join(shop, ".claude-plugin", "marketplace.json")
+            for name, make, why in (
+                    ("no list of catalogs", lambda: os.remove(known), f"{known} is not there"),
+                    ("a list that is cut", lambda: put(known, "{"), f"{known} could not be read: "),
+                    ("a list without it", lambda: put(known, {"other": {}}), f"{known} does not say where that copy is"),
+                    ("no time", lambda: put(known, {"shop": {"installLocation": shop}}), f"{known} does not say when that copy was read"),
+                    ("no copy", lambda: os.remove(entry), f"{entry} is not there"),
+                    ("a copy that is cut", lambda: put(entry, "{"), f"{entry} could not be read: "),
+                    ("no entry", lambda: put(entry, {"plugins": []}), f"{entry} names no release of this plugin in the form this tool reads"),
+                    ("a branch, not a release", lambda: put(entry, {"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "main"}}]}),
+                     f"{entry} names no release of this plugin in the form this tool reads")):
+                with self.subTest(world=name):
+                    world(mine)
+                    make()
+                    self.assertTrue(said().startswith(not_known + why), said())
+
+    def test_G6_6_status_says_by_the_catalogs_copy_whether_a_newer_release_is_out(self):
+        """M207: status itself prints the line, once, and its code does not change for it: run from a clone, and run from
+        the plugin's folder with a catalog's copy that lists this version, a newer one, and none that can be read."""
+        from unittest import mock
+        mine, n = mirror.VERSION, "version: "
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            conf = os.path.join(w.home.tmp, "cc", "plugins")
+            file = os.path.join(conf, "cache", "shop", mirror.PLUGIN, mine, "scripts", "mirror.py")
+            entry = os.path.join(conf, "shop", ".claude-plugin", "marketplace.json")
+            for d in (file, entry):
+                os.makedirs(os.path.dirname(d))
+            shutil.copyfile(SCRIPT, file)
+            with open(os.path.join(conf, "known_marketplaces.json"), "w") as f:
+                json.dump({"shop": {"installLocation": os.path.join(conf, "shop"), "lastUpdated": mirror.now_utc()}}, f)
+
+            def said(at=None):
+                with mock.patch.object(mirror, "__file__", at or mirror.__file__):
+                    rc, out = quiet(mirror.main, ["status"])
+                return rc, [x for x in out.splitlines() if x.startswith(n)]
+
+            def lists(v):
+                with open(entry, "w") as f:
+                    json.dump({"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "v" + v}}]}, f)
+            self.assertEqual(said(), (0, [f"{n}{mine}: installed without a catalog: no release check"]))
+            for v, words in ((mine, f"{n}the newest released ({mine}), read from its catalog at "),
+                             ("99.1.0", f"{n}newer released: 99.1.0 (you have {mine}), read from its catalog at ")):
+                lists(v)
+                rc, lines = said(file)
+                self.assertEqual((rc, len(lines)), (0, 1), lines)
+                self.assertTrue(lines[0].startswith(words), lines)
+            os.remove(entry)
+            rc, lines = said(file)
+            self.assertEqual((rc, len(lines)), (0, 1), lines)
+            self.assertTrue(lines[0].startswith(f"{n}{mine}: the catalog could not be read at "), lines)
+
+    def test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong(self):
+        """M272: what goes wrong in the background reaches a person who runs nothing: at most one line when a session
+        starts, shown to the person and never handed to the model, from the files on this computer alone. The hook
+        that runs it is not registered in 0.1.3 (not seen in an unsigned session, 2026-12-15; M272 moved to 0.1.4):
+        its command is SESSION_HOOK_0_1_4 below, run here as Claude Code runs a hook."""
+        from unittest import mock
+        day, hour = 86400, 3600
+        hooks = SESSION_HOOK_0_1_4["hooks"]
+        (group,), (hook,) = hooks["SessionStart"], hooks["SessionStart"][0]["hooks"]
+        self.assertGreater(hook["timeout"], mirror.SESSION_LINE_LIMIT)
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            plugin = os.path.join(w.home.tmp, "cc", "plugins", "cache", "shop", mirror.PLUGIN, "1")
+            for d in ("scripts", ".claude-plugin"):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(plugin, d), ignore=shutil.ignore_patterns("__pycache__"))
+            file = os.path.join(plugin, "scripts", "mirror.py")
+
+            def hook_run(**env):
+                """The hook's own command, as Claude Code runs it, with the facts it gives a hook."""
+                e = dict(os.environ, CLAUDE_PLUGIN_ROOT=plugin, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1")
+                e.update(env)
+                out = subprocess.run(["/bin/bash", "-c", hook["command"]], input=b"{}", capture_output=True, env=e, timeout=60)
+                return out.returncode, out.stdout.decode("utf-8"), out.stderr.decode("utf-8")
+            # a python3 of 3.8 (its own number put in place of the real one), which notes each time it is started
+            old, noted = os.path.join(w.home.tmp, "old-python"), os.path.join(w.home.tmp, "python3-started")
+            os.makedirs(old)
+            with open(os.path.join(old, "python3"), "w") as f:
+                f.write(f"""#!/bin/sh
+echo x >> {shlex.quote(noted)}
+[ "$2" = -c ] || {{ echo "Stopped: this is Python 3.8.20"; exit 3; }}
+exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 20, 'final', 0); $3"
+""")
+            os.chmod(os.path.join(old, "python3"), 0o755)
+            old_path = old + os.pathsep + os.environ["PATH"]
+            never = {"HOME": os.path.join(w.home.tmp, "never"), "WSM_HOME": "", "XDG_DATA_HOME": ""}
+            self.assertEqual(hook_run(PATH=old_path, **never), (0, "", ""))
+            self.assertFalse(os.path.exists(noted), "never set up, and a program was started")
+            self.assertEqual(hook_run(), (0, "", ""))                      # never set up: nothing
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            self.assertEqual(hook_run(), (0, "", ""))                      # set up, and nothing is wrong
+            p, now, clean, up = w.p, time.time(), mirror.load_json(w.p["state"], {}), 30 * day
+            stamp, local = lambda ago: mirror.stamp_of(now - ago), lambda ago: mirror.local_time(mirror.stamp_of(now - ago))
+            self.assertTrue(all(now - mirror.epoch_of(r.get("found_at")) < 600 for r in clean["repos"].values()), clean["repos"])
+            self.assertTrue(0 <= time.monotonic() - clean["last_sync"]["awake"] < 600, clean["last_sync"])
+            clean["last_sync"].update(at=stamp(60), awake=up - 60)
+            clean.update(go=stamp(40 * day), keys={})
+
+            def files():
+                """Every file and folder with its time and size, the forge's own apart: it runs, and writes as it likes."""
+                out = {}
+                for d, dirs, names in os.walk(w.home.tmp):
+                    dirs[:] = [x for x in dirs if os.path.join(d, x) != p["forge"]]
+                    for x in dirs + names:
+                        got = os.lstat(os.path.join(d, x))
+                        out[os.path.join(d, x)] = got.st_mtime_ns, got.st_size
+                return out
+
+            def line(awake_now=up, **change):
+                st = json.loads(json.dumps(clean))
+                for k, v in change.items():
+                    if k == "repo":
+                        next(iter(st["repos"].values())).update(v)
+                    elif isinstance(v, dict) and isinstance(st.get(k), dict):
+                        st[k].update(v)
+                    else:
+                        st[k] = v
+                mirror.save_state(p, st)
+                before = files()
+
+                def none(*a, **k):
+                    raise AssertionError("a program was started")
+                with mock.patch.object(mirror, "__file__", file), mock.patch.object(time, "monotonic", lambda: awake_now), \
+                        mock.patch.object(subprocess, "Popen", none), mock.patch.object(socket, "socket", none):
+                    out = mirror.session_line(now)
+                self.assertEqual(files(), before, "something was written")
+                return out
+            ends = f". What it means and the one next step: python3 -I {shlex.quote(file)} status"
+            full = lambda words: f"Windstorm Mirror for GitHub: {words}{ends}"
+            key_end = lambda ahead: time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now + ahead))
+            self.assertEqual(line(), "")
+            # no sync for a day, counted only while the computer was awake; a computer started again counts from its start
+            last = {"at": stamp(25 * hour), "awake": up - 25 * hour}
+            self.assertEqual(line(last_sync=last), full(f"no sync has run since {local(25 * hour)}"))
+            self.assertEqual(line(last_sync={"at": stamp(23 * hour), "awake": up - 23 * hour}, repo={"last_good": stamp(23 * hour)}), "")
+            self.assertEqual(line(last_sync={"at": stamp(25 * hour), "awake": up - 600}), "")
+            self.assertEqual(line(awake_now=600, last_sync=last), "")
+            self.assertEqual(line(awake_now=2 * hour, last_sync=last), full(f"no sync has run since {local(25 * hour)}"))
+            # a copy that no sync has seen current for a day; one with no copy, since it was found; a quiet one is current
+            old = {"last_good": stamp(50 * hour), "unchanged_at": ""}
+            self.assertEqual(line(repo=old), full(f"1 of your copies is not refreshed, the oldest since {local(50 * hour)}"))
+            self.assertEqual(line(repo=dict(old, unchanged_at=stamp(300))), "")
+            self.assertEqual(line(repo=dict(old, gone_since=stamp(40 * hour))), "")
+            self.assertEqual(line(repo={"last_good": "", "unchanged_at": "", "found_at": stamp(hour)}), "")
+            self.assertEqual(line(repo={"last_good": "", "unchanged_at": "", "found_at": stamp(26 * hour)}),
+                             full(f"1 of your copies is not refreshed, the oldest since {local(26 * hour)}"))
+            # a key
+            when = lambda ahead: mirror.local_time(mirror.stamp_of(mirror.key_end_epoch(key_end(ahead))))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(13 * day)}}),
+                             full(f"the GitHub key for someone ends soon ({when(13 * day)})"))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(-hour)}}), full(f"the GitHub key for someone has ended ({when(-hour)})"))
+            self.assertEqual(line(keys={"someone": {"expires": key_end(15 * day)}, "other": {"expires": ""}}), "")
+            # the copy the syncs run, and lingering: each a day after a timed sync first saw it
+            self.assertEqual(line(plugin_ahead={"to": "9.9.9", "since": stamp(25 * hour)}),
+                             full(f"the syncs stay at an older version than the plugin's 9.9.9 since {local(25 * hour)}"))
+            self.assertEqual(line(plugin_ahead={"to": "9.9.9", "since": stamp(23 * hour)}, linger_off_since=stamp(23 * hour)), "")
+            self.assertEqual(line(linger_off_since=stamp(25 * hour)),
+                             full(f"lingering is off since {local(25 * hour)}, so the mirror stops when you log out"))
+            # more than one thing is still one line
+            self.assertEqual(line(last_sync=last, keys={"someone": {"expires": key_end(-hour)}}, linger_off_since=stamp(25 * hour)),
+                             full(f"no sync has run since {local(25 * hour)}, and 2 more"))
+            # a copy of the tool from before the follow, once this plugin has been here a day
+            whole = fread_bytes(p["script"])
+            with open(p["script"], "wb") as f:
+                f.write(whole.replace(f'VERSION = "{mirror.VERSION}"'.encode(), b'VERSION = "0.0.1"').replace(
+                    f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\n"))
+            os.utime(file, (now - 60, now - 60))
+            self.assertEqual(line(), "")
+            os.utime(file, (now - 2 * day, now - 2 * day))
+            self.assertEqual(line(), full(f"the syncs run version 0.0.1, which does not follow the plugin ({mirror.VERSION})"))
+            with open(p["script"], "wb") as f:
+                f.write(whole)
+            # nothing wrong, and a newer release in the catalog's copy
+            conf = os.path.join(w.home.tmp, "cc", "plugins")
+            os.makedirs(os.path.join(conf, "shop", ".claude-plugin"))
+            with open(os.path.join(conf, "known_marketplaces.json"), "w") as f:
+                json.dump({"shop": {"installLocation": os.path.join(conf, "shop"), "lastUpdated": stamp(hour)}}, f)
+            with open(os.path.join(conf, "shop", ".claude-plugin", "marketplace.json"), "w") as f:
+                json.dump({"plugins": [{"name": mirror.PLUGIN, "source": {"ref": "v99.1.0"}}]}, f)
+            self.assertEqual(line(), f"Windstorm Mirror for GitHub: version 99.1.0 is released (you have {mirror.VERSION}). To take it: "
+                                     "Claude Code's own plugin update.")
+            self.assertTrue(line(last_sync=last).startswith("Windstorm Mirror for GitHub: no sync has run since "))
+            # a path that is not printed as it is gives no command to paste
+            with mock.patch.object(mirror, "shows_as_is", lambda x: False):
+                self.assertTrue(line(last_sync=last).endswith(". What it means and the one next step, the skill's own status command"))
+
+            # the hook itself: a line for the person in Claude Code's form, nothing to the model, nothing with no person
+            line(keys={"someone": {"expires": key_end(-hour)}})
+            rc, out, err = hook_run()
+            self.assertEqual((rc, err), (0, ""))
+            self.assertEqual(json.loads(out), {"systemMessage": full(f"the GitHub key for someone has ended ({when(-hour)})")})
+            for name, env in (("print mode", {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}), ("an SDK", {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}),
+                              ("not attended", {"CLAUDE_CODE_SESSION_ATTENDED": "0"}),
+                              ("no python3", {"PATH": os.path.join(w.home.tmp, "no-programs")}),
+                              ("a python3 of 3.8", {"PATH": old_path}),
+                              ("no plugin files", {"CLAUDE_PLUGIN_ROOT": os.path.join(w.home.tmp, "gone")})):
+                with self.subTest(session=name):
+                    self.assertEqual(hook_run(**env), (0, "", ""))
+            # a reader that has gone, no output at all, a full disk: the session starts as ever, with no word of an error
+            r, shut = os.pipe()
+            os.close(r)
+            with open("/dev/full" if os.path.exists("/dev/full") else os.devnull, "w") as full_disk:
+                for name, out, more in (("closed pipe", shut, ""), ("no output", None, " >&-"), ("full disk", full_disk, "")):
+                    with self.subTest(output=name):
+                        e = dict(os.environ, CLAUDE_PLUGIN_ROOT=plugin, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1")
+                        got = subprocess.run(["/bin/bash", "-c", "(" + hook["command"] + ")" + more], input=b"{}", stdout=out,
+                                             stderr=subprocess.PIPE, env=e, timeout=60)
+                        self.assertEqual((got.returncode, got.stderr), (0, b""))
+            os.close(shut)
+            self.assertTrue(os.path.exists(noted))
+            # every place the skill's folder can be: the hook looks there before it starts anything
+            mac = sys.platform == "darwin"
+            for name, folder, env in (("the usual one", os.path.join("Library", "Application Support") if mac else os.path.join(".local", "share"), {}),
+                                      *([] if mac else [("XDG_DATA_HOME", "moved", {"XDG_DATA_HOME": "moved"})])):
+                with self.subTest(folder=name):
+                    h = os.path.join(w.home.tmp, "home of " + name)
+                    os.makedirs(os.path.join(h, folder, "windstorm-mirror"))
+                    with open(os.path.join(h, folder, "windstorm-mirror", "state.json"), "w") as f:
+                        f.write("{")
+                    env = dict(never, HOME=h, **{k: os.path.join(h, v_) for k, v_ in env.items()})
+                    self.assertIn("its record could not be read", hook_run(**env)[1])
+            # a state that cannot be read is said; what this tool itself gets wrong is not
+            with open(p["state"], "w") as f:
+                f.write("{")
+            self.assertEqual(json.loads(hook_run()[1]), {"systemMessage": full("its record could not be read")})
+            # (in a process of its own: the hook's time limit ends the process it runs in)
+            code = ("import importlib.util, sys, time\ns = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+                    "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nm.session_line = lambda: int('x')\n"
+                    "sys.exit(m.main(['session-line']))\n")
+            out = subprocess.run([sys.executable, "-I", "-B", "-c", code, file], capture_output=True, timeout=60,
+                                 env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1"))
+            self.assertEqual((out.returncode, out.stdout, out.stderr), (0, b"", b""))
+            # a read that never ends: over at the limit, code 0, nothing said
+            code = ("import importlib.util, sys, time\ns = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+                    "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nm.session_line = lambda: time.sleep(60) or 'late'\n"
+                    "sys.exit(m.main(['session-line']))\n")
+            t = time.monotonic()
+            out = subprocess.run([sys.executable, "-I", "-B", "-c", code, file], capture_output=True, timeout=60,
+                                 env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CODE_SESSION_ATTENDED="1"))
+            took = time.monotonic() - t
+            self.assertEqual((out.returncode, out.stdout, out.stderr), (0, b"", b""))
+            self.assertEqual(mirror.SESSION_LINE_LIMIT, 5)
+            self.assertTrue(4 < took < 20, f"{took:.1f} s")
+
+            # what a timed sync dates: the first time it sees it, kept while it stands, gone when it is mended
+            mirror.save_state(p, dict(clean, last_sync={}))
+            seen = {"follow": ("held", {"version": "9.9.9", "step": "setup"}), "linger": ("off", None)}
+            with mock.patch.object(mirror, "follow_after_sync", lambda p_: None), \
+                    mock.patch.object(mirror, "follow_read", lambda p_, st_: seen["follow"]), \
+                    mock.patch.object(mirror, "linger_since_setup", lambda p_, st_: seen["linger"]):
+                def dated():
+                    mirror.after_timed_sync(p)
+                    st = mirror.load_json(p["state"], {})
+                    return (st.get("plugin_ahead") or {}).get("to"), (st.get("plugin_ahead") or {}).get("since"), st.get("linger_off_since")
+                with mock.patch.object(mirror, "now_utc", lambda: stamp(hour)):
+                    self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                seen.update(follow=("unread", "x"), linger=(None, "not known"))      # not known changes nothing
+                self.assertEqual(dated(), ("9.9.9", stamp(hour), stamp(hour)))
+                seen.update(follow=("held", {"version": "9.9.9", "step": "off"}), linger=(None, None))      # the person's own choice
+                self.assertEqual(dated(), (None, None, None))
+            with mock.patch.object(mirror, "after_timed_sync", lambda p_: seen.update(ran=True)):
+                self.assertEqual(quiet(mirror.main, ["sync"])[0], 0)
+                self.assertNotIn("ran", seen)
+                self.assertEqual(quiet(mirror.main, ["sync", "--from-timer"])[0], 0)
+                self.assertIn("ran", seen)
 
     def test_G6_7_a_next_run_on_the_boot_clock_is_a_next_run(self):
         """Seen on a stock Ubuntu 24.04: systemd kept the next run on the boot clock only, and status said
@@ -8414,8 +10491,8 @@ class G6(unittest.TestCase):
                     mirror.lock_process = real
                 self.assertEqual(rc, 3, out)
                 self.assertIn(f"Not now: a lock names process {sleeper.pid} as a running sync, and what that process is could not be "
-                              f"read (no answer), so the lock stays (ps -p {sleeper.pid} -o args= shows what it is: if it is not a Python running mirror.py, remove "
-                              f"{os.path.join(p['data'], 'sync.lock')}). Setup writes the forge's settings file new and starts the forge", out)
+                              f"read (no answer), so the lock stays and this one did not start (ps -p {sleeper.pid} -o args= shows what it is: "
+                              f"if it is not a Python running mirror.py, remove {os.path.join(p['data'], 'sync.lock')}); then run setup again: ", out)
                 self.assertNotIn("a sync is running", out)
                 self.assertFalse(os.path.exists(p["app_ini"]))
                 self.assertEqual(stops(n), [])
@@ -8511,6 +10588,7 @@ class G6(unittest.TestCase):
         written or made (the whole made home, paths and bytes, its service files aside); each kept key named; the
         need-you block printed last. Then the step as printed (setup --use-this-folder): status 0, and one sync
         moves no copy aside and makes none twice; the keys byte for byte; the set-aside record its own kind."""
+        needs_account_numbers()
         forms = [f for f in ("cannot be opened", "0 bytes", "not there", "cut short", "not text", "a JSON list")
                  if f != "cannot be opened" or os.geteuid() != 0]
         for form in forms:
@@ -8785,6 +10863,7 @@ class G6(unittest.TestCase):
         step as printed (a chmod line) is run in a shell, and the command then goes on. The readers' own answers, by
         name. A folder another account owns gives a chown line (only for a folder of the skill's own), the account's number stood
         in for here (NOT SEEN BY US here; seen on a stock Ubuntu 24.04 guest, 2026-11-26)."""
+        needs_account_numbers()
         if os.geteuid() == 0:
             self.skipTest("root enters every folder whatever its mode")
         with World(self) as w:
@@ -8881,6 +10960,7 @@ class G6(unittest.TestCase):
         (4) Uninstall's stop says what of the skill's still runs, or that it could not be read. (5) A record that is
         a link to a file that is not there is "could not be read", handed on as a value: setup's stop in a folder
         with no mirror names it so, never as an absence."""
+        needs_account_numbers()
         if os.geteuid() == 0:
             self.skipTest("root enters every folder whatever its mode")
         saved_sys, saved_env = mirror.system, dict(os.environ)
@@ -9210,6 +11290,7 @@ class G6(unittest.TestCase):
         mirror it is by number, and gives the command as typed, every option kept, to run as that account. Root's
         own mirror runs as before. The
         administrator's number is moved here to stand for root: the suite does not run as root."""
+        needs_account_numbers()
         me = os.getuid()
         saved_root, saved_euid, saved_env = mirror.ROOT_UID, os.geteuid, dict(os.environ)
 
@@ -10190,6 +12271,135 @@ class G7(unittest.TestCase):
                 self.assertIn(mirror.NO_LOGIN_NOTE, out)
                 self.assertNotIn("After a restart it starts by itself.", out)
 
+    def test_G7_18_a_restore_says_each_branch_the_disk_did_not_keep_as_the_backup_holds_it(self):
+        """M306 (seen 2026-12-13 on a Windows 11 test computer with a backup made on Linux; a Mac's disk folds names the same way): of two branches whose names
+        differ only in case the disk kept one, at the other's commit, and setup --from said every copy was back and ended
+        0. Each copy's branches and tags on the disk are read against those in the file. What such a disk leaves is made
+        here by hand, with two names every disk keeps, in what the taking out left; the control is the same file with
+        nothing done to it. The third answer: a copy git cannot read (its HEAD is gone) is said as not read, with git's
+        own words, and never as a disk that cannot keep its names."""
+        from unittest import mock
+        real = mirror.safe_extract
+
+        def folding(archive, into):
+            real(archive, into)
+            heads = os.path.join(into, "repos", mirror.MIRROR_USER, "someone--alpha.git", "refs", "heads")
+            if os.path.isdir(heads):
+                os.replace(os.path.join(heads, "one"), os.path.join(heads, "two"))
+
+        def unreadable(archive, into):
+            real(archive, into)
+            head = os.path.join(into, "repos", mirror.MIRROR_USER, "someone--beta.git", "HEAD")
+            if os.path.exists(head):
+                os.remove(head)
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a.txt": b"one\n"})
+            w.gh.plant("someone/alpha", "refs/heads/one", w.gh.commit("someone/alpha", {"a.txt": b"two\n"}))
+            w.gh.plant("someone/alpha", "refs/heads/two", w.gh.commit("someone/alpha", {"a.txt": b"three\n"}))
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+            backup = os.path.join(folder, os.listdir(folder)[0])
+            w.gh.stop()
+            for disk in (real, folding, unreadable):
+                with self.subTest(disk.__name__), Home(linger="yes") as h, mock.patch.object(mirror, "safe_extract", disk):
+                    h.place_gitea()
+                    rc, out = restore_with_the_forge_answering(h, backup)
+                    self.assertEqual(rc, 0 if disk is real else 1, out)
+                    for words, when in (
+                            ("2 copies are back, on http://127.0.0.1:", real),
+                            ("2 copies are back, 1 of them not whole, on http://127.0.0.1:", folding),
+                            ("problem: someone/alpha: 2 branch or tag name(s) are not in the copy that came back as the backup "
+                             "holds them (one: missing, two: at another commit). The usual cause is a disk that keeps Feature "
+                             "and feature as one name, ", folding),
+                            ("Nothing of them is lost while you keep the backup file: setup --from with it ", folding),
+                            ("2 copies are back, 1 of them not read, on http://127.0.0.1:", unreadable),
+                            ("problem: someone/beta: the branches and tags of the copy that came back could not be read, so it "
+                             "is not known whether each is there as the backup holds it (git's words: fatal: ", unreadable),
+                            ("Keep the backup file, and run restore --check, which reads every copy.", unreadable)):
+                        self.assertEqual(words in out, disk is when, words + "\n" + out)
+                    self.assertEqual(out.count("problem: "), 0 if disk is real else 1, out)
+        with tempfile.TemporaryDirectory(prefix="wsm-dump-") as d:
+            file, at = os.path.join(d, "dump.tar.gz"), "repos/mirror/someone--x.git/"
+            names = {at + "packed-refs": f"# pack-refs with: peeled\n{'1' * 40} refs/heads/old\n{'2' * 40} refs/tags/v1\n^{'3' * 40}\n",
+                     at + "refs/heads/old": "4" * 40 + "\n", at + "refs/heads/a<b": "5" * 40, at + "refs/heads/Case/x": "6" * 40,
+                     at + "refs/heads/case/x": "7" * 40, at + "logs/refs/heads/a<b": "x", at + "refs/heads/kept/aux": "8" * 40,
+                     at + "objects/ab/cd": "", "data/my notes: one.txt": "mine", "app.ini": ""}
+            with tarfile.open(file, "w:gz") as tf:
+                for n, text in names.items():
+                    m = tarfile.TarInfo(n)
+                    m.size = len(text)
+                    tf.addfile(m, io.BytesIO(text.encode()))
+            with tarfile.open(file) as tf:
+                members, held = mirror.read_dump(tf)
+            self.assertEqual(held, {"mirror/someone--x.git": {
+                "refs/heads/old": "4" * 40, "refs/tags/v1": "2" * 40, "refs/heads/a<b": "5" * 40, "refs/heads/Case/x": "6" * 40,
+                "refs/heads/case/x": "7" * 40, "refs/heads/kept/aux": "8" * 40}})
+
+    def test_G7_18_on_this_disk_two_names_it_folds_into_one_are_never_said_to_be_back(self):
+        """M306, on the disk the test runs on, with nothing of the skill stood in for: the test first tries whether its own
+        temporary folder keeps two names apart that differ only in upper and lower case, and two that differ only in how
+        an accented letter is written. A backup holding such pairs is then brought back there: a pair the disk keeps
+        apart is back, and a pair it folds is named, with the exit 1. One accented name with no second beside it is back
+        on every disk."""
+        def apart(one, two):
+            with tempfile.TemporaryDirectory(prefix="wsm-fold-") as d:
+                for n in (one, two):
+                    with open(os.path.join(d, n), "w", encoding="utf-8") as f:
+                        f.write(n)
+                return len(os.listdir(d)) == 2
+        pairs = [("refs/heads/Case", "refs/heads/case", ""), ("refs/tags/\u00e9", "refs/tags/e\u0301", "tag ")]
+        folded = [(a, b, t) for a, b, t in pairs if not apart(os.path.basename(a), os.path.basename(b))]
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a.txt": b"one\n"})
+            tips = [w.gh.commit("someone/alpha", {"a.txt": b"two\n"}), w.gh.commit("someone/alpha", {"a.txt": b"three\n"})]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            self.assertEqual(quiet(mirror.main, ["backup", folder])[0], 0)
+            w.gh.stop()
+            backup = os.path.join(folder, os.listdir(folder)[0])
+            # The names are put into the file itself: a disk that folds them could not hold them in a copy of its own.
+            more = {ref: tip for a, b, _ in pairs for ref, tip in zip((a, b), tips)}
+            more["refs/heads/cafe\u0301"] = tips[0]
+            at = f"repos/{mirror.MIRROR_USER}/someone--alpha.git/"
+            changed = os.path.join(folder, "changed.tar.gz")
+            with tarfile.open(backup) as old, tarfile.open(changed, "w:gz") as new:
+                for m in old:
+                    data = old.extractfile(m).read() if m.isreg() else None
+                    if m.name == "gitea-dump.tar.gz":
+                        held = io.BytesIO()
+                        with tarfile.open(fileobj=io.BytesIO(data)) as was, tarfile.open(fileobj=held, mode="w:gz") as now:
+                            for x in was:
+                                now.addfile(x, was.extractfile(x) if x.isreg() else None)
+                            for ref, tip in more.items():
+                                x = tarfile.TarInfo(at + ref)
+                                x.size, x.mode = len(tip) + 1, 0o644
+                                now.addfile(x, io.BytesIO(tip.encode() + b"\n"))
+                        data = held.getvalue()
+                        m.size = len(data)
+                    new.addfile(m, io.BytesIO(data) if data is not None else None)
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                rc, out = restore_with_the_forge_answering(h, changed)
+            self.assertEqual(rc, 1 if folded else 0, out)
+            self.assertEqual("1 copies are back, on http://" in out, not folded, out)
+            self.assertEqual("1 copies are back, 1 of them not whole, on http://" in out, bool(folded), out)
+            if folded:
+                said = re.search(r"problem: someone/alpha: (\d+) branch or tag name\(s\) are not in the copy .*?\((.*)\)\. The", out)
+                self.assertTrue(said, out)
+                self.assertEqual(int(said.group(1)), 2 * len(folded), out)
+                self.assertEqual(said.group(2).count(": missing"), len(folded), out)
+                self.assertEqual(said.group(2).count(": at another commit"), len(folded), out)
+            else:
+                self.assertNotIn("problem: ", out)
+
     def test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write(self):
         """M95 (read in the code, 2026-11-24): setup --from FILE made its folders and downloaded Gitea before it opened
         the file, then said "Nothing was changed." of a file that is not a backup. The file is read first, with three
@@ -10404,7 +12614,7 @@ class G7(unittest.TestCase):
             mirror.fetch_forge = cut
             try:
                 with self.assertRaises(KeyboardInterrupt):
-                    h.setup()
+                    h.setup("--use-this-folder")      # M280: plain setup stops at the mark; this is the person's word
             finally:
                 mirror.fetch_forge = real
             self.assertNotIn("restoring", mirror.load_state(p))
@@ -10445,6 +12655,411 @@ class G7(unittest.TestCase):
                 h.setup("--from", backup)
         finally:
             mirror.shutil.copytree, mirror.gitea = copy, gitea
+
+    def test_G7_15_a_backup_that_failed_leaves_no_work_folder(self):
+        """M281 (seen 2026-12-13 in a made home, on 0.1.2's code): each backup whose dump failed left its work folder
+        in the folder of copies, with what the dump had written by then; "Run backup again" made one more, and a good
+        backup later took none of them away."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            w.home.forge_follows = True
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            gitea, wait_stopped, seen = mirror.gitea, mirror.wait_stopped, []
+
+            def left():
+                return [x for x in os.listdir(w.p["data"]) if x.startswith("backup-")]
+
+            def written_then_failed(p, *a, **k):
+                out = gitea(p, *a, **k)
+                seen.append(sum(os.path.getsize(os.path.join(w.p["data"], x, "gitea-dump.tar.gz")) for x in left()))
+                out.returncode = 1
+                return out
+
+            def cut(p, *a, **k):
+                gitea(p, *a, **k)
+                raise KeyboardInterrupt
+            try:
+                mirror.gitea = written_then_failed                 # 1. the dump was written and then failed
+                service, at_start = mirror.service, []
+                mirror.service = lambda p, verb: (at_start.append(left()) if verb == "start" else None, service(p, verb))[1]
+                try:
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                finally:
+                    mirror.service = service
+                self.assertEqual(at_start, [[]], "the forge was started before the work folder was gone")
+                self.assertEqual((rc, left()), (1, []), out)
+                self.assertIn("No backup was made. Run backup again", out)
+                self.assertGreater(seen[0], 1000)                  # there was something to take away
+                mirror.gitea = cut                                 # 2. cut off in the middle (Ctrl-C)
+                with self.assertRaises(KeyboardInterrupt):
+                    quiet(mirror.main, ["backup", folder])
+                self.assertEqual(left(), [])
+                mirror.gitea = gitea
+                for gone in ("running", "unread"):                 # 3. the forge did not stop, or could not be read
+                    mirror.wait_stopped = lambda *a, **k: gone
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                    self.assertEqual((rc, left()), (1, []), out)
+                mirror.wait_stopped = wait_stopped
+                drop, mirror.drop_scratch = mirror.drop_scratch, lambda p, d: None     # 4. one that cannot be removed
+                try:
+                    rc, out = quiet(mirror.main, ["backup", folder])
+                finally:
+                    mirror.drop_scratch = drop
+                mine = os.path.join(w.p["data"], left()[0])
+                step = (" MB). It is not a backup, and it may hold a part of every copy. The one next step: remove that "
+                        "folder by hand.")
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"problem: this backup's work folder {mine} is still there (", out)
+                self.assertIn(step, out)
+                was = sorted(os.listdir(mine))             # 5. one an earlier run left: named with its size, never taken
+                os.makedirs(os.path.join(w.p["data"], "backup-of-mine"))                # another form of name: not named
+                time.sleep(1.1)                            # a backup's name holds the second
+                rc, out = quiet(mirror.main, ["backup", folder])
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"problem: an earlier backup's work folder {mine} is still there ({mirror.folder_mb(mine)})", out)
+                self.assertIn(step, out)
+                self.assertEqual(out.count("work folder"), 1, out)
+                self.assertEqual((sorted(os.listdir(mine)), bool(was)), (was, True))
+            finally:
+                mirror.gitea, mirror.wait_stopped = gitea, wait_stopped
+
+    def test_G7_16_a_backup_takes_its_name_only_when_it_is_whole(self):
+        """M282 (seen 2026-12-13 in a made home, the kernel's own file-size limit cutting the write): backup ended in a
+        raw error and left a part of a file under a good backup's exact name, where a person could take it for one and
+        throw an older, good one away."""
+        needs_a_home()                       # before the import: Windows has no resource module
+        import errno
+        import resource
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": random.Random(1).randbytes(400000)})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            w.home.forge_follows = True
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            put, fsync, remove, gitea = mirror.put_backup, os.fsync, os.remove, mirror.gitea
+            soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+            @contextlib.contextmanager
+            def cut_at(n):                                         # the kernel's own short write
+                resource.setrlimit(resource.RLIMIT_FSIZE, (n, hard))
+                try:
+                    yield
+                finally:
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+            def cut_short(*a):
+                with cut_at(100000):
+                    put(*a)
+
+            def left():
+                return [x for x in os.listdir(w.p["data"]) if x.startswith("backup-")]
+
+            def backup():
+                rc, out = quiet(mirror.main, ["backup", folder])
+                self.assertEqual(left(), [], out)
+                self.assertNotIn("Traceback", out)
+                return rc, said(out)
+            try:
+                rc, out = backup()                                 # the control: a whole one, named last
+                self.assertEqual(rc, 0, out)
+                good, = os.listdir(folder)
+                whole = fread_bytes(os.path.join(folder, good))
+                self.assertGreater(len(whole), 400000)
+                at_sync = []
+                os.fsync = lambda fd: (at_sync.append(sorted(os.listdir(folder))), fsync(fd))
+                time.sleep(1.1)                                    # the name holds the second
+                self.assertEqual(backup()[0], 0)
+                os.fsync = fsync
+                second = [x for x in os.listdir(folder) if x != good][0]
+                self.assertEqual(at_sync[-1], sorted([good, second + ".part"]))
+                os.remove(os.path.join(folder, second))
+
+                mirror.put_backup = cut_short                      # 1. the write is cut short
+                rc, out = backup()
+                self.assertEqual((rc, os.listdir(folder)), (1, [good]), out)
+                self.assertIn(f"No backup was made: {folder} could not be written to: the system said: File too large.", out)
+                self.assertIn("Keep every older backup.", out)
+                self.assertNotIn("backup: ", out)
+
+                os.remove = lambda f, **k: None if str(f).endswith(".part") else remove(f, **k)
+                rc, out = backup()                                 # 2. and its part cannot be taken away
+                os.remove = remove
+                part, = [x for x in os.listdir(folder) if x != good]
+                self.assertTrue(part.endswith(".tar.gz.part"), part)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{os.path.join(folder, part)} is not a backup, only a part of one, and it could not be", out)
+                torn = os.path.join(folder, "torn.tar.gz")         # what 0.1.2 left under a backup's name
+                os.rename(os.path.join(folder, part), torn)
+
+                def ctrl_c(fd):
+                    raise KeyboardInterrupt
+
+                def no_room(fd):
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                mirror.put_backup, os.fsync = put, ctrl_c          # 3. cut off by Ctrl-C
+                with self.assertRaises(KeyboardInterrupt):
+                    quiet(mirror.main, ["backup", folder])
+                self.assertEqual((left(), sorted(os.listdir(folder))), ([], sorted([good, "torn.tar.gz"])))
+                os.fsync = no_room                                 # 4. the disk is full, said only at the end
+                rc, out = backup()
+                os.fsync = fsync
+                self.assertEqual((rc, sorted(os.listdir(folder))), (1, sorted([good, "torn.tar.gz"])), out)
+                self.assertRegex(out, r"could not be written to: the disk is full\. Make at least [1-9]\d* MB free there, "
+                                      r"then run backup again\. Keep every older backup\.")
+
+                def dump_no_room(p, *a, **k):
+                    done = gitea(p, *a, **k)
+                    done.returncode, done.stderr = 1, "[F] writing data: write x.tar.gz: no space left on device"
+                    return done
+                mirror.gitea = dump_no_room                        # 5. full while Gitea's dump is written
+                rc, out = backup()
+                mirror.gitea = gitea
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the disk is full. Free enough "
+                              "room there for a second copy of everything, then run backup again.", out)
+                if os.geteuid() != 0:                              # 6. a folder that cannot be written
+                    shut = os.path.join(folder, "shut")
+                    os.mkdir(shut, 0o500)
+                    for f in (shut, os.path.join(shut, "new")):
+                        rc, out = quiet(mirror.main, ["backup", f])
+                        self.assertEqual((rc, left()), (1, []), out)
+                        self.assertIn(f"No backup was made: {f} could not be written to: the system said: Permission", out)
+
+                mirror.put_backup = cut_short                      # 7. the same road in upgrade-forge
+                st = mirror.load_state(w.p)
+                older = os.path.join(os.path.dirname(w.p["bin"]), "gitea-1.0.0")    # the same program, called older
+                shutil.copy(os.path.join(os.path.dirname(w.p["bin"]), "gitea-" + mirror.GITEA_VERSION), older)
+                st["gitea"] = "1.0.0"
+                mirror.save_state(w.p, st)
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                mirror.put_backup = put
+                self.assertEqual(rc, 1, out)
+                self.assertIn("So the forge was not upgraded: its program and its data are as they were.", out)
+                self.assertEqual((left(), os.listdir(os.path.join(w.p["data"], "backups"))), ([], []))
+
+                lock, names = os.path.join(w.p["data"], "sync.lock"), sorted(os.listdir(folder))
+                for what in ("backup", "upgrade-forge"):           # not one byte free: the lock itself cannot be written
+                    with cut_at(0):
+                        rc, out = quiet(mirror.main, [what] + [folder] * (what == "backup"))
+                    self.assertEqual((rc, left(), os.path.exists(lock), sorted(os.listdir(folder))), (1, [], False, names), out)
+                    self.assertIn(f"No backup was made: {w.p['data']} could not be written to: the system said: File too", out)
+                    self.assertEqual("Nothing was upgraded." in out, what == "upgrade-forge", out)
+
+                was = fread_bytes(w.p["state"])                         # 8. the skill's own files: the old one stays, whole
+                names = sorted(os.listdir(os.path.dirname(w.p["state"])))
+                with self.assertRaises(OSError), cut_at(100):
+                    mirror.save_state(w.p, dict(st, more="x" * 5000))
+                self.assertEqual((fread_bytes(w.p["state"]), sorted(os.listdir(os.path.dirname(w.p["state"])))), (was, names))
+            finally:
+                mirror.put_backup, os.fsync, os.remove, mirror.gitea = put, fsync, remove, gitea
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        self.assertEqual(mirror.backup_wrong(os.path.join(folder, good)), (None, ""))
+        hurt = os.path.join(folder, "hurt.tar.gz")                 # 9. restore's own words for a part, or a damaged one
+        with open(hurt, "wb") as f:
+            f.write(whole[:200000] + b"\xff" * 100000 + whole[300000:])
+        with Home(linger="yes") as h:
+            for f in (torn, hurt):
+                rc, out = h.setup("--from", f)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(f"{f} is only a part of a file, or is damaged (", out)
+                self.assertIn("Nothing was changed. Name another backup: an older one, say.", out)
+                self.assertNotIn("Make it readable", out)
+
+    def test_G7_14_a_cut_off_restore_is_named_before_setup(self):
+        """M280 (seen 2026-12-13 in made homes): after a restore that was cut off, status said "Run setup first." alone,
+        and plain setup went on, ended 0 and never said that the data was the half a cut restore left; --from was then
+        refused. While the mark stands, status and plain setup name --from with the file first; plain setup stops
+        before its first write and says what going on without it means, and that step does go on."""
+        backup = backup_of_one_copy(self)
+
+        def home_as_it_is():
+            return {os.path.join(d, f): (os.lstat(os.path.join(d, f)).st_mtime_ns, os.lstat(os.path.join(d, f)).st_size)
+                    for d, _, fs in os.walk(os.environ["WSM_HOME"]) for f in fs}
+
+        def marked(p, **change):
+            st = mirror.load_state(p)
+            st["restoring"].update(change)
+            st["restoring"] = {k: v for k, v in st["restoring"].items() if v is not None}
+            mirror.save_state(p, st)
+
+        for cut_at in ("data", "migrate"):
+            # 1. both places: status, then plain setup (and its dry run); nothing changes
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                p = mirror.paths()
+                self.assertIn("Run setup first.", quiet(mirror.main, ["status"])[1])     # the control: no mark
+                self.cut_restore(h, backup, cut_at)
+                first = mirror.own_command(p, "setup", "--from", shlex.quote(backup))
+                was = home_as_it_is()
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual(rc, 2, out)
+                self.assertNotIn("Run setup first.", out)
+                self.assertTrue(said(out).endswith("Run it again before anything else; it goes on with that file: " + first), out)
+                for args in (("--no-linger",), ("--dry-run",)):
+                    rc, out = h.setup(*args)
+                    self.assertEqual(rc, 2, out)
+                    again = mirror.own_command(p, "setup", *[a for a in args if a != "--dry-run"], "--from", shlex.quote(backup))
+                    self.assertIn("Stopped: nothing was changed. A restore was cut off here: ", out)
+                    self.assertIn("it goes on with that file: " + again, out)
+                    self.assertIn("that is the half a cut-off restore left", out)
+                    self.assertLess(out.index("--from"), out.index("--use-this-folder"))
+                    self.assertEqual(home_as_it_is(), was, args)
+
+                # 2. the file gone, not readable as there or not, a name that cannot be shown, a mark of 0.1.2's: words
+                for change, words in (
+                        ({"path": backup + ".moved"}, "That file is not there any more. Find it, or another backup"),
+                        ({"path": None}, "Where that file lay was not kept. Run setup --from again before anything else"),
+                        ({"path": None, "file": None}, "the backup a file whose name was not kept, and did not end.")):
+                    marked(p, **change)
+                    out = quiet(mirror.main, ["status"])[1]
+                    self.assertIn(words, out)
+                    self.assertNotIn("mirror.py", said(out))
+                    was = home_as_it_is()                   # plain setup there: still a stop, and still a way on
+                    rc, out = h.setup("--no-linger")
+                    self.assertEqual((rc, home_as_it_is()), (2, was), out)
+                    self.assertIn(words, out)
+                    self.assertTrue(said(out).endswith("Run: " + mirror.own_command(
+                        p, "setup", "--no-linger", "--use-this-folder")), out)
+                odd = os.path.join(os.path.dirname(backup), "a`b.tar.gz")
+                shutil.copy(backup, odd)
+                marked(p, path=odd, file=os.path.basename(odd))
+                out = quiet(mirror.main, ["status"])[1]
+                self.assertIn("Run setup --from again before anything else, with that file.", out)
+                self.assertNotIn("`", out)
+                real = mirror.entry_there
+                mirror.entry_there = lambda f: None if f == odd else real(f)
+                try:
+                    self.assertIn("Whether that file is still there could not be read.", quiet(mirror.main, ["status"])[1])
+                finally:
+                    mirror.entry_there = real
+
+                # 3. the first step, taken as printed, finishes the restore
+                marked(p, path=backup, file=os.path.basename(backup))
+                if cut_at == "data":
+                    rc, out = restore_with_the_forge_answering(h, backup)
+                    self.assertEqual(rc, 0, out)
+                # 4. the other step, the person's word, goes on
+                else:
+                    rc, out = h.setup("--use-this-folder")
+                    self.assertEqual(rc, 0, out)
+                self.assertNotIn("restoring", mirror.load_state(p))
+                self.assertEqual(mirror.cut_restore_words(p, mirror.load_state(p)), "")
+
+        # 5. a file that turned out to be no whole backup restored nothing: it leaves no mark, and setup goes on
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            p = mirror.paths()
+            real = mirror.load_json
+            mirror.load_json = lambda f, *a: None if f.endswith(os.path.join("skill", "state.json")) else real(f, *a)
+            try:
+                rc, out = h.setup("--from", backup)
+            finally:
+                mirror.load_json = real
+            self.assertEqual(rc, 1, out)
+            self.assertIn("nothing was restored from it", out)
+            self.assertNotIn("restoring", mirror.load_state(p))
+            self.assertIn("Run setup first.", quiet(mirror.main, ["status"])[1])
+
+    def test_G7_13_backup_ends_only_once_its_forge_answers_again(self):
+        """M279 (seen 2026-12-13 on a stock guest): backup started its forge again and ended before it answered, so a
+        sync run right after it ended 1. Backup waits for the answer. Where none comes in time, or the service did not
+        start, it ends 1 and says first that the backup is made and where; a backup that was not made says what the
+        forge does too, and so does upgrade-forge where it stopped before the upgrade."""
+        def answers(w):
+            try:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+                        f"http://127.0.0.1:{mirror.load_state(w.p)['port']}/api/healthz", timeout=2) as a:
+                    return a.status == 200
+            except (urllib.error.URLError, OSError):
+                return False
+
+        def backup():
+            folder = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(folder)
+            rc, out = quiet(mirror.main, ["backup", folder])
+            return rc, out, [os.path.join(folder, x) for x in os.listdir(folder)]
+
+        wait = mirror.FIRST_START_WAIT
+        with World(self) as w:
+            self.world_with_copies(w)
+            w.home.forge_follows = True
+            try:
+                # 1. the forge begins 3 s after the service's start: backup ends with it answering, and a sync goes on
+                w.home.forge_slow = 3
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made), answers(w)), (0, 1, True), out)
+                rc, out = quiet(mirror.main, ["sync"])
+                self.assertEqual(rc, 0, out)
+                # 2. it does not answer in time: 1, the backup first, then the forge, and not to make it again
+                w.home.forge_slow, mirror.FIRST_START_WAIT = 600, 1
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made)), (1, 1), out)
+                self.assertEqual(mirror.backup_wrong(made[0]), (None, ""))
+                lines = out.splitlines()[1:]                       # past the line that names WSM_HOME
+                self.assertTrue(lines[0].startswith(f"backup: {made[0]} ("), out)
+                self.assertIn("That backup is made and whole: do not make it again for this.", out)
+                self.assertIn("it was not answering yet", lines[-1])
+                self.assertIn("run status in 5 minutes", lines[-1])
+                # 3. the service did not start: the same order, and setup as the step
+                w.home.forge_slow = "fails"
+                rc, out, made = backup()
+                self.assertEqual((rc, len(made)), (1, 1), out)
+                self.assertTrue(out.splitlines()[1].startswith(f"backup: {made[0]} ("), out)
+                self.assertIn("did not start again", out.splitlines()[-1])
+                self.assertIn("run setup", out.splitlines()[-1])
+                # 4. no backup was made, at each of the three early ends: the forge's own state is said there too
+                dump, stopped = mirror.gitea, mirror.wait_stopped
+                for at in ("dump", "running", "unread"):
+                    for slow, said in (("fails", "did not start again"), (600, "it was not answering yet")):
+                        w.home.forge_slow = slow
+                        if at == "dump":
+                            mirror.gitea = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "made up: no dump")
+                        else:
+                            mirror.wait_stopped = lambda *a, **k: at
+                        try:
+                            rc, out, made = backup()
+                        finally:
+                            mirror.gitea, mirror.wait_stopped = dump, stopped
+                        self.assertEqual((rc, made), (1, []), f"{at} {slow}: {out}")
+                        self.assertIn("no backup was made", out.lower(), f"{at} {slow}")
+                        self.assertIn(said, out.splitlines()[-1], f"{at} {slow}: {out}")
+                        self.assertNotIn("That backup is made", out)
+                # 5. upgrade-forge whose own backup is made, and the forge not back: not "the backup failed"
+                w.home.forge_slow = None
+                w.home.start_forge(seconds=wait)          # its own wait, not the 1 s above
+                w.home.forge_slow = "fails"
+                with pinned("28.4.1", mirror.PINS):
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual(rc, 1, out)
+                self.assertIn("That backup is made and whole", out)
+                self.assertIn("did not start again", out)
+                self.assertNotIn("backup failed", out)
+                self.assertIn("So the forge was not upgraded", out.splitlines()[-1])
+                # 6. and upgrade-forge where the forge did not stop or that could not be read
+                real_backup, fetch = mirror.make_backup, mirror.fetch_forge
+                for at in ("running", "unread"):
+                    for slow, said in (("fails", "did not start again"), (600, "it was not answering yet")):
+                        w.home.forge_slow = None
+                        w.home.start_forge(seconds=wait)          # upgrade-forge asks the forge that runs first
+                        w.home.forge_slow = slow
+                        mirror.make_backup, mirror.fetch_forge = (lambda *a: 0), (lambda *a, **k: False)
+                        mirror.wait_stopped = lambda *a, **k: at
+                        try:
+                            with pinned("28.4.1", mirror.PINS):
+                                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                        finally:
+                            mirror.make_backup, mirror.fetch_forge, mirror.wait_stopped = real_backup, fetch, stopped
+                        self.assertEqual(rc, 1, out)
+                        self.assertIn("it was not upgraded", out, f"{at} {slow}")
+                        self.assertIn(said, out.splitlines()[-1], f"{at} {slow}: {out}")
+            finally:
+                mirror.FIRST_START_WAIT = wait
 
     def test_G7_12_the_dry_run_of_a_restore_changes_nothing(self):
         """M278 (run 2026-12-13): setup --from FILE --dry-run made the whole restore, the forge's data, its service and
@@ -10499,6 +13114,7 @@ class G7(unittest.TestCase):
             # 1. The data is in place and the forge does not answer: never "back", never "runs", not 0.
             with Home(linger="yes") as h2:
                 h2.place_gitea()
+                h2.forge_follows, mirror.SETUP_WAIT = False, 0      # this world: no forge follows, and no wait for one
                 rc, out = h2.setup("--from", backup)
                 self.assertEqual(rc, 1, out)
                 self.assertIn("2 copies are in the restored data; the forge has not answered, so they are not counted "
@@ -10542,6 +13158,84 @@ class G7(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertIn("The forge's service did not start", out)
                 self.assertNotIn("After a restart it starts by itself.", out)
+
+    def test_G7_19_a_restore_closes_its_own_folders_as_setup_does(self):
+        """M330 (seen 2026-12-16, twice, on a fresh stock Ubuntu 24.04.5 virtual machine, its stock umask 002): after
+        setup --from into a new folder made by that umask, status said the skill's own folder was open for others to write
+        in, with setup as its step: plain setup closes the skill's own folders, and setup --from did not. Now a restore
+        closes them by the same read, and status after it names none, under any umask: two worlds, the stock 002 and
+        the widest, 000 (by the maintainer's word of 2026-12-16). Under 000 a folder made by the umask is 777, which
+        setup --from refuses before its first write (not this person's alone), so there the folder is set to the 775 the
+        guest's was, and the restore makes its own folders under 000. A third world is that refusal itself, the road a
+        person under umask 000 with a fresh folder meets first: 2, its "Nothing was changed", and nothing of the skill's
+        made or touched, read back."""
+        backup = backup_of_one_copy(self)
+        g = real_gitea()
+        if not g and os.environ.get("WSM_REQUIRE_GITEA"):
+            raise AssertionError(gitea_required_words())
+        if not g:
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        # the third world: umask 000 and a fresh folder made by it (777), refused before the first write
+        saved_umask = os.umask(0o000)
+        try:
+            with Home(linger="yes") as h:
+                new = os.path.join(h.tmp, "restored-here")
+                os.makedirs(new)
+                with open(os.path.join(new, mirror.SUITE_MARKER), "w") as f:
+                    f.write("made by tests/test_mirror.py for one test\n")
+                self.assertEqual(os.stat(new).st_mode & 0o777, 0o777)
+                os.environ["WSM_HOME"] = new
+                rc, out = h.setup("--from", backup)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(f"Stopped: {new} is not yours alone (other accounts can write in it)", out)
+                self.assertIn("Nothing was changed.", out)
+                self.assertEqual(os.listdir(new), [mirror.SUITE_MARKER], "umask 000: something was made in the folder")
+                self.assertEqual(os.stat(new).st_mode & 0o777, 0o777, "umask 000: the refused folder was changed")
+                self.assertFalse([c for c in h.calls if c[:1] in (["systemctl"], ["launchctl"], ["loginctl"])],
+                                 "umask 000: a service manager was asked to do something for a refused restore")
+        finally:
+            os.umask(saved_umask)
+        for umask, made in ((0o002, 0o775), (0o000, 0o775)):
+            saved_umask = os.umask(umask)
+            try:
+                with Home(linger="yes") as h, contextlib.ExitStack() as stack:
+                    # a new folder for the restore, as the walk's was (775), holding only the suite's own marker (the
+                    # second key of the test-only settings)
+                    new = os.path.join(h.tmp, "restored-here")
+                    os.makedirs(new)
+                    os.chmod(new, made)                     # under 000: the guest's 775, not the umask's 777
+                    with open(os.path.join(new, mirror.SUITE_MARKER), "w") as f:
+                        f.write("made by tests/test_mirror.py for one test\n")
+                    self.assertEqual(os.stat(new).st_mode & 0o777, made, oct(umask))
+                    os.environ["WSM_HOME"] = new
+                    os.environ["WSM_GITHUB_API"] = "http://127.0.0.1:9"                 # status's release read: not here
+                    stack.callback(os.environ.pop, "WSM_GITHUB_API", None)
+                    p = mirror.paths()
+
+                    def fetched(p_, *a, **k):               # the restore's own download, stood in as in G1.27 (c)
+                        os.makedirs(os.path.dirname(p_["bin"]), exist_ok=True)
+                        shutil.copyfile(g, p_["bin"])
+                        os.chmod(p_["bin"], 0o755)
+                        mirror.claim(p_["bin"])
+                        return True
+                    stack.callback(setattr, mirror, "fetch_forge", mirror.fetch_forge)
+                    mirror.fetch_forge = fetched
+                    h.forge_follows, mirror.SETUP_WAIT = True, h.saved_wait     # the forge follows its service
+                    rc, out = h.setup("--from", backup)
+                    self.assertEqual(rc, 0, f"umask {umask:03o}: {out}")
+                    self.assertIn("copies are back", out)
+                    own = [os.environ["WSM_HOME"], p["data"], p["conf"]]
+                    self.assertEqual([oct(os.stat(d).st_mode & 0o022) for d in own], ["0o0"] * 3,
+                                     f"umask {umask:03o}: after the restore, a folder of the skill's own is open for "
+                                     "others to write in")
+                    self.assertEqual((os.stat(p["data"]).st_mode & 0o777, os.stat(p["conf"]).st_mode & 0o777),
+                                     (0o700, 0o700), f"umask {umask:03o}: {out}")
+                    mirror.DOOR_SEEN.clear()                # status is a process of its own
+                    rc, out = quiet(mirror.main, ["status"])
+                    self.assertNotIn("that others may write in", out, f"umask {umask:03o}")
+                    self.assertNotIn("open to other accounts", out, f"umask {umask:03o}")
+            finally:
+                os.umask(saved_umask)
 
 
 @contextlib.contextmanager
@@ -10901,6 +13595,12 @@ class G8(unittest.TestCase):
                 h.place_gitea()
                 rc, out = h.setup()
                 self.assertEqual(rc, 0, out)
+                # M329: setup's own forge follows its service; this world reads the forge this test starts itself,
+                # so setup's is stopped first (else the test's start meets the port held and ends at once)
+                for pr in h.procs:
+                    if pr.poll() is None:
+                        pr.terminate()
+                        pr.wait(30)
                 h.start_forge()
                 time.sleep(2)                                     # past the forge's own start-up writes
             finally:
@@ -10927,6 +13627,12 @@ class G8(unittest.TestCase):
                 h.place_gitea()
                 rc, out = h.setup()
                 self.assertEqual(rc, 0, out)
+                # M329: setup's own forge follows its service; this world reads the forge this test starts itself,
+                # so setup's is stopped first (else the test's start meets the port held and ends at once)
+                for pr in h.procs:
+                    if pr.poll() is None:
+                        pr.terminate()
+                        pr.wait(30)
                 os.environ["XDG_CONFIG_HOME"] = xdg             # set for the forge's start, as a person's shell may
                 os.environ["GIT_CONFIG_COUNT"] = "0"
                 _, pr = h.start_forge()
@@ -11216,6 +13922,7 @@ class G8(unittest.TestCase):
     def test_G8_7_the_listener_tables_are_read_by_their_headers(self):
         """The two reads, Linux's tables and the Mac's netstat, each from its header; rows read as the kernel and
         netstat write them (the Mac's as read on a real Mac, 11-24); anything else is unread, never mine."""
+        needs_account_numbers()
         d = tempfile.mkdtemp(prefix="wsm-door-")
         TEMPS.append(d)
         me = os.getuid()
@@ -11556,6 +14263,7 @@ class G8(unittest.TestCase):
         names columns this release does not know: "cannot be read on this computer". A read that did not answer
         this time (a netstat that failed or timed out once, a table that could not be read once): "could not be read
         this time", and the next step is setup again, not that this computer cannot run the mirror."""
+        needs_account_numbers()
         never = (r"^problem: who holds the forge's port 127\.0\.0\.1:\d+ cannot be read on this computer \(%s\), so "
                  r"nothing was sent to it: no key, no copy\. The mirror needs that read to run; the README's section "
                  r"\"What it runs\" says where it can\.$")
@@ -13139,6 +15847,523 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("A forge is never moved back", out)
 
+    def way_back_held(self, stack):
+        """The world of rows M103, M259 and M260: a forge of 28.3.0 with one copy; upgrade-forge brings the real 28.4.0,
+        which migrates the database, starts, and answers as a version it should not be, so the upgrade fails. `stop`
+        says what the way back's stop does: "held" keeps the new forge's process still (it does not stop, and the
+        bytes of its database can be compared), "ends" ends it. `at_stop` and `at_start` are called there."""
+        if not real_gitea():
+            if os.environ.get("WSM_REQUIRE_GITEA"):
+                raise AssertionError(gitea_required_words())
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        with pinned("28.3.0", PINS_28_3):
+            w = stack.enter_context(World(self))
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+        site = ServeFile(fread_bytes(real_gitea()))
+        stack.callback(site.close)
+        os.environ["WSM_GITEA_BASE"] = site.url
+        stack.callback(os.environ.pop, "WSM_GITEA_BASE", None)
+        x = types.SimpleNamespace(w=w, stops=0, stop="held", other=True, starts=True, held=None, migrated=None,
+                                  at_stop=None, at_start=None, db=os.path.join(w.p["forge"], "data", "gitea.db"),
+                                  kept=os.path.join(w.p["data"], "upgrade-rollback"))
+        real_service, real_call, real_wait = mirror.service, mirror.Forge.call, mirror.wait_stopped
+        waits, x.real_wait = real_wait.__defaults__, real_wait
+
+        def service(p, verb):                       # stops 1 and 2: the backup's and the upgrade's; 3: the way back's
+            x.stops += verb == "stop"
+            if verb == "stop" and x.stops == 3 and x.stop == "held":
+                w.home.forge_follows, x.held = False, w.home.procs[-1]
+                x.held.send_signal(signal.SIGSTOP)
+                x.migrated = fread_bytes(x.db)
+            if verb == "start" and not w.home.forge_follows:     # a start here comes after the copies back
+                self.assertTrue(fread_bytes(x.db) == x.migrated, "the database was written under a forge that runs")
+            if verb == "start" and x.at_start:
+                x.at_start()
+            if verb == "start" and not x.starts:
+                return False
+            got = real_service(p, verb)
+            if verb == "stop" and x.at_stop:
+                x.at_stop()
+            return got
+
+        def call(self_, method, path, *a, **k):              # the new forge answers, and not as what it should be
+            got = real_call(self_, method, path, *a, **k)
+            return (200, {"version": "28.4.0-other"}) if path == "/version" and x.stops == 2 and x.other else got
+
+        def let_go():
+            w.home.forge_follows = True
+            if x.held:
+                with contextlib.suppress(ProcessLookupError):
+                    x.held.send_signal(signal.SIGCONT)
+
+        def undo():
+            mirror.service, mirror.Forge.call, mirror.wait_stopped = real_service, real_call, real_wait
+            real_wait.__defaults__ = waits
+            let_go()
+        x.let_go = let_go
+        stack.callback(undo)
+        mirror.service, mirror.Forge.call, real_wait.__defaults__ = service, call, (3,)
+        return x
+
+    def test_G9_1_the_way_back_copies_nothing_until_the_forge_has_stopped(self):
+        """M103 (read in 0.1.0's code, 2026-11-24): after an upgrade that failed, the way back told the forge to stop
+        and copied the old database back without reading whether it had. Here a real new forge, on the database it has
+        just migrated, does not stop: nothing is copied back, on "running", on "another program" and on "could not be
+        read"; the copy made before is kept; and upgrade-forge, run again once the forge stops, makes the way back."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w = x.w
+
+            def nothing_back(out, seen):
+                self.assertTrue(fread_bytes(x.db) == x.migrated, "the database was written under a forge that runs")
+                self.assertFalse(fread_bytes(os.path.join(x.kept, "gitea.db")) == x.migrated,
+                                 "the two databases are one: this shows nothing")
+                self.assertIn(f"The way back to Gitea 28.3.0 is not made yet: {seen}. Nothing was copied back", out)
+                self.assertIn(f"are kept in {x.kept}.", out)
+                self.assertIn(mirror.own_command(w.p, "upgrade-forge"), out.strip().splitlines()[-1])
+                self.assertNotIn("is back", out)
+                self.assertEqual(mirror.load_json(w.p["state"], {})["way_back"]["from"], "28.3.0")
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            self.assertIn("The upgrade to Gitea 28.4.0 failed: the new forge says it is 28.4.0-other, not 28.4.0.", out)
+            running = "the forge was told to stop, and still ran at the end of the wait"
+            nothing_back(out, running)
+            for kind, seen in (("other", f"the forge has stopped, and another program holds its port 127.0.0.1:{w.port}"),
+                               ("unread", "whether the forge has stopped could not be read"), ("running", running)):
+                mirror.wait_stopped = (lambda *a, kind=kind, **k: kind) if kind != "running" else x.real_wait
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual(rc, 1, (kind, out))
+                nothing_back(out, seen)
+            # The forge stops now: run again, upgrade-forge makes the way back, and the next run upgrades as ever.
+            x.let_go()
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+            self.assertEqual(forge_version(w), "28.3.0")
+            self.assertNotIn("way_back", mirror.load_json(w.p["state"], {}))
+            self.assertFalse(os.path.exists(x.kept))
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(forge_version(w), "28.4.0")
+
+    def test_G9_1_the_way_back_is_made_on_a_full_disk_too(self):
+        """M103 with M283: the disk is full from the moment the upgrade fails: there is no room for a second copy of the
+        database. The old database is back byte for byte, never half a one. Where its going back made room for the
+        state, its forge is started on it; where it did not, the state still names the new forge, so none is started,
+        the full disk is named with the one next step, and upgrade-forge, run again with room, finishes the way back.
+        A refusal that is not a full disk is not taken for one. The full disk is the suite's stand-in here: each write of the state and
+        each copy back answers as one; a really full disk is the guest's."""
+        import errno
+        for room in ("once the old one is back", "only later"):
+            with self.subTest(room=room), contextlib.ExitStack() as stack:
+                x = self.way_back_held(stack)
+                w, x.stop, real, seen = x.w, "ends", (mirror.put_whole, shutil.copy2), {}
+                x.full = False
+                stack.callback(setattr, mirror, "put_whole", real[0])
+                stack.callback(setattr, shutil, "copy2", real[1])
+
+                def full(path):
+                    raise OSError(errno.ENOSPC, "No space left on device", path)
+
+                def put_whole(path, *a, **k):
+                    held = x.full and (room == "only later" or fread_bytes(x.db) != seen["old"])
+                    return full(path) if held and path == w.p["state"] else real[0](path, *a, **k)
+
+                def copy2(src, dst, *a, **k):
+                    if x.full and str(src).startswith(x.kept + os.sep):
+                        with open(dst, "wb") as f:                  # what a disk that fills leaves: a part
+                            f.write(fread_bytes(src)[:512])
+                        full(dst)
+                    return real[1](src, dst, *a, **k)
+
+                def at_stop():
+                    if x.stops == 3:                                # the way back's own
+                        seen["old"], seen["new"] = fread_bytes(os.path.join(x.kept, "gitea.db")), fread_bytes(x.db)
+                        x.full = True
+
+                def at_start():
+                    if x.stops >= 3:
+                        seen["started on"] = fread_bytes(x.db)
+                x.at_stop, x.at_start, mirror.put_whole, shutil.copy2 = at_stop, at_start, put_whole, copy2
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+                self.assertEqual((rc, x.stops), (1, 3), out)
+                self.assertNotIn("Traceback", out)
+                self.assertFalse(seen["old"] == seen["new"], "the two databases are one: this shows nothing")
+                if room == "only later":
+                    self.assertNotIn("started on", seen, "a forge was started while the state named the new one")
+                    self.assertTrue(fread_bytes(x.db) == seen["old"], "the old database is not back")
+                    self.assertIn("The way back to Gitea 28.3.0 is not finished: the database and the settings file as they "
+                                  "were before the upgrade are back in their place, and the disk is full, so nothing could be "
+                                  f"written in {w.p['data']}: ", out)
+                    self.assertIn(f"finishes the way back: {mirror.own_command(w.p, 'upgrade-forge')} Until then", out)
+                    self.assertEqual(mirror.load_json(w.p["state"], {})["way_back"]["from"], "28.3.0")
+                    x.full = False
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                    self.assertEqual(rc, 1, out)
+                self.assertTrue(seen["started on"] == seen["old"], "the old database was not back when its forge was started")
+                self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+                self.assertEqual([n for d in (os.path.dirname(x.db), os.path.dirname(w.p["app_ini"])) for n in os.listdir(d)
+                                  if n.endswith(".way-back")], [], "a part was left")
+                self.assertEqual(forge_version(w), "28.3.0")
+                self.assertNotIn("way_back", mirror.load_json(w.p["state"], {}))
+                self.assertFalse(os.path.exists(x.kept))
+        # one that was moved by an earlier try is there already; any other refusal is not a full disk
+        d = tempfile.mkdtemp(prefix="wsm-back-")
+        TEMPS.append(d)
+        kept, home, real = os.path.join(d, "kept"), os.path.join(d, "home"), shutil.copy2
+        with open(home, "w") as f:
+            f.write("back")
+        mirror.put_back_whole(kept, home)
+        with open(kept, "w") as f:
+            f.write("old")
+
+        def refused(*a, **k):
+            raise PermissionError(13, "Permission denied", home)
+        shutil.copy2 = refused
+        try:
+            self.assertRaises(PermissionError, mirror.put_back_whole, kept, home)
+        finally:
+            shutil.copy2 = real
+        self.assertEqual((fread_bytes(kept), fread_bytes(home)), (b"old", b"back"))
+
+    def test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back(self):
+        """M259 (read in the code, 2026-12-13, while M103 was built): with an upgrade's way back owed, the new forge may
+        run on, and a sync would copy into a database the way back then replaces. sync (the timer's too), go, setup
+        and backup stop before they change anything and name the one next step; status shows it as a problem."""
+        def tree(p):
+            """Every file of the skill's and its bytes; the new forge is held still, so it writes none of them."""
+            return {f: fread_bytes(f) for d in (p["data"], p["conf"]) for r, _, names in os.walk(d)
+                    for f in (os.path.join(r, n) for n in names) if os.path.isfile(f) and not os.path.islink(f)}
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w = x.w
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            self.assertIn("Until the way back is made, sync, go, setup and backup do nothing.", out)
+            w.gh.commit("someone/alpha", {"a": b"2"})               # something for a sync to copy
+            asked, before = len(w.gh.log), tree(w.p)
+            out_dir = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(out_dir)
+            words = ("the upgrade of the forge from Gitea 28.3.0 to 28.4.0 failed, and the way back is not made yet; the "
+                     f"database as it was before the upgrade is kept in {x.kept}. The one next step: run upgrade-forge "
+                     f"again, which makes the way back first: {mirror.own_command(w.p, 'upgrade-forge')}")
+            for cmd in (["sync"], ["sync", "--from-timer"], ["sync", "--announce"], ["go"], ["setup"],
+                        ["setup", "--new-password"], ["backup", out_dir]):
+                rc, out = quiet(mirror.main, cmd)
+                self.assertEqual(rc, 2, (cmd, out))
+                self.assertIn(f"Stopped: {words}. {cmd[0]} changed nothing; run it again after that.", out, cmd)
+                now = tree(w.p)
+                self.assertEqual(sorted(now), sorted(before), cmd)
+                self.assertEqual([f for f in now if now[f] != before[f]], [], cmd)
+            self.assertEqual(len(w.gh.log), asked, "GitHub was asked while the way back was owed")
+            self.assertEqual(os.listdir(out_dir), [])
+            x.let_go()
+            rc, out = status()
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"\nproblem: {words}\n", out)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])         # the way back is made, and all work as ever
+            self.assertIn("The old forge, Gitea 28.3.0, is back", out)
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("1 copied now", out)
+            self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+            self.assertNotIn("way back", status()[1])
+            rc, out = quiet(mirror.main, ["backup", out_dir])
+            self.assertEqual(rc, 0, out)
+
+    def test_G9_28_what_sqlite_left_is_moved_aside_before_the_old_database_comes_back(self):
+        """M260 (read in the code and in SQLite's documentation, 2026-12-13): a forge killed in a write can leave
+        gitea.db-journal, or gitea.db-wal with gitea.db-shm, and the way back put the old database beside it. Each of
+        the three, planted: where one cannot be moved or cannot be read, nothing is copied back and nothing stays
+        moved; else each is kept under another name, and the old database is there byte for byte, alone, when the old
+        forge is started on it."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, ends = x.w, ("-journal", "-wal", "-shm")
+            self.assertEqual(mirror.SQLITE_LEFT, ends)
+            plants = {x.db + e: f"planted{e}".encode() * 40 for e in ends}
+            rc, out = quiet(mirror.main, ["upgrade-forge"])                 # the way back is owed
+            self.assertEqual((rc, x.stops), (1, 3), out)
+            old = fread_bytes(os.path.join(x.kept, "gitea.db"))
+            self.assertFalse(old == x.migrated, "the two databases are one: this shows nothing")
+            x.let_go()
+            seen = {}
+
+            def at_stop():                              # the forge has ended: what a killed write leaves is there
+                for f, b in plants.items():
+                    with open(f, "wb") as fh:
+                        fh.write(b)
+                seen["stopped"] = fread_bytes(x.db)
+            x.at_stop = at_stop
+            real = {"rename": os.rename, "lstat": os.lstat}
+            for name in ("rename", "lstat"):
+                for bad in plants:
+                    def refuse(f, *a, name=name, bad=bad, **k):
+                        if f == bad:
+                            raise PermissionError(13, "Permission denied", f)
+                        return real[name](f, *a, **k)
+                    setattr(os, name, refuse)
+                    try:
+                        rc, out = quiet(mirror.main, ["upgrade-forge"])
+                    finally:
+                        setattr(os, name, real[name])
+                    self.assertEqual(rc, 1, (name, bad, out))
+                    self.assertIn("The way back to Gitea 28.3.0 is not made yet: " + (
+                        f"{bad} lies beside the forge's database and could not be moved aside (PermissionError)"
+                        if name == "rename" else
+                        f"whether {bad} lies beside the forge's database could not be read (PermissionError)")
+                        + ". Nothing was copied back", out)
+                    self.assertTrue(fread_bytes(x.db) == seen["stopped"], (name, bad, "the database was written"))
+                    for f, b in plants.items():
+                        self.assertEqual(fread_bytes(f), b, (name, bad))
+                    self.assertEqual([n for n in os.listdir(os.path.dirname(x.db)) if "moved-aside" in n], [])
+                    self.assertIn("way_back", mirror.load_json(w.p["state"], {}))
+
+            def at_start():
+                seen["start"] = fread_bytes(x.db)
+                seen["beside"] = [f for f in plants if os.path.lexists(f)]
+            x.at_start = at_start
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            x.at_stop = x.at_start = None
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The old forge, Gitea 28.3.0, is back with its database as it was before.", out)
+            self.assertTrue(seen["start"] == old, "the old database did not come back byte for byte")
+            self.assertEqual(seen["beside"], [])
+            line = next(y for y in out.splitlines() if y.startswith("The new forge had left a write"))
+            kept = line.split("is kept: ", 1)[1].split(", ")
+            self.assertEqual(len(kept), 3, line)
+            for f, to in zip(plants, kept):
+                self.assertRegex(to, "^" + re.escape(f) + r"\.moved-aside-\d{8}T\d{6}Z$")
+                self.assertEqual(fread_bytes(to), plants[f])
+            self.assertEqual(forge_version(w), "28.3.0")
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            # With nothing left beside it, nothing is said and nothing is made.
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(mirror.move_aside_sqlite_left(os.path.join(w.home.tmp, "none.db")), ([], ""))
+
+    def test_G9_29_no_copy_is_taken_of_a_database_sqlite_has_not_finished_with(self):
+        """M261 (read in the code and in SQLite's page, 2026-12-13): upgrade-forge copied the stopped forge's database
+        and never looked for what SQLite leaves of a write that was not ended, so the copy the way back rests on could
+        be unsound. Each of the three, planted as the old forge stops, and one that cannot be read: nothing is copied,
+        the new version never touches the database, the file is as it was when the old forge is started again, and the
+        words say so; where the forge does not start again, they say that."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, x.other = x.w, False
+            seen, real_lstat, real_wait = {}, os.lstat, mirror.FIRST_START_WAIT
+            stack.callback(setattr, mirror, "FIRST_START_WAIT", real_wait)
+
+            def at_stop():
+                if x.stops % 2 == 0:                    # each run's second stop is the upgrade's own
+                    seen["db"] = fread_bytes(x.db)
+                    for f in x.plant:
+                        with open(f, "wb") as fh:
+                            fh.write(b"planted " * 64)
+
+            def at_start():
+                if x.stops % 2 == 0:
+                    seen["started"] = (fread_bytes(x.db) == seen["db"],
+                                       [f for f in x.plant if fread_bytes(f) != b"planted " * 64],
+                                       os.path.exists(x.kept))
+            x.at_stop, x.at_start = at_stop, at_start
+            ends = ("-journal", "-wal", "-shm")
+            for plant, unread, starts in [([e], None, True) for e in ends] + [
+                    ([], "-journal", True), (["-wal", "-shm"], None, True), (["-journal"], None, False)]:
+                at = (plant, unread, starts)
+                x.plant, x.stops, x.starts = [x.db + e for e in plant], 0, True
+                seen.clear()
+
+                def lstat(f, *a, **k):
+                    if unread and f == x.db + unread:
+                        raise PermissionError(13, "Permission denied", f)
+                    return real_lstat(f, *a, **k)
+                real_stop = x.at_stop
+                if not starts:                          # the backup's own start goes as told; the one after the stop fails
+                    def then_no_start(real_stop=real_stop):
+                        real_stop()
+                        x.starts = x.stops % 2 == 1
+                    x.at_stop, mirror.FIRST_START_WAIT = then_no_start, 2
+                os.lstat = lstat
+                try:
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                finally:
+                    os.lstat, x.at_stop, mirror.FIRST_START_WAIT = real_lstat, real_stop, real_wait
+                self.assertEqual((rc, x.stops), (1, 2), (at, out))
+                self.assertEqual(seen["started"], (True, [], False), at)
+                self.assertIn("The forge was not upgraded: " + (
+                    f"beside its database lies {', '.join(x.plant)}, what SQLite leaves of a write that was not ended" if plant
+                    else "whether SQLite left a write unended beside its database could not be read: "
+                         f"{x.db + unread} (PermissionError)"), out, at)
+                self.assertIn("The database was not copied, the new Gitea was not started, and what lies beside "
+                              "the database was left as it is. The forge, Gitea 28.3.0, was " + ("started again, so that SQLite can finish its own recovery. The one next "
+                                                "step: run upgrade-forge again." if starts else
+                                                "told to start again and does not answer yet. The one next step: run status."),
+                              out, at)
+                self.assertFalse(os.path.exists(x.kept), at)
+                self.assertNotIn("migrat", out.lower(), at)
+                st = mirror.load_json(w.p["state"], {})
+                self.assertEqual((st["gitea"], "way_back" in st), ("28.3.0", False), at)
+                x.starts = True
+                if not starts:
+                    self.assertTrue(mirror.service(w.p, "start"))
+                    self.assertTrue(mirror.wait_forge(w.p, w.port, seconds=30))
+                self.assertEqual(forge_version(w), "28.3.0", at)
+                for f in x.plant:
+                    with contextlib.suppress(FileNotFoundError):    # SQLite may have taken it, as it does its own
+                        os.remove(f)
+            x.at_stop, x.at_start, x.stops = None, None, 0
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            rc, out = quiet(mirror.main, ["upgrade-forge"])         # nothing beside it now: it goes on as ever
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(forge_version(w), "28.4.0")
+
+    def test_G9_33_an_old_way_back_folder_that_stays_stops_the_upgrade_before_the_forge_is_stopped(self):
+        """M267 (read in the code, 2026-12-13): a refusal of the old folder's removal was passed over, and making it
+        anew then ended in a traceback with the forge stopped. A real folder mode, a removal and a read the system
+        refuses, a removal that leaves it, and a file in its place: each is said before any stop, the forge runs on,
+        and the upgrade goes on as ever once the folder can go."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, x.other = x.w, False
+            real_rmtree, real_lstat, inner = shutil.rmtree, os.lstat, os.path.join(x.kept, "held")
+            stack.callback(setattr, shutil, "rmtree", real_rmtree)
+            stack.callback(setattr, os, "lstat", real_lstat)
+            again = mirror.own_command(w.p, "upgrade-forge")
+            old = "Nothing needs that old copy, and part of it may be gone already. "
+
+            def refuses(d, *a, **k):
+                if d == x.kept and not k.get("ignore_errors"):
+                    raise PermissionError(1, "Operation not permitted", os.path.join(x.kept, "gitea.db"))
+                return real_rmtree(d, *a, **k) if d != x.kept else None
+
+            def unread(f, *a, **k):
+                if f == x.kept:
+                    raise PermissionError(13, "Permission denied", f)
+                return real_lstat(f, *a, **k)
+            worlds = [("mode", "removed", inner, "(PermissionError). "), ("refused", "removed", x.kept, "(PermissionError). "),
+                      ("stays", "removed", x.kept, "it is still there after the removal. "),
+                      ("a file", "removed", x.kept, "it is not a folder, so it is not what the skill made there. "),
+                      ("unread", "read", w.p["data"], "(PermissionError). ")]
+            if os.getuid() == 0:
+                worlds = worlds[1:]                         # a folder's mode holds nobody back there
+            for world, did, at, why in worlds:
+                if world == "a file":
+                    with open(x.kept, "w") as f:
+                        f.write("mine")
+                else:
+                    os.makedirs(inner)
+                    for f in (os.path.join(x.kept, "gitea.db"), os.path.join(inner, "app.ini")):
+                        with open(f, "w") as fh:
+                            fh.write("old")
+                if world == "mode":
+                    os.chmod(inner, 0o500)
+                if world == "refused":
+                    shutil.rmtree = refuses
+                if world == "stays":
+                    shutil.rmtree = lambda d, *a, **k: None if d == x.kept else real_rmtree(d, *a, **k)
+                if world == "unread":
+                    os.lstat = unread
+                before, pid = fread_bytes(w.p["state"]), w.home.procs[-1].pid
+                try:
+                    rc, out = quiet(mirror.main, ["upgrade-forge"])
+                finally:
+                    shutil.rmtree, os.lstat = real_rmtree, real_lstat
+                self.assertEqual((rc, x.stops), (1, 0), (world, out))
+                self.assertIn(f"The folder an earlier upgrade kept its copy in could not be {did}: {x.kept}. Why: {at}: ",
+                              out, world)
+                self.assertIn(why + "So the forge was not stopped and nothing was upgraded. "
+                              + (old if world not in ("a file", "unread") else "") + "The one next step: ", out, world)
+                self.assertTrue(out.rstrip().endswith(f". Then run upgrade-forge again: {again}"), (world, out))
+                self.assertNotIn("First, a backup", out, world)
+                self.assertEqual((fread_bytes(w.p["state"]) == before, w.home.procs[-1].pid, w.home.procs[-1].poll()),
+                                 (True, pid, None), world)
+                self.assertEqual(forge_version(w), "28.3.0", world)
+                self.assertTrue(os.path.lexists(x.kept), world)
+                if world == "a file":
+                    self.assertEqual(fread(x.kept), "mine")     # the person's, left as it is
+                    os.remove(x.kept)
+                else:
+                    if world == "mode":
+                        os.chmod(inner, 0o700)
+                    real_rmtree(x.kept)
+            os.makedirs(inner)                              # one that can go goes, and the upgrade goes on as ever
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
+
+    def test_G9_41_a_refused_removal_is_named_by_the_first_thing_refused_on_every_python(self):
+        """M309 (read with a probe, 2026-12-14): Python 3.12.13, 3.13.13 and 3.14.5 call rmtree's error hook a second
+        time, for the folder that held the refused file, with the error the hook had raised and its file name changed to
+        that folder; the words then named the folder above it, with a reason untrue there and no line that mends it.
+        Here rmtree calls the hook twice that way on every Python, and once as older ones do; the words are the first
+        refusal's both times. A refusal of the top folder itself (one call on every Python) says what it said before."""
+        with World(self) as w:
+            data = w.p["data"]
+            top = os.path.join(data, "upgrade-rollback")
+            held = os.path.join(top, "held")
+            refused = os.path.join(held, "app.ini")
+            os.makedirs(held)
+            for f in (os.path.join(top, "gitea.db"), refused):
+                with open(f, "w") as fh:
+                    fh.write("old")
+            real_rmtree = shutil.rmtree
+            self.addCleanup(setattr, shutil, "rmtree", real_rmtree)
+
+            def stand_in(times):
+                def rmtree(path, *a, onexc=None, onerror=None, **k):
+                    self.assertEqual(path, top)
+                    if onexc:
+                        hook = onexc
+                    else:
+                        def hook(func, at, e):
+                            return onerror(func, at, (type(e), e, None))
+                    try:                              # rmtree's own error names the file as the folder it was in sees it
+                        hook(os.unlink, refused, PermissionError(errno.EACCES, "Permission denied", "app.ini"))
+                    except OSError as e:
+                        if times == 1:
+                            raise
+                        e.filename = held             # Python 3.12.13: the raised error, its file name changed
+                        hook(os.scandir, held, e)
+                    raise AssertionError("the hook let a refusal go by")
+                return rmtree
+
+            def said(rm):
+                shutil.rmtree = rm
+                try:
+                    with self.assertRaises(OSError) as c:
+                        mirror.rmtree_whole_path(top)
+                finally:
+                    shutil.rmtree = real_rmtree
+                e = c.exception
+                return (e.errno, e.filename), mirror.refusal_words(w.p, e)
+
+            os.chmod(held, 0o500)
+            first, words = said(stand_in(1))
+            self.assertEqual(first, (errno.EACCES, refused))
+            self.assertEqual(said(stand_in(2)), (first, words), "the second call changed what is said")
+            if os.getuid() != 0:                      # a folder's mode holds nobody back there
+                self.assertEqual(words, (held, "it is yours, and its mode does not let you (PermissionError)",
+                                         f"give it back its mode: chmod u+rwx {shlex.quote(held)}"))
+                self.assertEqual(said(real_rmtree), (first, words), "this Python's own rmtree")
+                self.assertTrue(os.path.exists(refused))
+                os.chmod(held, 0o700)                 # the top folder itself refused: one call, the words of before
+                os.chmod(data, 0o500)
+                try:
+                    top_said = said(real_rmtree)
+                finally:
+                    os.chmod(data, 0o700)
+                self.assertEqual(top_said, ((errno.EACCES, top), (
+                    data, "it is yours, and its mode does not let you (PermissionError)",
+                    f"give it back its mode: chmod u+rwx {shlex.quote(data)}")))
+                self.assertEqual(os.listdir(top), [])
+            else:
+                os.chmod(held, 0o700)
+
     def test_G9_2_self_update_swaps_whole_and_never_during_a_sync(self):
         with World(self) as w:
             src = fread(SCRIPT)
@@ -13469,6 +16694,7 @@ class G9(unittest.TestCase):
         set OWNER was printed as key and backup FOLDER as backup, and each, typed as printed, stopped on what it
         lacked. The line is the whole command as typed, each argument quoted to run as printed, and that line runs
         past the tool's own reading of its arguments. An argument that cannot be shown as it is is never printed."""
+        needs_a_command_that_runs()
         cc = tempfile.mkdtemp(prefix="wsm-cc-")
         TEMPS.append(cc)
         ver = os.path.join(cc, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.0")
@@ -13714,6 +16940,24 @@ class G9(unittest.TestCase):
                                    "on this computer that could.")
             self.assertNotIn(f"{made}: a folder setup made, left because other files are in it now", out)
 
+    def test_G9_3_uninstall_counts_only_the_cache_repositories_it_removed_whole(self):
+        """M239 (read in 0.1.1's code, 2026-12-08; not seen on a machine): a cache repository of the skill's that also
+        holds, at its top, a file that is not git's stays where it is with that file, and was still counted among the
+        cache repositories uninstall removed. Two projects' caches, one with a file of the person's at its top: a plain
+        uninstall counts the one it removed whole, and the other stays, with that file."""
+        with self.made_world("alpha", "beta") as w:
+            p = w.p
+            repos = sorted(os.path.join(p["cache"], x) for x in os.listdir(p["cache"]))
+            self.assertEqual(len(repos), 2, repos)
+            kept, gone = repos
+            mine = os.path.join(kept, "notes.txt")
+            with open(mine, "w") as f:
+                f.write("mine")
+            rc, out = self.leave()
+            self.assertIn(f"{p['cache']}: 1 cache repositories the skill made", out)
+            self.assertNotIn("2 cache repositories the skill made", out)
+            self.assertEqual((fread(mine), os.path.lexists(gone)), ("mine", False), out)
+
     def test_G9_32_uninstall_names_a_folder_it_could_not_read(self):
         """M264 (seen 2026-12-13 on 0.1.2's branch, not in 0.1.1: M248's list dropped the line of a folder that could
         not be read, and the last line still said what stayed "is named above"): the folder of the caches at a real
@@ -13754,6 +16998,397 @@ class G9(unittest.TestCase):
                 finally:
                     os.chmod(w2.p["cache"], 0o700)
                 self.assertEqual([(type(e), e.filename) for e in unread], [(PermissionError, w2.p["cache"])])
+
+    def test_G9_36_no_tree_is_deleted_while_a_folder_or_disk_is_mounted_inside_it(self):
+        """M300 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): a delete of a whole tree went through a folder of the
+        person's mounted inside it. The read of the system's table, with its three answers, against lines as proc(5)
+        gives them; then each command that deletes a tree, with a mount there and with a table that cannot be read:
+        the tree stays whole, the mount is named with its step, and once nothing is mounted it goes as before. What
+        is mounted is the suite's stand-in here (an account cannot mount); the real mounts are the guest's."""
+        needs_a_home()                       # the mounts read here are Linux's and macOS's; Windows keeps no mirror yet
+        from unittest import mock
+        d = os.path.realpath(tempfile.mkdtemp(prefix="wsm-mounts-"))
+        TEMPS.append(d)
+        data, table = os.path.join(d, "a home", "data"), os.path.join(d, "table")
+        os.makedirs(data)
+
+        def line(at, fs="ext4", dev="8:2", tags="shared:1 "):
+            at = at.replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011").replace("\n", "\\012")
+            return f"36 35 {dev} /some\\040root {at} rw,noatime {tags}- {fs} /dev/sda2 rw\n"
+        same, other, odd = (os.path.join(data, *x) for x in (("forge", "my things"), ("forge", "my things", "disk"), ("a\tb\\c\nd",)))
+        for text, want in (
+                (line("/") + line(data) + line(data + "2") + line(os.path.dirname(data)), []),
+                (line("/") + line(same) + line(other, "xfs", "7:1", "") + line(odd, tags="shared:1 master:2 "), sorted([same, other, odd])),
+                (line(same) + line(same), [same]),
+                ("not the table\n", None), (line(same).replace(" - ", " "), None), (None, None)):
+            if text is not None:
+                with open(table, "w") as f:
+                    f.write(text)
+            with mock.patch.object(mirror, "MOUNT_TABLE", table if text is not None else os.path.join(d, "none")), \
+                    mock.patch.object(mirror.sys, "platform", "linux"):
+                self.assertEqual(mirror.mounts_inside(data), want, text)
+        os.symlink(data, os.path.join(d, "by a link"))
+        with open(table, "w") as f:
+            f.write(line(same))
+        with mock.patch.object(mirror, "MOUNT_TABLE", table), mock.patch.object(mirror.sys, "platform", "linux"):
+            self.assertEqual(mirror.mounts_inside(os.path.join(d, "by a link")), [os.path.join(d, "by a link", "forge", "my things")])
+        os.makedirs(os.path.join(same, "deeper"))
+        real_lstat = os.lstat
+
+        def another_disk(f, *a, **k):
+            r = real_lstat(f, *a, **k)
+            return types.SimpleNamespace(st_dev=r.st_dev + 1, st_mode=r.st_mode) if os.fspath(f).startswith(same) else r
+        with mock.patch.object(mirror.sys, "platform", "darwin"):
+            self.assertEqual(mirror.mounts_inside(data), [])
+            self.assertEqual(mirror.mounts_inside(os.path.join(d, "not there")), [])
+            with mock.patch.object(mirror.os, "lstat", another_disk):
+                self.assertEqual(mirror.mounts_inside(data), [same])
+            if os.getuid():
+                # ruled 2026-12-14: a folder inside that cannot be entered is not "could not be read": nothing in it
+                # can be deleted either, so the removal stops there with its own words, as on Linux (G9.32, G9.34)
+                forge = os.path.dirname(same)
+                for at, mode in ((same, 0), (forge, 0o400)):          # not listed; listed, its names not looked at
+                    os.chmod(at, mode)
+                    try:
+                        self.assertEqual(mirror.mounts_inside(data), [], (at, mode))
+                    finally:
+                        os.chmod(at, 0o700)
+                # the folder itself too: the removal stops at it with its own words (G9.34's cache folder is one)
+                os.chmod(data, 0)
+                try:
+                    self.assertEqual(mirror.mounts_inside(data), [])
+                finally:
+                    os.chmod(data, 0o700)
+        self.assertEqual(mirror.mounts_inside(data), [], "this computer's own table, read for real")
+
+        def mounted(at):
+            """The read's answer with `at` mounted (None: the table cannot be read)."""
+            return mock.patch.object(mirror, "mounts_inside", lambda folder: None if at is None else
+                                     [at] if mirror.inside(at, os.path.abspath(folder)) else [])
+
+        def delete(typed):
+            saved, sys.stdin = sys.stdin, AtTerminal(typed)
+            try:
+                return quiet(mirror.main, ["uninstall", "--delete-copies"])
+            finally:
+                sys.stdin = saved
+        unread = "could not be read, so nothing in it was deleted"
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            # (1) plain uninstall: the cache that holds the mount stays whole, the other goes
+            one, two = sorted(os.path.join(p["cache"], x) for x in os.listdir(p["cache"]))
+            mine = os.path.join(one, "objects", "my things")
+            os.makedirs(mine)
+            with open(os.path.join(mine, "letter"), "w") as f:
+                f.write("mine")
+            whole = left_in(one)
+            with mounted(mine):
+                rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual((rc, left_in(one), os.path.exists(two)), (1, whole, False), out)
+            self.assertIn(f"  {one}\n    Why: {one}: another folder or disk is mounted inside it, at {mine}, and what is in "
+                          "there is not the skill's to delete, so nothing in it was deleted. The one next step: unmount it: sudo "
+                          f"umount {shlex.quote(mine)}.", out)
+            # (2) the delete of the copies: nothing is asked and nothing goes
+            copies = os.path.join(p["forge"], "data", "gitea-repositories", "mirror")
+            at = os.path.join(copies, sorted(os.listdir(copies))[0], "objects", "my things")     # below what M301 looks at
+            os.makedirs(at)
+            before = left_in(p["forge"])
+            for where, why in ((at, f"mounted inside it, at {at}, "), (os.path.join(p["forge"], "data"), "mounted inside it, at "),
+                               (None, unread)):
+                with mounted(where):
+                    rc, out = delete("2\n")
+                self.assertEqual((rc, left_in(p["forge"])), (1, before), out)
+                self.assertNotIn("type the number of copies it holds", out)
+                self.assertIn(f"Not deleted: the folder of copies is still at {p['data']}: ", out)
+                self.assertIn(why, out)
+                self.assertNotIn("The copies are deleted", out)
+                # what the mount stood on is named by M301's look at the next run, so its step is said here already
+                self.assertEqual("If you made that folder yourself, move it out of the mirror's folder then, with what is "
+                                 "in it. After that, run the same command again: " in out, where is not None, out)
+            # one that is mounted only once the number was asked: the tree is read again right before it goes
+            asked = []
+
+            class Typing(AtTerminal):
+                def readline(self, *a):
+                    asked.append(1)
+                    return super().readline(*a)
+            with mock.patch.object(mirror, "mounts_inside", lambda folder: [at] if asked and
+                                   mirror.inside(at, os.path.abspath(folder)) else []):
+                saved, sys.stdin = sys.stdin, Typing("2\n")
+                try:
+                    rc, out = quiet(mirror.main, ["uninstall", "--delete-copies"])
+                finally:
+                    sys.stdin = saved
+            self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isdir(at)), (1, 2, True), out)
+            self.assertIn("type the number of copies it holds", out)
+            self.assertIn(f"mounted inside it, at {at}, ", out)
+            # (3) the work folders, and the folder an upgrade's copy is kept in
+            work = mirror.scratch(p, "backup")
+            kept = mirror.rollback_dir(p)
+            for folder in (work, kept):
+                os.makedirs(os.path.join(folder, "my things"), exist_ok=True)
+            for where, why in ((os.path.join(work, "my things"), "sudo umount "), (None, unread)):
+                with mounted(where):
+                    _, out = quiet(mirror.drop_scratch, p, work)
+                self.assertTrue(os.path.isdir(os.path.join(work, "my things")), out)
+                self.assertIn(f"problem: the work folder {work} was not removed: ", out)
+                self.assertIn(why, out)
+            for where, why in ((os.path.join(kept, "my things"), "sudo umount "), (None, unread)):
+                with mounted(where):
+                    mirror.drop_old_copy(p)
+                    said = mirror.old_copy_stays(p)
+                self.assertTrue(os.path.isdir(os.path.join(kept, "my things")), said)
+                self.assertIn(why, said)
+                self.assertIn("Nothing needs that old copy. The one next step: ", said)
+            mirror.drop_scratch(p, work)
+            mirror.drop_old_copy(p)
+            self.assertFalse(os.path.exists(work) or os.path.exists(kept))
+            # (4) the mirror's whole folder is itself the mount (a person's big disk): what the skill made goes, the
+            # place stays, and that is said; with nothing mounted any more the folder goes as before
+            shutil.rmtree(at)
+            whole = os.path.join(w.home.dir, "kept beside") if hasattr(w.home, "dir") else tempfile.mkdtemp(prefix="wsm-beside-")
+            TEMPS.append(whole)
+            shutil.copytree(p["data"], os.path.join(whole, "data"), symlinks=True)
+            with mock.patch.object(mirror, "mounts_inside", lambda folder: [os.path.realpath(p["data"])] if mirror.inside(
+                    os.path.realpath(p["data"]), os.path.realpath(folder)) else []):
+                rc, out = delete("2\n")
+            self.assertEqual((rc, os.listdir(p["data"])), (0, []), out)
+            self.assertIn(f"The copies are deleted: the 2 on the disk are gone. The folder of copies stays at {p['data']}, with "
+                          "nothing in it: another folder or disk is mounted on it", out)
+            os.rmdir(p["data"])
+            os.rename(os.path.join(whole, "data"), p["data"])
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.exists(p["data"])), (0, False), out)
+
+    def lies_on_a_disk(self, case):
+        """A mirror of two projects, and what of it a mounted disk holds: the place, the copies in it as a person finds them."""
+        w = World(self).__enter__()
+        self.addCleanup(w.__exit__, None, None, None)
+        for n in ("alpha", "beta"):
+            w.gh.add_repo("someone", n)
+            w.gh.commit(f"someone/{n}", {"a": b"1"})
+        w.key_set()
+        self.assertEqual(w.first_sync()[0], 0)
+        top = os.path.join(w.p["forge"], "data", "gitea-repositories")
+        names = ["mirror/someone--alpha.git", "mirror/someone--beta.git"]
+        at = {"one copy": os.path.join(top, names[0]), "the forge's folder": w.p["forge"]}.get(case, top)
+        return w, top, at, names[:1] if case == "one copy" else names
+
+    def leaves_with_two(self, *flags):
+        saved, sys.stdin = sys.stdin, AtTerminal("2\n")
+        try:
+            return quiet(mirror.main, ["uninstall", *flags])
+        finally:
+            sys.stdin = saved
+
+    def test_G9_39_the_stop_at_a_mount_says_that_copies_lie_in_it_and_stay_there(self):
+        """M303 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): with the folder the copies lie in itself the mounted disk,
+        the delete called what is in there "not the skill's". Now the stop says how many copies lie in what is mounted,
+        that they stay there, and how they go. The mount is a stand-in here; the real ones are the guest's."""
+        from unittest import mock
+        for case in ("the copies' folder", "one copy", "the forge's folder"):
+            with self.subTest(case):
+                w, top, at, gone = self.lies_on_a_disk(case)
+                before, k = left_in(top), len(gone)
+                with mock.patch.object(mirror, "mounts_inside", lambda folder: [at] if mirror.inside(
+                        at, os.path.abspath(folder)) else []):
+                    rc, out = self.leaves_with_two("--delete-copies")
+                self.assertEqual((rc, left_in(top)), (1, before), out)
+                self.assertNotIn("not the skill's", out)
+                self.assertIn(f"mounted inside it, at {at}, and {k} {'copy' if k == 1 else 'copies'} of your projects "
+                              f"{'lies' if k == 1 else 'lie'} in there, so nothing in it was deleted. ", out)
+                self.assertIn(f"on that folder or disk when it is unmounted; to have {'it' if k == 1 else 'them'} gone too, "
+                              f"delete {'it' if k == 1 else 'them'} there yourself, as any folder of yours: {', '.join(gone)}. "
+                              "The one next step: unmount it: sudo umount ", out)
+                # a mount that holds none of the copies: whose it is stays said, with a copy around it or not
+                mine = os.path.join(top, "mirror/someone--beta.git", "objects", "my things")
+                with mock.patch.object(mirror, "mounts_inside", lambda folder: [mine]):
+                    self.assertIn("what is in there is not the skill's to delete",
+                                  mirror.mount_stop(w.p, mirror.load_json(w.p["state"], {})))
+
+    def test_G9_39_copies_not_found_on_the_disk_are_never_said_to_be_gone(self):
+        """M303 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): once the person had unmounted the disk the copies lay on,
+        as told, the same command said "Gone now: the folder of copies (2 copies)" and "Kept: nothing", while both copies
+        were on their disk. Now the copies are counted on the disk: those not found are said as not found, with where
+        they may be, never as gone, by a plain uninstall too; and a folder that cannot be listed is never "not found".
+        A disk taken off is a folder moved away here; the real mounts are the guest's."""
+        for case in ("the copies' folder", "one copy", "the forge's folder", "kept"):
+            with self.subTest(case):
+                w, top, at, gone = self.lies_on_a_disk(case)
+                p, k = w.p, len(gone)
+                away = tempfile.mkdtemp(prefix="wsm-disk-")
+                TEMPS.append(away)
+                os.rename(at, os.path.join(away, "disk"))          # what unmounting does: the files are elsewhere, and the
+                os.mkdir(at)                                       # folder it stood on is empty
+                rc, out = self.leaves_with_two(*([] if case == "kept" else ["--delete-copies"]))
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("Kept: nothing", out)
+                self.assertNotIn("(2 copies", out)
+                self.assertIn(f"\nNot found here now, and not touched by this: {k} of the 2 copies in the skill's record. ", out)
+                self.assertIn(f"there yourself, as any folder of yours: {', '.join(gone)}.\n", out)
+                if case == "kept":
+                    self.assertIn(f"Kept: the folder of copies, {p['data']} (0 copies, ", out)
+                else:
+                    self.assertFalse(os.path.exists(p["data"]), out)
+                if case in ("the copies' folder", "one copy"):
+                    self.assertIn(f"type the number of copies in the skill's record, 2. {k} of them "
+                                  f"{'was' if k == 1 else 'were'} not found in it now, and this does not delete ", out)
+                    self.assertIn(f"  {p['data']}: the folder of copies ({2 - k} copies) and the record", out)
+        w, top, _, names = self.lies_on_a_disk("read")
+        p, st = w.p, mirror.load_json(w.p["state"], {})
+        both = [(f"someone/{n}", os.path.join(top, f"mirror/someone--{n}.git")) for n in ("alpha", "beta")]
+        self.assertEqual(mirror.copies_read(p, st), (both, []))
+        gid = next(g for g, r in st["repos"].items() if r["full_name"] == "someone/alpha")
+        aside = os.path.join(top, f"mirror/someone--alpha--was-{gid}.git")       # moved aside for a name it lost: still there
+        os.rename(both[0][1], aside)
+        self.assertEqual(mirror.copies_read(p, st), ([("someone/alpha", aside), both[1]], []))
+        if os.getuid():
+            os.chmod(os.path.join(top, "mirror"), 0)
+            try:
+                self.assertEqual(mirror.copies_read(p, st), (None, None))
+            finally:
+                os.chmod(os.path.join(top, "mirror"), 0o700)
+        self.assertEqual(mirror.away_line(p, [], None), "")
+
+    def test_G9_37_what_the_mirror_did_not_make_in_the_forges_folder_stops_the_delete_of_the_copies(self):
+        """M301 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): uninstall --delete-copies deleted a folder of the person's
+        put by hand into the forge's data folder, into the folder of the projects or into a copy, and a project the person
+        made in the forge, ended 0 and named none of them, under a question that said anything else stays. Now the forge's
+        folder is looked through before anything is stopped: nothing is changed, each thing is named, and a folder that
+        cannot be read stops it too. The same look is made again once the number was typed. Below the top of a copy nothing
+        is looked at, and the question says that everything inside a copy goes."""
+        def delete(typed, before_read=None):
+            class Typing(AtTerminal):
+                def readline(self, *a):
+                    if before_read:
+                        before_read()
+                    return super().readline(*a)
+            saved, sys.stdin = sys.stdin, Typing(typed)
+            try:
+                return quiet(mirror.main, ["uninstall", "--delete-copies"])
+            finally:
+                sys.stdin = saved
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            data = os.path.join(p["forge"], "data")
+            top = os.path.join(data, "gitea-repositories")
+            copy = os.path.join(top, "mirror", sorted(os.listdir(os.path.join(top, "mirror")))[0])
+            self.assertEqual(mirror.not_the_mirrors(p, mirror.load_json(p["state"], {})), ([], []),
+                             "what stock Gitea, git and the tool make is never named")
+
+            # what upgrade-forge makes: its backups, and the old database while an upgrade is under way
+            for n in ("backups", "upgrade-rollback"):
+                os.makedirs(os.path.join(p["data"], n))
+                mirror.claim(os.path.join(p["data"], n), "tree:other")
+            for n in ("backups/windstorm-mirror-backup-20261201T010203Z.tar.gz", "upgrade-rollback/gitea.db",
+                      "upgrade-rollback/app.ini"):
+                mirror.write_file(os.path.join(p["data"], n), "x")
+            self.assertEqual(mirror.not_the_mirrors(p, mirror.load_json(p["state"], {})), ([], []))
+
+            def put(x):
+                os.makedirs(x)
+                with open(os.path.join(x, "letter"), "w") as f:
+                    f.write("mine")
+            project = os.path.join(top, "someone-here", "own-work.git")
+            in_mirrors = os.path.join(top, "mirror", "someone--own-work.git")        # made while signed in as the mirror
+            places = {in_mirrors: " (a project in the forge that is none of the copies the mirror counts)",
+                      os.path.join(data, "my things"): "", os.path.join(top, "my things", "x"): "",
+                      os.path.join(top, "mirror", "my things"): "", os.path.join(copy, "my things"): "",
+                      os.path.join(p["forge"], "custom", "templates"): "", os.path.join(p["forge"], "log", "my things"): "",
+                      os.path.join(p["data"], "backups", "my things"): "", os.path.join(p["data"], "upgrade-rollback", "my things"): "",
+                      os.path.join(p["forge"], "custom", "conf", "my things"): "",
+                      project: " (a project in the forge that is none of the copies the mirror counts)"}
+
+            def there():
+                """What is in the folder, but the files the running forge's database makes and takes away by itself."""
+                return [x for x in left_in(p["data"]) if not x.startswith("forge/data/gitea.db-")]
+
+            def stopped(rc, out, named, before):
+                self.assertEqual((rc, there()), (1, before), out)
+                self.assertNotIn("type the number of copies it holds", out)
+                self.assertTrue(out.startswith("Nothing was changed.\n") or "\nNothing was changed.\n" in out, out)
+                self.assertIn("was not made by the mirror, as far as it knows:", out)
+                self.assertNotIn("yours", out)
+                for x in named:
+                    self.assertIn(f"\n  {x}{places[x]}\n", out)
+                self.assertIn("The one next step: move each of them out of that folder, to a place of your own", out)
+                self.assertIn("To take the mirror off and keep all of that where it is, with the copies: ", out)
+            for x in places:                        # each place by itself
+                with self.subTest(x[len(p["forge"]):]):
+                    put(x)
+                    before = there()
+                    stopped(*delete("2\n"), [x], before)
+                    shutil.rmtree(x if os.path.basename(x) not in ("x", "own-work.git") else os.path.dirname(x))
+            for x in places:                        # one in every place at once
+                put(x)
+            before = there()
+            stopped(*delete("2\n"), list(places), before)
+            for x in places:
+                shutil.rmtree(x if os.path.basename(x) not in ("x", "own-work.git") else os.path.dirname(x))
+            # the number asked for counts every project that goes: the state's count is the disk's, and a copy the state
+            # lost, or one whose entry has no copy yet, refuses; a copy moved aside for a name it lost is still a copy
+            st = mirror.load_json(p["state"], {})
+            self.assertEqual(sum(1 for r in st["repos"].values() if r.get("forge_id")), mirror.copies_on_disk(p))
+            gid, rec = sorted(st["repos"].items(), key=lambda x: x[1]["full_name"])[0]
+            for less in ({**st, "repos": {g: r for g, r in st["repos"].items() if g != gid}},
+                         {**st, "repos": {**st["repos"], gid: {k: v for k, v in rec.items() if k != "forge_id"}}}):
+                self.assertEqual(mirror.not_the_mirrors(p, less), ([(copy, "project")], []))
+            for name in ({"forge_name": "someone--Before"}, {"full_name": "Someone/After"}):
+                st2 = {**st, "repos": {**st["repos"], gid: {**rec, **name}}}
+                self.assertEqual(mirror.not_the_mirrors(p, st2), ([], []), name)
+            aside = os.path.join(top, "mirror", f"someone--gamma--was-{gid}.git")
+            os.rename(copy, aside)
+            self.assertEqual(mirror.not_the_mirrors(p, st), ([], []))
+            self.assertEqual(mirror.not_the_mirrors(p, {}), ([(x, "project") for x in sorted(os.path.join(top, "mirror", n) for n
+                                                              in os.listdir(os.path.join(top, "mirror")))], []))
+            os.rename(aside, copy)
+            # a link where the forge makes a folder: what it leads to is somewhere else
+            away = tempfile.mkdtemp(prefix="wsm-away-")
+            TEMPS.append(away)
+            os.rename(top, os.path.join(away, "r"))
+            os.symlink(os.path.join(away, "r"), top)
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.islink(top)), (1, True), out)
+            self.assertIn(f"\n  {top}\n", out)
+            os.remove(top)
+            os.rename(os.path.join(away, "r"), top)
+            # a folder that cannot be read: named, never passed over
+            if os.getuid():
+                for x in (data, top, copy):
+                    mode = os.stat(x).st_mode & 0o777
+                    os.chmod(x, 0)
+                    try:
+                        rc, out = delete("2\n")
+                    finally:
+                        os.chmod(x, mode)
+                    self.assertEqual((rc, mirror.copies_on_disk(p)), (1, 2), out)
+                    self.assertNotIn("type the number of copies it holds", out)
+            # it comes while the question waits: the mirror is off by then, no copy goes, and what went is named
+            late = os.path.join(data, "my things")
+            rc, out = delete("2\n", lambda: put(late))
+            self.assertEqual((rc, mirror.copies_on_disk(p), os.path.isfile(os.path.join(late, "letter"))), (1, 2, True), out)
+            self.assertIn("Every copy goes, with everything inside it, also what was added to it in the forge, and so does the "
+                          "forge's own database, with whatever was written there, and so does the backup upgrade-forge made:", out)
+            self.assertNotIn("stays where it is, and is named:", out)
+            tail = out[out.index("No copy was deleted. What uninstall took away before this is named above."):]
+            self.assertIn(f"\n  {late}\n", tail)
+            self.assertIn("Gone now:", out[:out.index("No copy was deleted.")])
+            self.assertNotIn("The copies are deleted", out)
+            # moved out, the same command goes to its end
+            kept = os.path.join(away, "kept")
+            os.rename(late, kept)
+            rc, out = delete("2\n")
+            self.assertEqual((rc, os.path.exists(p["data"]), os.listdir(kept)), (0, False, ["letter"]), out)
 
     def test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read(self):
         """M268 (seen 2026-12-13 in 0.1.1, with real folder modes: a traceback, once the service files were gone): one
@@ -13800,6 +17435,381 @@ class G9(unittest.TestCase):
             self.assertEqual((rc, os.path.isdir(d), os.path.lexists(p["bin"])), (0, True, False), out)
             self.assertNotIn(self.NOT_ALL_OFF, out)
 
+    def test_G9_35_the_copy_the_syncs_run_follows_the_plugin(self):
+        """M271: after an update of the plugin, the copy the syncs run is the plugin's release after the next timed sync,
+        put there whole, or nothing is changed and status says why. Claude Code's list, its settings and its plugin
+        folder are made in the form read on 2026-12-12 with Claude Code 2.1.346; the timer's run is made by the test."""
+        from unittest import mock
+        key, new = mirror.PLUGIN + "@thewindstorm", "9.9.9"
+        src = fread_bytes(SCRIPT)
+        line = lambda v: f'VERSION = "{v}"'.encode()
+        self.assertEqual(src.count(b"\n" + line(mirror.VERSION) + b"\n"), 1)
+        newer, newest = src.replace(line(mirror.VERSION), line(new)), src.replace(line(mirror.VERSION), line("9.9.10"))
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, conf = w.p, os.path.join(w.home.tmp, "cc")
+            reg = os.path.join(conf, "plugins", "installed_plugins.json")
+            ver = os.path.join(conf, "plugins", "cache", "thewindstorm", mirror.PLUGIN, new)
+            file, settings = os.path.join(ver, "scripts", "mirror.py"), os.path.join(conf, "settings.json")
+            whole, clean = fread_bytes(p["script"]), mirror.load_json(p["state"], {})
+
+            def held(data=None):
+                """The copy in place by its name here: a failed comparison of two such files, byte by byte, never ends."""
+                data = fread_bytes(p["script"]) if data is None else data
+                return {whole: "the old one", newer: "the new one"}.get(data) or (
+                    "setup's" if data == newest else f"another file, {len(data)} bytes")
+
+            def put(path, what):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(what if isinstance(what, bytes) else json.dumps(what).encode())
+
+            def world(rows=None, on=True, data=newer):
+                """The plugin at the newer release, as after `claude plugin update`, and the older copy in place."""
+                shutil.rmtree(conf, ignore_errors=True)
+                put(file, data)
+                put(reg, {"version": 2, "plugins": {key: rows or [{"scope": "user", "version": new, "installPath": ver}]}})
+                put(settings, {"enabledPlugins": {} if on is None else {key: on}})
+                put(p["script"], whole)
+                st = mirror.load_json(p["state"], {})
+                for k in ("followed", "follow_failed", "setup_from"):
+                    st.pop(k, None)
+                mirror.save_state(p, dict(st, plugin_registry=reg, plugin_catalog="thewindstorm", gitea=clean["gitea"]))
+
+            def run_as_installed(*argv):
+                with mock.patch.object(mirror, "__file__", p["script"]):
+                    return quiet(mirror.main, list(argv))
+
+            def timed():
+                rc, out = run_as_installed("sync", "--from-timer")
+                self.assertEqual([x for x in os.listdir(p["data"]) if x.startswith("mirror.py.")], [], "a part file stays")
+                self.assertFalse(os.path.exists(os.path.join(p["data"], "sync.lock")))
+                return rc, out
+
+            def said():
+                rc, out = run_as_installed("status")
+                return rc, [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x], out
+
+            # the whole road: said before, done at a timed sync's end, whole, and said after
+            world()
+            self.assertEqual(said()[:2], (0, [f"note: the plugin holds version {new}, and the syncs run {mirror.VERSION}: the "
+                                              "next timed sync puts it in their copy's place by itself"]))
+            rc, out = run_as_installed("sync")                                  # a sync run by hand is only a sync
+            self.assertEqual((rc, held()), (0, "the old one"), out)
+            rc, out = timed()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"The copy the syncs run went from {mirror.VERSION} to {new}, after an update of the plugin.", out)
+            self.assertEqual(held(), "the new one")
+            ran = subprocess.run([sys.executable, "-I", p["script"], "--version"], capture_output=True, encoding="utf-8")
+            self.assertIn(new, ran.stdout)
+            self.assertEqual(os.stat(p["script"]).st_mode & 0o777, 0o644)
+            at = mirror.load_json(p["state"], {})["followed"]
+            self.assertEqual((at["from"], at["to"]), (mirror.VERSION, new))
+            after = f"note: the copy the syncs run went from {mirror.VERSION} to {new} at {mirror.local_time(at['at'])}, after an update of the plugin"
+            rc, lines, out = said()
+            self.assertEqual((rc, lines[0]), (0, after), out)
+
+            # a project's install, turned on in the project's own settings; the person's own settings there come first
+            proj = os.path.join(w.home.tmp, "proj")
+            row = {"scope": "project", "projectPath": proj, "version": new, "installPath": ver}
+            world([row], on=None)
+            put(os.path.join(proj, ".claude", "settings.json"), {"enabledPlugins": {key: True}})
+            timed()
+            self.assertEqual(held(), "the new one")
+            world([row], on=True)
+            put(os.path.join(proj, ".claude", "settings.local.json"), {"enabledPlugins": {key: False}})
+            timed()
+            self.assertEqual(held(), "the old one")
+
+            # each condition failing alone: nothing is changed, the sync's own result stands, and status says why
+            step = f"run setup with that version, which puts it there and keeps every copy: python3 -I {shlex.quote(file)} setup"
+            other = os.path.join(conf, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.1")
+            away = os.path.join(w.home.tmp, "elsewhere")
+            one = {"scope": "user", "version": new, "installPath": ver}
+
+            def two():
+                world([one, dict(one, installPath=other)])
+                put(os.path.join(other, "scripts", "mirror.py"), src.replace(line(mirror.VERSION), line("0.0.1")))
+
+            def outside():
+                world([dict(one, installPath=away)])
+                put(os.path.join(away, "scripts", "mirror.py"), newer)
+
+            def link():
+                world()
+                os.rename(file, file + ".real")
+                os.symlink(file + ".real", file)
+
+            def folder_link():
+                world()
+                os.rename(ver, ver + ".real")
+                os.symlink(ver + ".real", ver)
+
+            def open_file():
+                world()
+                for d in (w.home.tmp, conf, os.path.join(conf, "plugins"), file):
+                    os.chmod(d, 0o777)
+
+            def settings_unread():
+                world()
+                put(settings, b"{not")
+            gitea = src.replace(line(mirror.VERSION), line(new)).replace(f'GITEA_VERSION = "{mirror.GITEA_VERSION}"'.encode(),
+                                                                        b'GITEA_VERSION = "99.1.0"')
+            form = newer.replace(f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\nSERVICE_FORM = 99\n")
+            self.assertNotIn(newer, (gitea, form))
+            this = f"python3 -I {shlex.quote(file)}"
+            behind = f"the plugin holds version {new}, and the syncs run {mirror.VERSION}, because "
+            away_step = step.replace(shlex.quote(file), shlex.quote(os.path.join(away, "scripts", "mirror.py")))
+            off = (f"note: the plugin holds version {new}, and the syncs stay at {mirror.VERSION}, because this plugin is not "
+                   f"marked enabled in that scope's settings ({settings}). The one next step, to have them run it: run setup "
+                   f"with that version: {this} setup")
+            worlds = {
+                "two folders": (two, 1, f"problem: {behind}Claude Code's list names 2 folders for this plugin, and which one "
+                                        f"the syncs are to follow is yours to say. The one next step: {step}"),
+                "outside": (outside, 1, f"problem: {behind}the plugin's folder is not inside Claude Code's own plugin folder, "
+                                        f"{os.path.dirname(reg)}. The one next step: {away_step}"),
+                "turned off": (lambda: world(on=False), 0, off),
+                "not named in its settings": (lambda: world(on=None), 0, off),
+                "not a plain true": (lambda: world(on="true"), 0, off),
+                "settings not read": (settings_unread, 1, None),
+                "a scope not known": (lambda: world([dict(one, scope="managed")]), 1,
+                                      f"problem: {behind}whether this plugin is marked enabled in that scope's settings is not "
+                                      f"known: the scope it was installed in is not one this tool reads. The one next step: {step}"),
+                "a link": (link, 1, f"problem: {behind}the plugin's file is reached over a link. The one next step: {step}"),
+                "a folder that is a link": (folder_link, 1,
+                                            f"problem: {behind}the plugin's file is reached over a link. The one next step: {step}"),
+                "open to other accounts": (open_file, 1, f"problem: {behind}{file}: every account on this computer can write in it. "
+                                           "The one next step: close it to other accounts (chmod go-w on that path); the next timed "
+                                           "sync then takes it"),
+                "another Gitea": (lambda: world(data=gitea), 1,
+                                  f"problem: {behind}it pins Gitea 99.1.0, and the forge runs {mirror.GITEA_VERSION}. The one next "
+                                  f"step: move the forge with that version, which makes a backup first: {this} upgrade-forge ; then "
+                                  f"run setup with it: {this} setup"),
+                "other service files": (lambda: world(data=form), 1, f"problem: {behind}it writes the service files otherwise than "
+                                        f"they stand, which only setup does. The one next step: {step}"),
+                "the list not read": (lambda: (world(), put(reg, b"{not")), 0, None),
+                "the list not there": (lambda: (world(), os.remove(reg)), 0,
+                                       f"note: whether the plugin holds a newer release for the syncs is not known: {reg} is not there"),
+                "the plugin's file not there": (lambda: (world(), os.remove(file)), 0,
+                                                f"note: whether the plugin holds a newer release for the syncs is not known: {file} is "
+                                                "not there"),
+            }
+            # the suite's own folder may lie in one that is closed to other accounts (TMPDIR): there a folder open to all is
+            # reached by nobody, and the tool says so. These worlds are read as if each folder above it lets them pass
+            above, d, may = set(), os.path.dirname(os.path.realpath(w.home.tmp)), mirror.may
+            while d not in above:
+                above.add(d)
+                d = os.path.dirname(d)
+            above = {(s_.st_dev, s_.st_ino) for s_ in map(os.stat, above)}
+            passes = lambda acct, s_, bit: True if bit == 1 and (s_.st_dev, s_.st_ino) in above else may(acct, s_, bit)
+            for name, (make, code, want) in worlds.items():
+                with self.subTest(world=name), mock.patch.object(mirror, "may", passes):
+                    make()
+                    rc, out = timed()
+                    self.assertEqual(rc, 0, out)
+                    self.assertNotIn("The copy the syncs run", out)
+                    self.assertEqual(held(), "the old one")
+                    rc, lines, out = said()
+                    self.assertEqual((rc, len(lines)), (code, 1), out)
+                    if want:
+                        self.assertEqual(lines, [want])
+                    self.assertIn("not known" if name.endswith("not read") else "", lines[0])
+            for d in (w.home.tmp, conf):
+                os.chmod(d, 0o755)
+
+            # nothing newer, or never back: not a word, and no change
+            for v in (mirror.VERSION, "0.0.1"):
+                with self.subTest(version=v):
+                    world(data=src.replace(line(mirror.VERSION), line(v)))
+                    timed()
+                    self.assertEqual((held(), said()[:2]), ("the old one", (0, [])))
+
+            # what fails only when it is done: the old copy whole, the reason kept, and one step
+            def refused(src_, dst):
+                raise PermissionError(13, "Permission denied")
+            broken = newer.replace(b"\nimport json\n", b"\nimport json_is_not_there\n", 1)
+            self.assertNotEqual(broken, newer)
+            for name, data, over, why in (
+                    ("the rename refused", newer, refused, "PermissionError: Permission denied"),
+                    ("it does not run", broken, None, f"it did not run as {new} on this computer")):
+                with self.subTest(world=name):
+                    world(data=data)
+                    real = os.replace
+                    with mock.patch.object(os, "replace", lambda a, b: over(a, b) if over and b == p["script"] else real(a, b)):
+                        rc, out = timed()
+                    self.assertEqual((rc, held()), (0, "the old one"), out)
+                    self.assertIn(f"The copy the syncs run stays at {mirror.VERSION}: version {new}, which the plugin holds, could "
+                                  f"not be put in its place ({why}). Nothing was changed.", out)
+                    at = mirror.local_time(mirror.load_json(p["state"], {})["follow_failed"]["at"])
+                    self.assertEqual(said()[:2], (1, [
+                        f"problem: {behind}it could not be put in place at {at} ({why}). The one next step: run setup with that "
+                        f"version, which says what stops it: {this} setup"]))
+
+            # the file changed between the read and the rename; and the copy changed by setup meanwhile
+            world()
+            what = mirror.follow_read(p, mirror.load_state(p))[1]
+            put(file, src.replace(line(mirror.VERSION), line("9.9.8")))
+            self.assertEqual(mirror.follow_put(p, what), "the plugin's file changed while it was read")
+            world()
+            put(p["script"], newer)
+            self.assertEqual(mirror.follow_put(p, what), "the copy was changed meanwhile")
+
+            # a sync that stopped still follows at its end, with its own code; one that another sync keeps out does not
+            world()
+            with mock.patch.object(mirror, "sync", lambda p_, a_: 1):
+                self.assertEqual(timed()[0], 1)
+            self.assertEqual(held(), "the new one")
+            world()
+            self.assertTrue(mirror.take_lock(p)[0])
+            self.assertEqual(run_as_installed("sync", "--from-timer")[0], 3)
+            mirror.drop_lock(p)
+            self.assertEqual(held(), "the old one")
+
+            # not marked enabled, and status run from the plugin: the reason stands beside M269's line, which is the problem
+            world(on=False)
+            put(p["script"], src.replace(line(mirror.VERSION), line("0.0.1")))
+            with mock.patch.object(mirror, "__file__", file):
+                rc, out = quiet(mirror.main, ["status"])
+                late = mirror.syncs_copy_line(p)[0]
+            lines = [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x]
+            self.assertEqual((rc, sorted(lines)), (1, sorted([off.replace(f"stay at {mirror.VERSION}", "stay at 0.0.1"),
+                                                              "problem: " + late])), out)
+
+            # setup's copy and the follow's, in each order: one whole file of a known version, and status names it. Setup
+            # runs from a folder of its own with a release newer still; where it must wait, it is another process
+            mine = os.path.join(w.home.tmp, "clone", "scripts", "mirror.py")
+            part = p["script"] + mirror.FOLLOW_PART
+            real_run, real_replace, real_copy, seen = mirror.run, os.replace, mirror.copy_whole, []
+
+            def copied(src_, path, *a, **k):
+                if path == p["script"]:
+                    seen.append(mirror._made_held[0])
+                return real_copy(src_, path, *a, **k)
+
+            def setup():
+                with mock.patch.object(mirror, "__file__", mine), mock.patch.object(mirror, "copy_whole", copied):
+                    rc, out = quiet(mirror.main, ["setup", "--linger"])
+                self.assertEqual(rc, 0, out)
+
+            def run_then_setup(argv, *a, **k):
+                out = real_run(argv, *a, **k)
+                if argv[-1] == "--version" and argv[-2] == part:
+                    setup()
+                return out
+            waits = []
+
+            def replace_while_setup_waits(a, b):
+                if b == p["script"] and not waits:
+                    code = ("import importlib.util, sys\n"
+                            "s = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                            "s.loader.exec_module(m); p = {'data': sys.argv[2], 'script': sys.argv[3]}\n"
+                            "print('there', flush=True)\n"
+                            "with m.made_lock(p):\n    m.copy_whole(sys.argv[1], p['script'])\n")
+                    c = subprocess.Popen([sys.executable, "-I", "-B", "-c", code, mine, p["data"], p["script"]],
+                                         stdout=subprocess.PIPE)
+                    waits.append(c)
+                    self.assertEqual(c.stdout.readline(), b"there\n")
+                    with self.assertRaises(subprocess.TimeoutExpired):     # it waits for the follow's rename
+                        c.wait(1)
+                    self.assertEqual(held(), "the old one")
+                return real_replace(a, b)
+
+            for name, over, said_ in (
+                    ("before the last read", mock.patch.object(mirror, "run", run_then_setup), "the copy was changed meanwhile"),
+                    ("between the read and the rename", mock.patch.object(os, "replace", replace_while_setup_waits), ""),
+                    ("after the rename", contextlib.nullcontext(), "")):
+                with self.subTest(setup=name):
+                    world()
+                    put(mine, newest)
+                    what = mirror.follow_read(p, mirror.load_state(p))[1]
+                    with open(p["script"], "rb") as running:            # a sync that has the old file open keeps it whole
+                        with over:
+                            self.assertEqual(mirror.follow_put(p, what), said_)
+                        if name == "after the rename":
+                            self.assertEqual(held(), "the new one")
+                            setup()
+                        for c in waits:
+                            with c:
+                                self.assertEqual(c.wait(30), 0)
+                        waits.clear()
+                        self.assertEqual(held(running.read()), "the old one")
+                    self.assertEqual(held(), "setup's")
+                    self.assertIn("the syncs run version 9.9.10 of this skill", quiet(mirror.main, ["status"])[1])
+            self.assertEqual(seen, [1, 1])                              # setup's own copy, each time under that lock
+            lines = src.decode("utf-8").splitlines()                    # and so is the one `setup --from` makes
+            at = [i for i, x in enumerate(lines) if 'copy_whole(here, p["script"])' in x]
+            self.assertEqual([lines[i - 1].split("#")[0].strip() for i in at], ["with made_lock(p):"] * 2)
+
+            # cut short with the part file there: setup and status know it for the skill's, and the next follow takes it
+            # away; one the record does not hold is left as it is, and said
+            class Cut(BaseException):
+                pass
+
+            def cut(argv, *a, **k):
+                if argv[-1] == "--version" and argv[-2] == part:
+                    put(part, b"half")
+                    raise Cut()
+                return real_run(argv, *a, **k)
+            world()
+            what = mirror.follow_read(p, mirror.load_state(p))[1]
+            with mock.patch.object(mirror, "run", cut), mock.patch.object(mirror, "unclaim", lambda *a: None), \
+                    mock.patch.object(os, "remove", lambda x: None), self.assertRaises(Cut):
+                mirror.follow_put(p, what)
+            self.assertEqual(fread_bytes(part), b"half")
+            self.assertEqual(mirror.not_ours(p), [])
+            timed()
+            self.assertEqual((held(), os.path.lexists(part)), ("the new one", False))
+            self.assertNotIn(part, mirror.read_made(p)[0])
+            world()
+            put(part, b"a person's own")
+            out = run_as_installed("sync", "--from-timer")[1]
+            self.assertIn(f"({part} is there, and the skill's record does not hold it). Nothing was changed.", out)
+            self.assertEqual((held(), fread_bytes(part)), ("the old one", b"a person's own"))
+            os.remove(part)
+
+            # a timed sync run by another file than the copy leaves the copy alone
+            world()
+            self.assertEqual(quiet(mirror.main, ["sync", "--from-timer"])[0], 0)
+            self.assertEqual(held(), "the old one")
+
+            # a copy from before the follow: the syncs it runs will not follow, so status says only what M269 says
+            world()
+            before = src.replace(line(mirror.VERSION), line("0.0.1")).replace(
+                f"\nSERVICE_FORM = {mirror.SERVICE_FORM}\n".encode(), b"\n")
+            self.assertNotIn(b"\nSERVICE_FORM = ", before)
+            put(p["script"], before)
+            rc, out = quiet(mirror.main, ["status"])
+            lines = [x for x in out.splitlines() if "the syncs" in x and "first copy:" not in x]
+            self.assertEqual((rc, lines), (1, ["problem: " + mirror.syncs_copy_line(p)[0]]), out)
+            self.assertNotIn(new, lines[0])
+
+            # setup run from the plugin's folder: the dry run says that the syncs follow it, and the record is this one,
+            # with nothing left of what the follow had said of the copy before
+            world(data=src)
+            old = {"from": "0.0.1", "to": "0.0.2", "at": mirror.now_utc(), "why": "x"}
+            mirror.save_state(p, dict(mirror.load_state(p), followed=old, follow_failed=old))
+            with mock.patch.object(mirror, "__file__", file):
+                self.assertIn("let the syncs follow the plugin", quiet(mirror.main, ["setup", "--dry-run", "--linger"])[1])
+                self.assertEqual(quiet(mirror.main, ["setup", "--linger"])[0], 0)
+            st = mirror.load_json(p["state"], {})
+            self.assertEqual((st["plugin_registry"], "followed" in st, "follow_failed" in st), (reg, False, False))
+            self.assertNotIn("let the syncs follow the plugin", quiet(mirror.main, ["setup", "--dry-run", "--linger"])[1])
+
+        # what setup writes for the services and the forge, for a fixed home, by its form's number: a change of it goes
+        # out only with the number raised (then a line is added here, and the released ones stay)
+        forms = {1: "7b73fc34190cb77e"}
+        with mock.patch.object(mirror, "GITEA_VERSION", "0"), mock.patch.object(sys, "executable", "/usr/bin/python3"), \
+                mock.patch.dict(os.environ, {"WSM_HOME": "/fixed/home"}):
+            q = mirror.paths()
+            texts = [mirror.unit_text(q), mirror.sync_unit_text(q), mirror.sync_timer_text(15), mirror.plist_text(q),
+                     mirror.sync_plist_text(q, 15), mirror.app_ini(q, 33001)]
+        self.assertEqual(hashlib.sha256("\0".join(texts).encode()).hexdigest()[:16], forms.get(mirror.SERVICE_FORM),
+                         "setup writes a service file or the forge's settings otherwise than the release before: raise SERVICE_FORM")
+
     def test_G9_6_after_claude_codes_own_uninstall_the_mirror_says_so_and_nothing_runs_from_a_set_aside_folder(self):
         """M55 (the family's rule 8, 2026-11-23): a person may leave by Claude Code's own `plugin uninstall` and never run
         ours. Claude Code takes the plugin's key out of its list of installed plugins and marks the plugin's folders
@@ -13807,6 +17817,7 @@ class G9(unittest.TestCase):
         thing the person set up, so it goes on, and status and each sync say the plugin was removed, with the one
         command that takes the mirror off; a list that could not be read is never 'removed'.
         Nothing runs from a set-aside folder."""
+        needs_a_command_that_runs()
         cc = tempfile.mkdtemp(prefix="wsm-cc-")
         TEMPS.append(cc)
         ver = os.path.join(cc, "plugins", "cache", "thewindstorm", mirror.PLUGIN, "0.0.0")
@@ -14141,7 +18152,16 @@ class G9(unittest.TestCase):
                                       "because it holds what is not the skill's; in it now: late.log (not the "
                                       "skill's).", CLOSING], out)
                     continue
-                self.assertIn("To delete the folder of copies (2 copies,", out)
+                # M303: a copy the first run deleted is said as not found, and that the run which stopped may have done it
+                here = int(re.search(r"the folder of copies \((\d) copies\)", out).group(1))
+                k = 2 - here
+                self.assertEqual(here, 2 - int(gone.group(1)), out)
+                self.assertIn("To delete the folder of copies (2 copies," if not k else
+                              f"type the number of copies in the skill's record, 2. {k} of them {'was' if k == 1 else 'were'} "
+                              f"not found in it now, and this does not delete {'that one' if k == 1 else 'those'}: an uninstall "
+                              f"that stopped part-way may have deleted {'it' if k == 1 else 'them'} already, or ", out)
+                self.assertEqual(f"{k} of the 2 copies in the skill's record. If an uninstall before this one stopped "
+                                 f"part-way, that one may have deleted {'it' if k == 1 else 'them'}. If not, " in out, k > 0, out)
                 self.assertFalse(os.path.exists(p["data"]), out + "\nleft: " + ", ".join(left_in(p["data"])))
 
         # Only what is not the skill's is left in the folder of copies: exit 0, and the copies are said as deleted, the
@@ -14698,8 +18718,8 @@ class G10(unittest.TestCase):
         paras = [p for p in every if " ".join(p.split()).startswith("First, git:")]
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
         self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
-                         "On Windows no part of the mirror works yet (planned for 0.2.0): every command says so in one line and "
-                         "makes nothing.")
+                         "On Windows no part of the mirror works yet: every command says so in one line and makes nothing. "
+                         "Windows is planned for version 0.2.0, due Tuesday 2026-12-22.")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):
@@ -14850,6 +18870,7 @@ class G10(unittest.TestCase):
             self.assertIn("-3", old.stderr)
 
     def test_G10_2_skill_md_gives_the_steps_in_the_fixed_order(self):
+        needs_a_command_that_runs()
         _, _, body = skill_front()
         order = section(body, "The order")
         steps = re.findall(r"^(\d+)\. (.+?)(?=^\d+\. |\Z)", order, re.M | re.S)
@@ -15010,6 +19031,31 @@ class G10(unittest.TestCase):
             self.assertRegex(heads[0], "^" + re.escape(ver) + r"(?: \(\d{4}-\d{2}-\d{2}\))?$", "the changelog's heading")
             self.assertNotIn("Unreleased", heads[:1])
         self.assertIsNone(readme_release_wrong(fread(os.path.join(ROOT, "README.md")), ver), "the README")
+
+    def test_G10_9_one_date_per_release_where_it_is_written(self):
+        """M217 (read 2026-12-05 on the tree of v0.1.0: the README's status line and the changelog's heading said
+        2026-11-25, and the tag was made 2026-12-04): one date per release. The README's status line and the changelog's
+        first heading name the same day. Where this checkout holds the version's tag, the tag's own date, in its own
+        offset, is that day too: rule 14's whole suite runs with the tag made locally, before any tag is pushed. A CI
+        checkout holds no tag, so there the README is read against the changelog only; rule 14's run adds the tag."""
+        ver = version()
+        heads = re.findall(r"^## (.+)$", fread(os.path.join(ROOT, "CHANGELOG.md")), re.M)
+        if ver == "0.0.0":                          # nothing released: no date is written anywhere (G10.9)
+            self.assertEqual(heads[:1], ["Unreleased"])
+            return
+        day = r" \((\d{4}-\d{2}-\d{2})\)"
+        readme = re.search(r"^Status: " + re.escape(ver) + day + r"$", fread(os.path.join(ROOT, "README.md")), re.M)
+        change = re.fullmatch(re.escape(ver) + day, heads[0]) if heads else None
+        self.assertTrue(readme, "the README's status line names no date for " + ver)
+        self.assertTrue(change, "the changelog's first heading names no date for " + ver)
+        self.assertEqual(readme[1], change[1], "the README's date and the changelog's")
+        if not os.path.exists(os.path.join(ROOT, ".git")):
+            return                                  # not a git checkout: no tag can be here
+        r = subprocess.run(["git", "-C", ROOT, "for-each-ref", "--format=%(creatordate:short)", f"refs/tags/v{ver}"],
+                           capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, "the tags could not be read: " + r.stderr)
+        if r.stdout.strip():
+            self.assertEqual(r.stdout.strip(), readme[1], f"the tag v{ver}'s own date")
 
     def test_G10_15_every_text_file_is_checked_out_with_lf_line_ends(self):
         """A clone on Windows keeps the bytes we tested. Git for Windows (and GitHub's Windows runners) check text
@@ -15385,8 +19431,9 @@ class G6Words(unittest.TestCase):
                         mine.add("HardStop")                  # says a HardStop's words: every raise is checked
                     built |= mine
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
-                               "HardStop", "<other>", "<over>",
-                               "door_line", "<bus>", "systemd_not_now"}:
+                               "HardStop", "<other>", "<over>", "<cut>", "set_up_first", "<away>", "not_written",
+                               "full_stop_words",
+                               "door_line", "<bus>", "<old_copy>", "systemd_not_now", "<in_it>"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
                         lacking.append((a.lineno, words(arg)[:90]))
@@ -15401,6 +19448,27 @@ class G6Words(unittest.TestCase):
         self.assertTrue(self.NEXT.search(mirror.LINGER_CHOICE))
         with Home():                                    # M246: the question with its two lines, as setup says it
             self.assertTrue(self.NEXT.search(mirror.linger_choice(mirror.paths())))
+        with Home():                                    # M280: no mark; then the file there, gone, and not kept
+            p = mirror.paths()
+            for mark in (None, {"path": os.path.abspath(__file__)}, {"path": os.path.abspath(__file__) + ".gone"}, {}):
+                st = {} if mark is None else {"restoring": mark}
+                self.assertTrue(self.NEXT.search(mirror.set_up_first(p, st)), mark)
+                self.assertTrue(mark is None or self.NEXT.search(mirror.cut_restore_stop(p, st)), mark)
+            for n in (28, 27):                                                                     # M282
+                self.assertTrue(self.NEXT.search(mirror.not_written(OSError(n, os.strerror(n)), "/x")))
+            for cmd in ("sync", "upgrade-forge"):                                                  # M283
+                self.assertTrue(self.NEXT.search(mirror.full_stop_words(p, OSError(28, os.strerror(28)), cmd)), cmd)
+            self.assertTrue(self.NEXT.search(mirror.forge_not_back(p, 1, False)))                  # M279
+            self.assertTrue(self.NEXT.search(mirror.not_answering_yet(p, 1, 1)))
+            os.makedirs(os.path.join(p["forge"], "data", "a letter"))                              # M300, M301
+            self.assertEqual(mirror.mount_stop(p, {}), "")
+            for gone in (False, True):
+                self.assertTrue(self.NEXT.search(mirror.not_the_mirrors_stop(p, {}, gone)))
+            real, mirror.mounts_inside = mirror.mounts_inside, lambda folder: None
+            try:
+                self.assertTrue(self.NEXT.search(mirror.mount_stop(p, {})))
+            finally:
+                mirror.mounts_inside = real
         self.assertTrue(self.NEXT.search(mirror.git_missing_sentence()))
         self.assertTrue(self.NEXT.search(words(funcs["git_out_of_service_reach"])))
         for kind, never in (("other", False), ("unread", True), ("unread", False)):    # G8.7, each of its three
@@ -15411,7 +19479,8 @@ class G6Words(unittest.TestCase):
                    "kept_step", "folders_floor", "root_door",              # the three answers (M151, M154-M159),
                                                                            # M167, M177
                    "restore_over_stop",                                    # M277: a restore onto a mirror that is there
-                   "systemd_not_now"):                                     # M107: a Linux "Not now" after systemd calls
+                   "systemd_not_now",                                      # M107: a Linux "Not now" after systemd calls
+                   "old_copy_stays"):                                      # M267: upgrade-forge before its first stop
             for r in ast.walk(funcs[fn]):
                 if isinstance(r, ast.Return) and r.value is not None and words(r.value):
                     self.assertTrue(self.NEXT.search(words(r.value)), (fn, words(r.value)[:90]))
@@ -15421,20 +19490,24 @@ class G6Words(unittest.TestCase):
             if isinstance(r, ast.Return) and isinstance(r.value, ast.Tuple) and \
                     isinstance(r.value.elts[0], ast.Constant) and r.value.elts[0].value is None:
                 self.assertTrue(self.NEXT.search(words(r.value)), words(r.value))
-        unread = [words(r.value) for r in ast.walk(funcs["take_lock"]) if isinstance(r, ast.Return)      # M275: lock_unread's
+        unread = [words(r.value) for r in ast.walk(funcs["take_lock"]) if isinstance(r, ast.Return)      # M209, M275
                   and "could not be read" in words(r.value)]
-        self.assertEqual(["shows what it is: if it is not a Python running mirror.py, remove " in x for x in unread], [True], unread)
+        self.assertEqual([", remove " in x for x in unread], [True, True], unread)
+        self.assertEqual(["shows what it is: if it is not a Python running mirror.py, remove " in x for x in unread], [True, False], unread)
         data = {"SKILL_REPO", "GITEA_VERSION", "last_line", "lines_of", "shown_lines",  # facts in a line (git's words)
                 "lock_holder", "UNINSTALL_WAIT", "VERSION",                     # (which process; how long uninstall waits)
+                "END_WAIT",                                                      # (how long end-sync waits, M276)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
+                "keepers_step",                                                  # (what to take off first: G1.35, G1.36)
                 "untaken",                                                       # (what of the input it could not take, M222)
-                "paths", "MIRROR_USER"}                                          # (a folder; the forge account's name)
-        self.assertEqual(built - data - {"LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
+                "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
+                "<old_copy>"}                                                    # old_copy_stays, read above (M267)
+        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
-                                         "systemd_not_now", "lock_unread"},
+                                         "systemd_not_now", "<in_it>"},
                          set(),
                          "a stop line is built from something this test does not check")
 
@@ -15498,6 +19571,20 @@ class Harness(unittest.TestCase):
                     h.place_gitea()
             self.assertNotIn(words, str(cm.exception))
             self.assertIn("WSM_TEST_CACHE", str(cm.exception))
+        # 2026-12-16: with another system stood in, nothing is fetched: real_gitea says so, and fetch_forge, stood in,
+        # fails the test on a forge's file that is not this computer's pinned build
+        other = ("linux", "x86_64") if HOST_SYSTEM[0] == "darwin" else ("darwin", "arm64")
+        with mock.patch.object(mirror, "fetch_forge", fetch_that_stops), \
+                mock.patch.dict(os.environ, {"WSM_TEST_CACHE": cache}):
+            with stood_in_system(other):
+                self.assertIsNone(real_gitea())
+                with self.assertRaises(AssertionError) as cm:
+                    mirror.fetch_forge({"bin": os.path.join(cache, "not-there")})
+                self.assertIn("was tried while " + "/".join(other) + " is stood in", str(cm.exception))
+            self.assertIn(f"a test stands in {'/'.join(other)}, so no fetch was tried", GITEA_MISSING[0])
+            self.assertNotIn(words, GITEA_MISSING[0])
+            self.assertEqual(mirror.system(), HOST_SYSTEM)
+            self.assertIs(mirror.fetch_forge, fetch_that_stops)
 
     def test_a_suite_stopped_part_way_leaves_no_forge_running(self):
         if not real_gitea():
@@ -15566,9 +19653,10 @@ def not_proven_why(r):
     spaces). Else the words why, naming what is still owed. Never decided by words found in the proven line. A
     field that is there and is not text (a list, a number, true) could not be read, and a field that could not be
     read is never taken for "nothing owed": the row is then not proven, and the words say so."""
-    if not r.get("proven"):
-        return "no real machine has proven it yet"
     owed = r.get("proof_owed")
+    if not r.get("proven"):
+        return "no real machine has proven it yet" + (
+            f"; and it owes: {owed.strip()}" if isinstance(owed, str) and owed.strip() else "")
     if owed is None:
         return None
     if not isinstance(owed, str):
@@ -15986,7 +20074,30 @@ def pin_held_wrong(rows, pin):
         elif not r.get("test") and pin != held:
             out.append(f"{k} is not built and the pinned Gitea is {pin}, not {held}: its fault opens with a newer "
                        f"pin. Build {k} first, or pin {held} again.")
+        elif r.get("proof_owed") and pin != held:
+            out.append(f"{k} still owes part ({r['proof_owed']}) and the pinned Gitea is {pin}, not {held}. Settle that "
+                       f"first, or pin {held} again.")
     return out
+
+
+# M272 (G6.48): the session-start hook as 0.1.4 registers it. Not shipped in 0.1.3, which ships no hook (M231,
+# test_G10_18); test_G6_48 runs its command as Claude Code runs a hook.
+SESSION_HOOK_0_1_4 = {
+    "hooks": {
+        "SessionStart": [
+            {
+                "matcher": "startup|resume",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ -n \"$WSM_HOME\" ] || [ -d \"${XDG_DATA_HOME:-$HOME/.local/share}/windstorm-mirror\" ] || [ -d \"$HOME/Library/Application Support/windstorm-mirror\" ] || exit 0; F=\"${CLAUDE_PLUGIN_ROOT}/scripts/mirror.py\"; [ -f \"$F\" ] || exit 0; python3 -I -c \"import sys; sys.exit(sys.version_info < (3, 9))\" </dev/null >/dev/null 2>&1 || exit 0; exec python3 -I \"$F\" session-line",
+                        "timeout": 10
+                    }
+                ]
+            }
+        ]
+    }
+}
 
 
 def hooks_found(root):
@@ -16026,7 +20137,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(macs("test-mac"), [("macos-26", "3.13")])
         self.assertIn("    if: github.event_name != 'pull_request'\n", job["test-mac"])
         self.assertEqual(job["test"].split("steps:", 1)[1], job["test-mac"].split("steps:", 1)[1], "the same steps")
-        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
+        self.assertIn("needs: [test, test-mac, test-windows, test-windows-suite]", job["gate"])
         self.assertIn(f"--expect ${{{{ {pr} && 4 || 5 }}}}", wf)
         self.assertIn(f"group: ${{{{ {pr} && format('pr-{{0}}', github.event.pull_request.number) || "
                       "format('run-{0}', github.run_id) }}", wf)
@@ -16058,10 +20169,9 @@ class Strand(unittest.TestCase):
         test process runs in a home of its own, with git's global config at an empty file and its system config off;
         where git knows GIT_CONFIG_GLOBAL (2.32 and newer), a git call that drops it reads the home's trap and fails,
         and so would the two calls the trap run found."""
-        import pwd
-        own = pwd.getpwuid(os.getuid()).pw_dir
         self.assertEqual(os.environ["HOME"], SUITE_HOME)
-        self.assertNotEqual(os.path.realpath(SUITE_HOME), os.path.realpath(own))
+        self.assertEqual(os.path.expanduser("~"), SUITE_HOME)
+        self.assertNotEqual(os.path.realpath(SUITE_HOME), os.path.realpath(THE_ACCOUNTS_HOME))
         self.assertEqual((os.environ["GIT_CONFIG_GLOBAL"], os.environ["GIT_CONFIG_NOSYSTEM"]), (SUITE_GITCONFIG, "1"))
         self.assertEqual(os.environ["XDG_CONFIG_HOME"], os.path.join(SUITE_HOME, ".config"))
         self.assertEqual(fread(SUITE_GITCONFIG), "")
@@ -16070,7 +20180,7 @@ class Strand(unittest.TestCase):
         read = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, encoding="utf-8", text=True)
         self.assertEqual((read.stdout, read.stderr), ("", ""), "git reads a global config that is not the empty one")
         d = tempfile.mkdtemp(prefix="wsm-t6-")
-        self.addCleanup(shutil.rmtree, d, True)
+        self.addCleanup(take_a_repository_away, d)
         subprocess.run(["git", "-C", d, "init", "-q"], check=True)
         subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
                         "--allow-empty", "-m", "one"], check=True)
@@ -16099,7 +20209,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(named - real - to_build, set(), "the plan names tests that do not exist")
         self.assertEqual(codon_tests - named, set(), "tests with no codon in the plan")
 
-    @plants(1)
+    @plants(2)
     def test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt(self):
         """The maintainer's ruling, 2026-12-11 (row M103): no road reaches upgrade-forge's way back while setup
         installs exactly the pinned Gitea 28.4.0, so the row moved on that condition, and the condition is held
@@ -16109,7 +20219,11 @@ class Strand(unittest.TestCase):
         built = [dict(r, test="test_x") if r["id"] == "M103" else r for r in rows]
         planted_refused("a newer Gitea pin while row M103 is not built", pin_held_wrong(unbuilt, "28.5.0"))
         self.assertEqual(pin_held_wrong(unbuilt, "28.4.0"), [])
-        self.assertEqual(pin_held_wrong(built, "28.5.0"), [], "a built M103 holds no pin")
+        self.assertEqual(pin_held_wrong([{k: x for k, x in r.items() if k != "proof_owed"} for r in built], "28.5.0"), [],
+                         "a built M103 that owes nothing holds no pin")
+        owes = [dict(r, proof_owed="the way back on a full disk") if r["id"] == "M103" else r for r in built]
+        planted_refused("a newer Gitea pin while row M103 still owes part", pin_held_wrong(owes, "28.5.0"))
+        self.assertEqual(pin_held_wrong(owes, "28.4.0"), [])
         self.assertEqual(len(pin_held_wrong([r for r in rows if r["id"] != "M103"], "28.4.0")), 1)
         self.assertEqual(pin_held_wrong(rows, mirror.GITEA_VERSION), [])
 
@@ -16224,11 +20338,259 @@ class Strand(unittest.TestCase):
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
         jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
         job = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
-        for leg in ("test", "test-mac"):
+        for leg in ("test", "test-mac", "test-windows-suite"):
             self.assertIn(f"run: python -I tests/test_mirror.py -v {APART_FLAG}\n", job[leg])
         self.assertIn(f"run: python -I tests/test_mirror.py -v --gate-only {RULE3_GATE}\n", job["rule-3-gate"])
         self.assertNotIn("needs:", job["rule-3-gate"])
-        self.assertEqual(wf.count(APART_FLAG), 2)
+        self.assertEqual(wf.count(APART_FLAG), 3)
+
+    @plants(4)
+    def test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts(self):
+        """M210 (2026-12-03: on GitHub's Windows runner the suite ran to its end with failures and errors from calls
+        that exist only on Linux and macOS). The whole suite runs there as a job of its own. A test that needs
+        the stand-in home, account numbers or a command that runs there says so with one of three fixed reasons, which
+        hold on Windows alone, and is "not run here", never a pass; any other skip, failure or error is refused. The join expects that job's reports by their count, and on a pass
+        says how many reports of each kind it joined, as read from them; a refusal says no such line."""
+        from unittest import mock
+        windows, linux = mock.patch.object(os, "name", "nt"), mock.patch.object(os, "name", "posix")
+
+        class Planted(unittest.TestCase):
+            def case_home(self):
+                with windows:
+                    Home()
+
+            def case_in_a_part(self):
+                for part in (1, 2):
+                    with self.subTest(part=f"a.{part}"), windows:
+                        Home()
+
+            def case_and_a_failure(self):
+                with self.subTest(part=1), windows:
+                    Home()
+                with self.subTest(part=2):
+                    self.fail("planted")
+
+            def case_another_reason(self):
+                raise unittest.SkipTest("not on Windows")
+
+        names = ["case_home", "case_in_a_part", "case_and_a_failure", "case_another_reason"]
+        saved = list(_now_testing)
+        try:
+            r = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0, resultclass=Recorder).run(
+                unittest.TestSuite([Planted(n) for n in names]))
+        finally:
+            _now_testing[:] = saved
+        away = f"skipped: {NO_HOME_HERE}"
+        self.assertEqual(r.outcome, dict(zip(names, (away, away, "failed", "skipped: not on Windows"))))
+        with windows:
+            refused, not_here = gate(r.outcome, names)
+        self.assertEqual(not_here, ["case_home", "case_in_a_part"])
+        self.assertEqual(refused, ["case_and_a_failure: failed", "case_another_reason: skipped: not on Windows"])
+        planted_refused("a failure beside a part that is not run there, and a skip with another reason", refused)
+        with linux:                                        # the same reason on Linux or a Mac is no reason
+            refused, not_here = gate({"case_home": away}, ["case_home"])
+        self.assertEqual((refused, not_here), ([f"case_home: {away} (but that is not so on this machine)"], []))
+        planted_refused("the same reason on another system", refused)
+        for needs, reason in ((needs_account_numbers, NO_NUMBERS_HERE), (needs_a_command_that_runs, STOPS_HERE)):
+            with linux:
+                needs()
+            with windows:
+                with self.assertRaisesRegex(unittest.SkipTest, f"^{re.escape(reason)}$"):
+                    needs()
+                self.assertEqual(gate({"x": f"skipped: {reason}"}, ["x"]), ([], ["x"]))
+            with linux:
+                self.assertEqual(len(gate({"x": f"skipped: {reason}"}, ["x"])[0]), 1)
+        self.assertEqual(skipped_beside({"a": away, "b": away, "c": "passed"}, ["a"]), ["b"])
+        # The join, with planted reports.
+        with tempfile.TemporaryDirectory(prefix="wsm-join-") as d:
+            proofs = sorted((plan_proofs() | row_tests()) - {RULE3_GATE})
+            n = [0]
+            def report(**over):
+                n[0] += 1
+                path = os.path.join(d, f"r{n[0]}.json")
+                with open(path, "w") as f:
+                    json.dump(dict({"system": "linux/x86_64", "python": "3.13.0", "passed": proofs, "refused": [],
+                                    "apart": [RULE3_GATE]}, **over), f)
+                return path
+            there = lambda **o: report(**dict({"system": "windows/amd64", "passed": proofs[:3]}, **o))
+            def joined(*whole):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = join_reports([report(), report(), *whole], 2, 0, 2)
+                said = out.getvalue().splitlines()
+                return rc, [x for x in said if x.startswith("GATE:")], [x for x in said if x.startswith("Joined")]
+            self.assertEqual(joined(there(), there()), (0, [], [
+                "Joined 0 Windows job reports and 2 reports of the whole suite on Windows (2 other jobs)"]))
+            # As the workflow joins them: two Windows job reports and two of the whole suite there, beside the legs.
+            win = lambda **o: report(**dict(dict(system="windows/x86_64", python="3.9.13", passed=list(WINDOWS_JOB),
+                                                 windows_job=list(WINDOWS_JOB)), **o))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = join_reports([report() for _ in range(5)] + [win(), win(python="3.13.17"), there(), there()], 5, 2, 2)
+            self.assertEqual((rc, out.getvalue().splitlines()[-1]),
+                             (0, "Joined 2 Windows job reports and 2 reports of the whole suite on Windows (5 other jobs)"))
+            for case, whole, word in (("one report of the whole suite on Windows where two are named", [there()],
+                                       "GATE: 1 reports of the whole suite on Windows, 2 expected"),
+                                      ("a report from Windows with a test refused there", [there(), there(refused=["x: failed"])],
+                                       "GATE: x: failed")):
+                rc, lines, said = joined(*whole)
+                self.assertEqual((rc, lines, said), (1, [word], []), case)
+                planted_refused(case, lines)
+        # The workflow: on every event, both Pythons, its reports under names of their own, and the join waits for it.
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        jobs = re.split(r"^  (?=[a-z0-9-]+:\n)", wf.split("\njobs:\n", 1)[1], flags=re.M)
+        job = {j.split(":", 1)[0]: j for j in jobs if j.strip()}
+        mine = job["test-windows-suite"]
+        self.assertEqual(re.findall(r'\{os: (windows-[0-9]+), python: "([0-9.]+)"\}', mine),
+                         [("windows-2025", "3.9"), ("windows-2025", "3.13")])
+        self.assertNotIn("if:", mine.split("steps:")[0])
+        self.assertIn("name: report-suite-${{ matrix.os }}-${{ matrix.python }}", mine)
+        self.assertNotIn("WSM_REQUIRE_GITEA", mine)
+        self.assertIn(" --windows-suite 2 ", job["gate"])
+
+    def test_T11_the_gate_limit_ends_the_whole_tree(self):
+        """M229: the gate's own limit, on every system the gate runs on. The real gate is started on this same test, which
+        then plays the suite that hangs: it leaves processes running and waits. At the limit the gate fails with words
+        that name the limit, and nothing of what was left runs: not a process whose own parent has ended, not one in a
+        session of its own, not one that does not end when asked. Told to stop, the gate ends the same tree."""
+        plant = os.environ.get("WSM_T11_PLANT")
+        if plant:
+            self._hang_like_a_suite(plant)
+        posix = os.name == "posix"
+        name = "test_T11_the_gate_limit_ends_the_whole_tree"
+        base = {k: v for k, v in os.environ.items() if k not in (GATE_INSIDE, GATE_LIMIT, "WSM_TEST_REPORT", "WSM_OUTCOME")}
+        cmd = [sys.executable, "-I", os.path.abspath(__file__), "--gate-only", name]
+        left = ["orphan", "own-session", "own-session-orphan"] if posix else ["orphan", "child"]
+
+        def trial(seconds, stop=None):
+            """The gate with that limit, told to stop by `stop` once the plants run. None: the limit came before they did."""
+            with tempfile.TemporaryDirectory(prefix="wsm-limit-") as d:
+                said, own = os.path.join(d, "said"), os.path.join(d, "tmp")
+                os.mkdir(own)       # a suite Windows ends cannot take its own home away (seen 2026-12-13): it lies in here
+                planted = lambda names: {f: int(fread(os.path.join(d, f))) for f in names if os.path.exists(os.path.join(d, f))}
+                began = time.monotonic()
+                try:
+                    with open(said, "w") as fh:
+                        pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
+                                              env=dict(base, WSM_T11_PLANT=d, TMPDIR=own, TEMP=own, TMP=own,
+                                                       **{GATE_LIMIT: repr(seconds / 60)}))
+                    while stop and pr.poll() is None and not os.path.exists(os.path.join(d, "ready")):
+                        time.sleep(0.1)
+                    if stop:
+                        pr.send_signal(stop)
+                    try:
+                        code = pr.wait(90 if stop else seconds + 90)
+                    except subprocess.TimeoutExpired:
+                        pr.kill()
+                        pr.wait(30)
+                        self.fail(f"the gate did not end {'when told to stop' if stop else f'within its limit of {seconds} s'}:\n{fread(said)[-2000:]}")
+                    took, words = time.monotonic() - began, fread(said)
+                    pids = planted(left)
+                    if not os.path.exists(os.path.join(d, "ready")):
+                        self.assertIsNone(stop, words[-2000:])
+                        return None
+                    self.assertEqual(sorted(pids), sorted(left), words[-2000:])
+                    end = time.monotonic() + 10
+                    while time.monotonic() < end and any(mirror.process_state(p)[0] != "gone" for p in pids.values()):
+                        time.sleep(0.2)
+                    self.assertEqual({f: mirror.process_state(p)[0] for f, p in pids.items()}, dict.fromkeys(left, "gone"),
+                                     words[-2000:])
+                    return code, took, words
+                finally:
+                    for f in ["suite"] + left:     # its own plants, by exact pid, if the gate left one (end_planted)
+                        try:
+                            pid, start = int(fread(os.path.join(d, f))), fread(os.path.join(d, f + ".start")).strip()
+                        except (OSError, ValueError):
+                            continue
+                        said = end_planted(pid, start)
+                        if said:
+                            sys.stderr.write(f"T11's cleanup, {f}: {said}\n")
+
+        for seconds in (8, 40, 160):                              # a slow machine may need more than the first to begin
+            got = trial(seconds)
+            if got:
+                break
+        self.assertTrue(got, "the planted suite never began")
+        code, took, words = got
+        self.assertEqual(code, 1, words[-2000:])
+        self.assertGreaterEqual(took, seconds, "it ended before its limit")
+        self.assertIn(f"GATE: the suite did not end within the gate's limit of {seconds / 60:g} minutes ({GATE_LIMIT})", words)
+        if posix:
+            self.assertRegex(words, r"GATE: [0-9]+ processes of the suite were asked to end, and none of them runs\.")
+            code, took, words = trial(600, signal.SIGTERM)
+            self.assertEqual(code, 128 + signal.SIGTERM, words[-2000:])
+            self.assertIn("GATE: the gate was told to stop (signal 15)", words)
+        for wrong in ("0", "-1", "nan", "inf", "soon"):
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", text=True, timeout=120,
+                               env=dict(base, **{GATE_LIMIT: wrong}))
+            self.assertEqual((r.returncode, r.stdout), (2, ""), wrong)
+            self.assertIn(f"GATE: {GATE_LIMIT} is {wrong!r}, and it must be a number of minutes above 0.", r.stderr)
+        # What the gate's child gives is the gate's own code, and the workflow leaves the limit as it is.
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertNotIn(GATE_INSIDE, wf)
+        self.assertNotIn(GATE_LIMIT, wf)
+
+    def test_T11_the_cleanup_ends_only_a_plant_it_can_show_is_its_own(self):
+        """T11's cleanup (seen 2026-12-16 on GitHub's Windows runner: its end of a planted number was refused,
+        "Access is denied", and that error hid the trial's own result): a planted process is ended only where the
+        system says it runs with no mark of another account and its start time is the one it wrote when planted. A
+        number another account holds, a start time not the planted one, or no start time (a Mac, Windows) ends
+        nothing and is said; a refused end is said, never raised. The system, the start time and the end are stand-ins."""
+        ended = []
+        end = lambda pid, sig: ended.append(pid)
+        runs, other = (lambda pid: ("runs", "")), (lambda pid: ("runs", mirror.OTHERS))
+        at = lambda when: (lambda pid: when)
+        for state, start, now, left in ((other, "4711", "4711", "the system says runs"),
+                                        (runs, "4711", "9000", "cannot be shown to be the one planted"),
+                                        (runs, "", None, "cannot be shown to be the one planted"),
+                                        (lambda pid: ("could not be read", "no answer"), "4711", "4711",
+                                         "the system says could not be read (no answer)")):
+            said = end_planted(321, start, state=state, started=at(now), kill=end)
+            self.assertIn(left, said or "")
+            self.assertEqual(ended, [], said)
+        self.assertIsNone(end_planted(321, "4711", state=lambda pid: ("gone", ""), started=at("4711"), kill=end))
+        self.assertEqual(ended, [])
+        self.assertIsNone(end_planted(321, "4711", state=runs, started=at("4711"), kill=end))
+        self.assertEqual(ended, [321])
+
+        def refused(pid, sig):
+            raise PermissionError(13, "Access is denied")
+        self.assertIn("could not be ended: [Errno 13] Access is denied",
+                      end_planted(321, "4711", state=runs, started=at("4711"), kill=refused))
+
+    def _hang_like_a_suite(self, plant):
+        """T11's planted suite: it runs inside the gate that T11 started, and never passes."""
+        stay = ("import os, signal, sys, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "f = sys.argv[1]\n"
+                "try:\n"
+                "    s = open('/proc/self/stat', 'rb').read().decode('ascii', 'replace')\n"
+                "    s = s[s.rindex(')') + 2:].split()[19]\n"
+                "except (OSError, ValueError, IndexError):\n"
+                "    s = ''\n"
+                "open(f + '.start', 'w').write(s)\n"
+                "open(f + '.new', 'w').write(str(os.getpid()))\n"
+                "os.replace(f + '.new', f)\n"
+                "time.sleep(900)\n")
+        leave = "import subprocess, sys; subprocess.Popen(sys.argv[2:], start_new_session=sys.argv[1] == 'own')"
+        quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stays = lambda f: [sys.executable, "-I", "-c", stay, os.path.join(plant, f)]
+        subprocess.run([sys.executable, "-I", "-c", leave, "same", *stays("orphan")], timeout=60, **quiet)
+        plants = ["orphan"]
+        if os.name == "posix":
+            subprocess.run([sys.executable, "-I", "-c", leave, "own", *stays("own-session-orphan")], timeout=60, **quiet)
+            subprocess.Popen(stays("own-session"), start_new_session=True, env={"PATH": os.defpath}, **quiet)
+            plants += ["own-session-orphan", "own-session"]
+        else:
+            subprocess.Popen(stays("child"), **quiet)
+            plants += ["child"]
+        while not all(os.path.exists(os.path.join(plant, f)) for f in plants):
+            time.sleep(0.05)
+        for f, text in (("suite.start", proc_start(os.getpid()) or ""), ("suite", str(os.getpid())), ("ready", "")):
+            with open(os.path.join(plant, f), "w") as fh:
+                fh.write(text)
+        time.sleep(900)
+        self.fail("the planted suite was never ended")
 
     @plants(5)
     def test_T12_the_windows_job_is_counted_test_by_test_in_the_join(self):
@@ -16261,15 +20623,17 @@ class Strand(unittest.TestCase):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     rc = join_reports(paths, 2, windows)
-                return rc, [x for x in out.getvalue().splitlines() if x.startswith("GATE:")]
+                said = out.getvalue().splitlines()
+                return rc, [x for x in said if x.startswith("GATE:")], [x for x in said if x.startswith("Joined")]
             legs = [report(), report()]
-            self.assertEqual(joined(legs + [win(), win(python="3.13.1")], 2), (0, []))
+            self.assertEqual(joined(legs + [win(), win(python="3.13.1")], 2), (0, [], [
+                "Joined 2 Windows job reports and 0 reports of the whole suite on Windows (2 other jobs)"]))
             for case, wins in (("a Windows report without a named test's pass", [win(), win(passed=[])]),
                                ("one Windows report where two are named", [win()]),
                                ("a Windows report from another system", [win(), win(system="linux/x86_64")]),
                                ("a Windows report that ran other tests", [win(), win(windows_job=["test_T3_a_commits_checks_run_once"])])):
-                rc, gate_lines = joined(legs + wins, 2)
-                self.assertEqual(rc, 1, case)
+                rc, gate_lines, said = joined(legs + wins, 2)
+                self.assertEqual((rc, said), (1, []), case)
                 planted_refused(case, gate_lines)
         # The flag takes nothing else.
         r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), WINDOWS_FLAG, "G1"],
@@ -16286,8 +20650,8 @@ class Strand(unittest.TestCase):
         self.assertNotIn("if:", job["test-windows"].split("steps:")[0], "the Windows job runs on every event")
         self.assertIn(f"run: python -I tests/test_mirror.py -v {WINDOWS_FLAG}\n", job["test-windows"])
         self.assertIn("name: report-${{ matrix.os }}-${{ matrix.python }}", job["test-windows"])
-        self.assertIn("needs: [test, test-mac, test-windows]", job["gate"])
-        self.assertIn(f" --windows {len(legs_)} reports/*/report.json", job["gate"])
+        self.assertIn("needs: [test, test-mac, test-windows, test-windows-suite]", job["gate"])
+        self.assertIn(f" --windows {len(legs_)} --windows-suite 2 reports/*/report.json", job["gate"])
 
     def test_T14_status_hands_where_its_time_goes_only_to_the_suites_clock(self):
         """T14 (row M243): status took 35 s a call on GitHub's macOS runner, and the call is not yet named. Status
@@ -16329,6 +20693,7 @@ class Strand(unittest.TestCase):
         In a throwaway copy of the suite with every test timed (its floor at 0 s), one proof is planted to fail: its
         TIMING line is written to the job's log, and the gate refuses it, and so does the join of the report that
         run writes. Left as it is, the same copy passes with its line. The lines go to stderr only."""
+        needs_a_home()                                    # the test it plants in makes one
         name = "test_G1_6_on_a_mac_it_comes_back_by_itself_only_with_the_systems_own_login"
         src = fread(os.path.abspath(__file__))
         head = f"    def {name}(self):\n"
@@ -16465,6 +20830,7 @@ class Strand(unittest.TestCase):
     def test_the_gate_refuses_every_way_a_test_can_hide(self):
         """M19: one real test, hidden each way a sister skill found, in a throwaway copy of the suite. The gate
         (`--gate-only`) must refuse each one, and accept the copy left as it is."""
+        needs_a_home()                                    # the test it hides makes one
         name = "test_G1_6_on_a_mac_it_comes_back_by_itself_only_with_the_systems_own_login"
         src = fread(os.path.abspath(__file__))
         head = f"    def {name}(self):\n"
@@ -16590,7 +20956,12 @@ def _no_lfs_here():
     return not os.environ.get("WSM_REQUIRE_GITEA") and not mirror.has_git_lfs()
 
 
-HONEST_SKIPS = {"no real pinned Gitea for this system": _no_gitea_here, "no git lfs here": _no_lfs_here}
+def _no_home_here():
+    return os.name == "nt"
+
+
+HONEST_SKIPS = {"no real pinned Gitea for this system": _no_gitea_here, "no git lfs here": _no_lfs_here,
+                NO_HOME_HERE: _no_home_here, NO_NUMBERS_HERE: _no_home_here, STOPS_HERE: _no_home_here}
 
 
 def collected_tests():
@@ -16657,6 +21028,7 @@ class Recorder(unittest.TextTestResult):
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
+        test = getattr(test, "test_case", test)       # a skip inside a subTest comes as that part of its test
         method = getattr(test, getattr(test, "_testMethodName", ""), None)
         marked = getattr(method, "__unittest_skip__", False) or getattr(type(test), "__unittest_skip__", False)
         self._set(test, "skip-marked: " + reason if marked else "skipped: " + reason)
@@ -16700,6 +21072,11 @@ def gate(outcome, proofs):
     return refused, not_here
 
 
+def skipped_beside(outcome, proofs):
+    """The tests the runner skipped that no plan or row names: the gate judges only the proofs, so it says these."""
+    return sorted(n for n, o in outcome.items() if n not in proofs and o.startswith("skip"))
+
+
 def row_tests():
     """Every built row's test (rule 4): the gate counts it as a proof like the plan's own."""
     rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
@@ -16711,6 +21088,7 @@ def row_tests():
 RULE3_GATE = "test_PROMISES_a_row_with_a_stand_in_is_proven_before_its_tag"
 # M228: the tests that hold a refusal with planted cases (rows M19, M40, M45, M56, M57, M75, M117, M130 and M131)
 PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
+                 "test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts",
                  "test_G10_10_public_text_names_roles_never_our_own_labels",
                  "test_G10_12_a_ruling_says_whose_word_it_was_by_role",
                  "test_G10_13_our_own_catalog_entry_is_pinned_once_a_version_is_released",
@@ -16725,23 +21103,30 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
                  "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
                  "test_T13_a_timing_line_is_never_counted_as_a_pass",
-                 "test_T7_a_proven_line_that_still_owes_part_is_not_proof")
+                 "test_T7_a_proven_line_that_still_owes_part_is_not_proof",
+                 "test_G1_24_every_service_manager_call_in_the_source_has_the_skills_own_limit")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
-# from every Windows report by name. The rest of the suite does not run on Windows yet.
+# from every Windows report by name. The whole suite runs on Windows in a job of its own (T16).
 WINDOWS_FLAG = "--windows-job"
 WINDOWS_JOB = ("test_G1_28_on_windows_every_command_first_says_what_is_not_there_yet",
                "test_G1_28_on_windows_the_streams_are_utf8_before_the_first_act_stop",
                "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
-               "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone")
+               "test_G6_39_every_line_ends_with_its_own_code_when_the_reader_has_gone",
+               "test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers",
+               "test_G1_28_on_windows_the_py_lines_reach_the_stop_on_the_jobs_own_python",
+               "test_T11_the_gate_limit_ends_the_whole_tree",
+               "test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts")
 
 
-def join_reports(paths, expect, windows=0):
+def join_reports(paths, expect, windows=0, windows_suite=0):
     every = [jload(p) for p in paths]
-    reports = [r for r in every if not r.get("windows_job")]
+    on_windows = lambda r: str(r.get("system", "")).startswith("windows/")
     wins = [r for r in every if r.get("windows_job")]
+    whole = [r for r in every if not r.get("windows_job") and on_windows(r)]          # T16: the whole suite there
+    reports = [r for r in every if not r.get("windows_job") and not on_windows(r)]
     proofs = plan_proofs() | row_tests()
-    if reports and all(r.get("apart") == [RULE3_GATE] for r in reports):
+    if reports and all(r.get("apart") == [RULE3_GATE] for r in reports + whole):
         proofs -= {RULE3_GATE}                        # judged in its own job, never by the legs
     passed = set().union(*(set(r["passed"]) for r in every)) if every else set()
     refused = [x for r in every for x in r["refused"]]
@@ -16749,9 +21134,11 @@ def join_reports(paths, expect, windows=0):
         refused.append(f"{len(reports)} job reports, {expect} expected")
     if len(wins) != windows:                          # T12: each Windows job, by name
         refused.append(f"{len(wins)} Windows job reports, {windows} expected")
+    if len(whole) != windows_suite:                   # T16
+        refused.append(f"{len(whole)} reports of the whole suite on Windows, {windows_suite} expected")
     for r in wins:
         where = f"{r.get('system')}, Python {r.get('python')}"
-        if not str(r.get("system", "")).startswith("windows/"):
+        if not on_windows(r):
             refused.append(f"a Windows job report from another system ({where})")
         if sorted(r.get("windows_job") or []) != sorted(WINDOWS_JOB):
             refused.append(f"a Windows job report that ran other tests than the ones named for it ({where})")
@@ -16760,6 +21147,9 @@ def join_reports(paths, expect, windows=0):
     for x in refused:
         print("GATE:", x)
     print(f"{len(proofs & passed)} of {len(proofs)} proofs passed on at least one of {len(reports)} jobs")
+    if not refused:                                   # what it counted, as read from the reports, never the flags
+        print(f"Joined {len(wins)} Windows job reports and {len(whole)} reports of the whole suite on Windows"
+              f" ({len(reports)} other jobs)")
     return 1 if refused else 0
 
 
@@ -16786,11 +21176,10 @@ def main(argv):
     verbosity = 2 if "-v" in argv else 1
     args = [a for a in argv if a != "-v"]
     if args[:1] == ["--join"]:
-        expect = int(args[args.index("--expect") + 1]) if "--expect" in args else 0
-        windows = int(args[args.index("--windows") + 1]) if "--windows" in args else 0
-        files = [a for i, a in enumerate(args[1:], 1)
-                 if a not in ("--expect", "--windows") and args[i - 1] not in ("--expect", "--windows")]
-        return join_reports(files, expect, windows)
+        counts = ("--expect", "--windows", "--windows-suite")
+        given = [int(args[args.index(c) + 1]) if c in args else 0 for c in counts]
+        files = [a for i, a in enumerate(args[1:], 1) if a not in counts and args[i - 1] not in counts]
+        return join_reports(files, *given)
     me = sys.modules[__name__]
     if WINDOWS_FLAG in args:
         if args != [WINDOWS_FLAG]:
@@ -16840,12 +21229,16 @@ def main(argv):
         print("GATE:", x)
     if not_here:
         print(f"Not run here ({len(not_here)}), each must pass on a CI job: " + ", ".join(not_here))
+    beside = [] if gate_only else skipped_beside(result.outcome, plan_proofs() | row_tests())
+    if beside:
+        print(f"Skipped, and no proof the gate counts ({len(beside)}): " + ", ".join(beside))
     report = os.environ.get("WSM_TEST_REPORT")
     if report:
         with open(report, "w", encoding="utf-8") as f:
             json.dump({"system": "/".join(mirror.system()), "python": sys.version.split()[0],
                        "passed": sorted(n for n, o in result.outcome.items() if o == "passed"),
-                       "not_run_here": not_here, "refused": refused, "apart": [RULE3_GATE] if apart else []},
+                       "not_run_here": not_here, "skipped_beside": beside, "refused": refused,
+                       "apart": [RULE3_GATE] if apart else []},
                       f, indent=1)
     return 0 if result.wasSuccessful() and not refused else 1
 
