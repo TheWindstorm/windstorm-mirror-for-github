@@ -8270,6 +8270,10 @@ class G6(unittest.TestCase):
         stack.callback(setattr, mirror, "FIRST_START_WAIT", mirror.FIRST_START_WAIT)
         if not real_gitea() and os.environ.get("WSM_REQUIRE_GITEA"):     # this computer's own build, before a
             raise AssertionError(gitea_required_words())                 # system is stood in
+        # (d)'s backup file, made on this computer's own system before Linux is stood in: its backup reads who holds
+        # the forge's port the way this system does (on a Mac, Linux's /proc tables are not there; seen 2026-12-16
+        # on GitHub's macOS runner: "Who holds the forge's port ... could not be read", and no backup was made)
+        backup = backup_of_one_copy(self)
         stack.enter_context(stood_in_system(("linux", "x86_64")))
         # (a) setup, the forge's start failing again and again: did not start, systemd's words, the left line, 1;
         # and the run after it the same. The wait ends at the first read that says so, not at its end.
@@ -8369,8 +8373,7 @@ class G6(unittest.TestCase):
                 h.forge_read = key
                 self.assertEqual(mirror.forge_service_read(mirror.paths())[0], answer, key)
             self.assertTrue(h.kws and all(k.get("timeout") == mirror.BUS_WAIT for k in h.kws), h.kws)
-        # (d) setup --from, the forge's start failing: did not start, the left line, 1
-        backup = backup_of_one_copy(self)
+        # (d) setup --from, the forge's start failing: did not start, the left line, 1 (its backup file is made above)
         mirror.SETUP_WAIT = 0
         with Home(linger="yes") as h:
             h.place_gitea()
