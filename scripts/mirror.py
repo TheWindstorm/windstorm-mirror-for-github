@@ -2302,13 +2302,17 @@ def next_sync():
             return "", "the sync timer is not loaded"
         m = re.search(r"run interval = (\d+) seconds", out.stdout)
         return (f"every {int(m.group(1)) // 60} min (launchd keeps no next-run time)" if m else "loaded"), ""
-    out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p", "NextElapseUSecRealtime",
-               "-p", "NextElapseUSecMonotonic"])
+    try:                                        # M331 (G1.24): the skill's own limit, past it "could not be read"
+        out = run(["systemctl", "--user", "show", SYNC_UNIT + ".timer", "-p", "ActiveState", "-p",
+                   "NextElapseUSecRealtime", "-p", "NextElapseUSecMonotonic"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "", (f"the sync timer could not be read: systemctl --user show did not answer in {BUS_WAIT} s. "
+                    + read_back_step("sync", "unread", "status"))
     vals = dict(line.split("=", 1) for line in lines_of(out.stdout) if "=" in line)
     if out.returncode != 0 or "ActiveState" not in vals:     # M94 (G6.41): no answer is not "not running"
         said = last_line(out.stderr)
         return "", (f"the sync timer could not be read: systemctl --user show answered code {out.returncode}"
-                    + (f" ({said})" if said else ""))
+                    + (f" ({said})" if said else "") + ". " + read_back_step("sync", "unread", "status"))
     if vals.get("ActiveState") != "active":
         return "", "the sync timer is not running"
     nxt = vals.get("NextElapseUSecRealtime", "").strip()
@@ -2343,7 +2347,10 @@ def linger_state():
 def linger_read():
     """This account's systemd lingering, three answers: ('yes', ''), ('no', ''), or ('unknown', what loginctl
     answered)."""
-    out = run(["loginctl", "show-user", getpass.getuser(), "-p", "Linger"])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["loginctl", "show-user", getpass.getuser(), "-p", "Linger"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unknown", f"loginctl did not answer in {BUS_WAIT} s"
     if out.returncode != 0:
         said = [x.strip() for x in shown_lines(out.stderr or "")]
         return "unknown", f"code {out.returncode}" + (f": {said[0]}" if said else "")
@@ -2701,16 +2708,21 @@ RESOLVER_WAIT = 5
 def mac_screen_read():
     """M143 (G1.16), M244 (G5.4): True on a Mac whose account's own domain answers LAUNCHD_NO_SCREEN to `launchctl
     print gui/<uid>` (seen with no session at the screen: 2026-11-24 on macOS 13.7.8, 2026-11-25 on macOS 27.2.1);
-    False for any other answer, and off a Mac, where nothing is read. A print that runs past LAUNCHCTL_WAIT is the
-    third answer: the words that say it could not be read, with the call named."""
+    False for code 0, and off a Mac, where nothing is read. A print that runs past LAUNCHCTL_WAIT, or that answers
+    any other code, is the third answer (M331: an error is never taken for a session): the words that say it could
+    not be read, with the call named and its code."""
     if system()[0] != "darwin":
         return False
     call = ["launchctl", "print", f"gui/{os.getuid()}"]
     try:
-        return run(call, timeout=LAUNCHCTL_WAIT).returncode == LAUNCHD_NO_SCREEN
+        code = run(call, timeout=LAUNCHCTL_WAIT).returncode
     except subprocess.TimeoutExpired:
         return (f"whether this account has a session at this Mac's screen could not be read: {' '.join(call)} did "
                 f"not answer in {LAUNCHCTL_WAIT} s")
+    if code in (0, LAUNCHD_NO_SCREEN):
+        return code == LAUNCHD_NO_SCREEN
+    return (f"whether this account has a session at this Mac's screen could not be read: {' '.join(call)} answered "
+            f"code {code}")
 
 
 def mac_no_screen():
@@ -2738,19 +2750,31 @@ def launchd_off(p, label):
     unloaded): take the job off and read it gone. 'gone' when `launchctl print` answers 113 (the family's rule 24),
     'there' when it still names the job at LAUNCHD_WAIT, 'unread' when it answered neither; with the seconds waited
     and the last code. The wait is written in the forge's own log folder, launchd.log, when that folder is there.
-    The account's domain is read first: answered LAUNCHD_NO_SCREEN, the job is gone with no wait (0 reads)."""
+    The account's domain is read first: answered LAUNCHD_NO_SCREEN, the job is gone with no wait (0 reads). Any other
+    answer of the domain, an error or no answer among them, takes the road code 0 takes (the bootout asked for, then
+    "gone" only from the job's own 113), so an unread domain is never taken for a yes here (read 2026-12-16, M331)."""
     job = f"gui/{os.getuid()}/{label}"
     start, reads = time.monotonic(), 0
-    if run(["launchctl", "print", f"gui/{os.getuid()}"]).returncode == LAUNCHD_NO_SCREEN:
+    try:                                        # M331 (G1.24): the skill's own limit; unread, it is not "no screen"
+        domain = run(["launchctl", "print", f"gui/{os.getuid()}"], timeout=BUS_WAIT).returncode
+    except subprocess.TimeoutExpired:
+        domain = None
+    if domain == LAUNCHD_NO_SCREEN:
         answer, code = "gone", LAUNCHD_NO_SCREEN        # no domain at the screen: nothing of this account is loaded
     else:
         run(["launchctl", "bootout", job])
         answer = None
     while answer is None:
-        out = run(["launchctl", "print", job])
+        # M331 (G1.24): each read is given BUS_WAIT at most and never past the loop's own end (LAUNCHD_WAIT); a read
+        # that does not answer is "unread" (code None), never "gone"
+        try:
+            out = run(["launchctl", "print", job],
+                      timeout=max(1, min(BUS_WAIT, LAUNCHD_WAIT - (time.monotonic() - start))))
+            code = out.returncode
+            answer = "gone" if code == 113 else ("there" if code == 0 and out.stdout.strip() else "unread")
+        except subprocess.TimeoutExpired:
+            code, answer = None, "unread"
         reads += 1
-        code = out.returncode
-        answer = "gone" if code == 113 else ("there" if code == 0 and out.stdout.strip() else "unread")
         if answer != "gone" and time.monotonic() - start < LAUNCHD_WAIT:
             answer = None
             time.sleep(0.2)
@@ -2760,7 +2784,7 @@ def launchd_off(p, label):
         try:
             with open(os.path.join(log, "launchd.log"), "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {label}: {answer} after "
-                        f"{waited:.1f} s, {reads} read(s), last code {code}"
+                        f"{waited:.1f} s, {reads} read(s), last code {'none (no answer)' if code is None else code}"
                         f"{' (no domain at the screen)' if reads == 0 else ''}\n")
         except OSError:
             pass
@@ -2772,7 +2796,8 @@ def launchd_not_off(label_words, answer, waited, code, again):
     if answer == "there":
         return (f"launchd still had {label_words} {waited:.0f} s after it was told to take it off, so it was not "
                 f"loaded again. Run {again} again in a minute, and if it stops here again, run status")
-    return (f"whether launchd let go of {label_words} could not be read (launchctl print answered code {code}), so "
+    how = f"answered code {code}" if code is not None else f"did not answer in {BUS_WAIT} s"     # M331
+    return (f"whether launchd let go of {label_words} could not be read (launchctl print {how}), so "
             f"it was not loaded again. Run {again} again, and if it stops here again, run status")
 
 
@@ -2813,7 +2838,10 @@ def wants_link(p, unit):
 
 def unit_state(unit):
     """One unit's ActiveState as systemd reads it now: (state, '') or (None, what systemctl answered)."""
-    out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return None, f"no answer in {BUS_WAIT} s"
     state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
     if out.returncode != 0 or not state:
         said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
@@ -2823,7 +2851,10 @@ def unit_state(unit):
 
 def unit_main(unit):
     """One unit's main process as systemd reads it now (its MainPID), or 0: none, or it could not be read."""
-    out = run(["systemctl", "--user", "show", unit, "-p", "MainPID"])
+    try:                                        # M331 (G1.24): the skill's own limit; past it, 0 (not read)
+        out = run(["systemctl", "--user", "show", unit, "-p", "MainPID"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return 0
     pid = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("MainPID", "").strip()
     return int(pid) if out.returncode == 0 and pid.isdecimal() else 0
 
@@ -2832,7 +2863,10 @@ def kept_up_by(unit):
     """M253: the units systemd names as keeping this one up (UpheldBy: another unit's Upholds= line, which starts it
     again after every stop) and that run now; a systemd that has no such property (before 249) names none, and so
     does a read that fails. Nothing is said of what is not named."""
-    out = run(["systemctl", "--user", "show", unit, "-p", "UpheldBy"])
+    try:                                        # M331 (G1.24): the skill's own limit; past it, none named
+        out = run(["systemctl", "--user", "show", unit, "-p", "UpheldBy"], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return []
     names = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("UpheldBy", "").split()
     return [x for x in names if out.returncode == 0 and re.fullmatch(r"[A-Za-z0-9:_.][A-Za-z0-9:_.\\@-]*", x)
             and unit_state(x)[0] not in (None, "inactive", "failed")]
@@ -2911,7 +2945,11 @@ def systemd_off(p, only=None):
         unit = SERVICE if suffix is None else SYNC_UNIT + suffix
         start = time.monotonic()
         while True:
-            out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"])
+            try:                                # M331 (G1.24): the skill's own limit, past it "could not be read"
+                out = run(["systemctl", "--user", "show", unit, "-p", "ActiveState"], timeout=BUS_WAIT)
+            except subprocess.TimeoutExpired:
+                seen.append((words, "unread", time.monotonic() - start, f"no answer in {BUS_WAIT} s"))
+                break
             state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
             if out.returncode != 0 or not state:
                 said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
@@ -2970,7 +3008,10 @@ def unit_enabled(unit):
     (the maintainer's ruling of 11-26: RECORDED on systemd 255, a stock Ubuntu 24.04 guest, log sha256
     85971716290afec1, "not-found" with code 4 for a running unit whose file is at mode 000, loaded or not, while
     its link stands; "static" for the sync's service, which has no install section)."""
-    out = run(["systemctl", "--user", "is-enabled", unit])
+    try:                                        # M331 (G1.24): the skill's own limit
+        out = run(["systemctl", "--user", "is-enabled", unit], timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return None, f"systemctl --user did not answer in {BUS_WAIT} s"
     word = (lines_of(out.stdout) or [""])[0].strip()
     if word == "enabled":
         return "on", word
@@ -3057,8 +3098,18 @@ def install_service(p, restart=False):
         uid = str(os.getuid())
         # G1.16 (M58): a launch agent loads only into a login session at the screen. Over ssh into an account that
         # is not logged in there, nothing can start: said in the person's words, never launchctl's.
-        if run(["launchctl", "print", f"gui/{uid}"]).returncode != 0:
+        try:                                    # M331 (G1.24): the skill's own limit; unread is not "no session"
+            session = run(["launchctl", "print", f"gui/{uid}"], timeout=BUS_WAIT).returncode
+        except subprocess.TimeoutExpired:
+            return False, (f"whether this account is logged in at this Mac's screen could not be read (launchctl print "
+                           f"did not answer in {BUS_WAIT} s), so the forge was not started. Run setup again; if it "
+                           "stops here again, run status")
+        if session == LAUNCHD_NO_SCREEN:        # M331: only the code seen for no session (13.7.8, 27.2.1) says so
             return False, MAC_NO_SESSION
+        if session != 0:                        # M331: any other code is "could not be read", with the code
+            return False, (f"whether this account is logged in at this Mac's screen could not be read (launchctl print "
+                           f"answered code {session}), so the forge was not started. Run setup again; if it stops "
+                           "here again, run status")
         out, words = launchd_load(p, LAUNCHD_LABEL, p["plist"])         # G1.17: setup again, while the forge runs
         if out is None:
             return False, words
@@ -4750,7 +4801,10 @@ def still_running(p):
                 "uninstall can go on." if on else "launchd holds no job of the skill's.")
     on = []
     for u, w in ((SERVICE, "the forge's service"), (SYNC_UNIT + ".timer", "the sync's timer")):
-        out = run(["systemctl", "--user", "show", u, "-p", "ActiveState"])
+        try:                                    # M331 (G1.24): the skill's own limit
+            out = run(["systemctl", "--user", "show", u, "-p", "ActiveState"], timeout=BUS_WAIT)
+        except subprocess.TimeoutExpired:
+            return "What systemd runs of the skill's could not be read, so it may still run."
         state = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x).get("ActiveState", "").strip()
         if out.returncode != 0 or not state:
             return "What systemd runs of the skill's could not be read, so it may still run."
@@ -5690,10 +5744,14 @@ def service_plan(p):
     if plugin_place(__file__)[0]:
         plan.append("let the syncs follow the plugin: once Claude Code holds a newer release of it, the next timed sync "
                     "puts that release in the copy's place by itself, and status says so")
-    if system()[0] == "darwin" and mac_no_screen():                    # M143: a step that works there
+    screen = mac_screen_read()
+    if system()[0] == "darwin" and screen is True:                     # M143: a step that works there
         plan.append("install the forge as your own service (a launch agent), which cannot start now: this account is "
                     "not logged in at this Mac's screen, and on a Mac the forge starts only in a login session at the "
                     "screen. Setup would stop there; log in to this account at this Mac's screen, then run setup")
+    elif system()[0] == "darwin" and isinstance(screen, str):         # M331: unread is not a session
+        plan.append(f"install the forge as your own service (a launch agent) and start it; {screen}, so setup may "
+                    "stop there: run status")
     elif system()[0] == "darwin":
         plan.append("install the forge as your own service (a launch agent) and start it")
     else:

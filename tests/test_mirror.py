@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for Windstorm Mirror for GitHub. Standard library only: python3 tests/test_mirror.py -v"""
+import ast
 import atexit
 import contextlib
 import errno
@@ -2620,7 +2621,9 @@ class G1(unittest.TestCase):
         read with no session, seen on macOS 13.7.8 and 27.2.1) changes a line: the dry run says the forge cannot start
         now, why, and the step; status's forge line says the cause and a step that works there, in both states (setup
         not finished: log in, then setup again; both jobs' files in place: the login, then status again), and its
-        timer and first-copy lines name no step that cannot work. Any other answer leaves every line as it was."""
+        timer and first-copy lines name no step that cannot work. An answer of 0 leaves every line as it was; any
+        other code (M331, the owner's ruling of 2026-12-16: an error is never taken for a session) leaves them as they
+        were too, and adds that the read could not be made, with its code, in status and in the dry run."""
         import socket
         saved, door, rel = mirror.system, mirror.read_door, mirror.release_check
         mirror.system = lambda: ("darwin", "arm64")
@@ -2659,8 +2662,15 @@ class G1(unittest.TestCase):
                     self.assertEqual(rc, 1, lines)
                     self.assertIn(today_forge, lines, code)
                     self.assertTrue([x for x in lines if x.startswith(today_go)], (code, lines))
-                    self.assertIn(today_plan, plan, code)
                     self.assertFalse([x for x in lines if "logged in at this Mac's screen" in x], (code, lines))
+                    unread = (f"whether this account has a session at this Mac's screen could not be read: launchctl "
+                              f"print gui/{os.getuid()} answered code {code}")
+                    if code in (0, None):                       # a session (the stand-in's own answer is 0)
+                        self.assertIn(today_plan, plan, code)
+                        self.assertFalse([x for x in lines if "could not be read: launchctl print" in x], lines)
+                    else:                                       # M331: any other code is unread, with its code
+                        self.assertIn(f"problem: {unread}", lines, code)
+                        self.assertIn(f"{today_plan}; {unread}, so setup may stop there: run status", plan, code)
                 h.domain_code, h.mac_session = None, False      # the domain answers 125, as seen
                 rc, lines, plan = look()
                 self.assertEqual(rc, 1, lines)
@@ -4577,6 +4587,186 @@ class G1(unittest.TestCase):
             self.assertEqual(setup_src.count("theirs_line("), 1)
         finally:
             mirror.system = saved
+
+    @plants(6)
+    def test_G1_24_every_service_manager_call_in_the_source_has_the_skills_own_limit(self):
+        """M331 (read 2026-12-16 in 0.1.3's code before its tag, after a walk where status took 110 s with the
+        person's service manager stopped): M148's "Every read of a service manager has a time limit" held for the
+        busctl and launchctl reads it was proven on, and not for eleven others (systemctl show and is-enabled,
+        loginctl show-user, three launchctl prints), which waited as long as the program itself waits. Now every
+        read of a service manager in the source is given the skill's own limit, found by reading the source, so a
+        new read with none fails here; and each read past it answers "could not be read", never "not running" or
+        "not there". (A service manager's actions, start, stop and the like, are not reads: a question for 0.1.4.)"""
+        found = manager_reads_without_limit(fread(SCRIPT))
+        self.assertEqual(found, [], "a read of a service manager with no limit of the skill's own")
+        for case, src in (
+                ("systemctl show with no limit", 'def f(u):\n    return run(["systemctl", "--user", "show", u, "-p", "X"])\n'),
+                ("launchctl print with no limit", 'def f(u):\n    return run(["launchctl", "print", f"gui/{u}"])\n'),
+                ("loginctl show-user with no limit", 'def f(u):\n    return run(["loginctl", "show-user", u])\n'),
+                ("a read named first, then run", 'def f(u):\n    cmd = ["systemctl", "--user", "is-enabled", u]\n'
+                                                 '    return run(cmd)\n'),
+                ("a bus read whose verb is not written out", 'def f(*a):\n    return run(["busctl", "--user", *a])\n'),
+                ("a read verb handed in by a caller", 'def f(p, verb):\n    return run(["systemctl", "--user", verb, "x"])\n'
+                                                      'def g(p):\n    return f(p, "stop") or f(p, "show")\n')):
+            planted_refused(case, manager_reads_without_limit(src))
+        self.assertEqual(manager_reads_without_limit('def f(u):\n    return run(["systemctl", "--user", "show", u], '
+                                                     'timeout=BUS_WAIT)\n'), [])
+        # each read past the limit: the stand-in answers every read given a limit as one that ran past it
+        seen = []
+
+        def late(cmd, **kw):
+            seen.append((cmd[:3], kw.get("timeout")))
+            if kw.get("timeout") is None:
+                return subprocess.CompletedProcess(cmd, 0, "", "")      # an action: not this test's
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        w = mirror.BUS_WAIT
+        with Home() as h, contextlib.ExitStack() as stack:
+            stack.enter_context(stood_in_system(("linux", "x86_64")))
+            stack.callback(setattr, mirror, "run", mirror.run)
+            p = mirror.paths()
+            mirror.run = late
+            self.assertEqual(mirror.next_sync(),
+                             ("", f"the sync timer could not be read: systemctl --user show did not answer in {w} s. "
+                                 "Run status from a terminal window of your own; if this line comes back there, "
+                                 "open an issue with this line"))
+            self.assertEqual(mirror.linger_read(), ("unknown", f"loginctl did not answer in {w} s"))
+            self.assertEqual(mirror.unit_state(mirror.SERVICE), (None, f"no answer in {w} s"))
+            self.assertEqual(mirror.unit_main(mirror.SERVICE), 0)
+            self.assertEqual(mirror.kept_up_by(mirror.SERVICE), [])
+            self.assertEqual(mirror.unit_enabled(mirror.SERVICE), (None, f"systemctl --user did not answer in {w} s"))
+            self.assertEqual(mirror.still_running(p), "What systemd runs of the skill's could not be read, so it may "
+                                                      "still run.")
+            del seen[:]
+            mirror.systemd_off(p)                       # uninstall's stop: its read of each unit has the limit too
+            self.assertTrue([t for c, t in seen if c == ["systemctl", "--user", "show"]] and
+                            all(t == w for c, t in seen if c == ["systemctl", "--user", "show"]), seen)
+        with Home() as h, contextlib.ExitStack() as stack:
+            stack.enter_context(stood_in_system(("darwin", "arm64")))
+            stack.callback(setattr, mirror, "run", mirror.run)
+            stack.callback(setattr, mirror, "LAUNCHD_WAIT", mirror.LAUNCHD_WAIT)
+            p = mirror.paths()
+            mirror.run, mirror.LAUNCHD_WAIT = late, 2
+            del seen[:]
+            t0 = time.monotonic()
+            answer, waited, code = mirror.launchd_off(p, mirror.LAUNCHD_LABEL)
+            took = time.monotonic() - t0
+            self.assertEqual((answer, code), ("unread", None), "a domain and a job that never answered are not gone")
+            prints = [t for c, t in seen if c[:2] == ["launchctl", "print"]]
+            self.assertTrue(len(prints) >= 2 and all(t is not None and 1 <= t <= w for t in prints), prints)
+            self.assertLess(took, mirror.LAUNCHD_WAIT + 2, "the loop as a whole ran past its own end")
+            self.assertEqual(mirror.launchd_not_off("the forge's job", answer, waited, code, "setup"),
+                             f"whether launchd let go of the forge's job could not be read (launchctl print did not "
+                             f"answer in {w} s), so it was not loaded again. Run setup again, and if it stops here "
+                             "again, run status")
+            os.makedirs(os.path.dirname(p["plist"]), exist_ok=True)
+            ok, why = mirror.install_service(p)
+            self.assertFalse(ok)
+            self.assertEqual(why, "whether this account is logged in at this Mac's screen could not be read (launchctl "
+                                  f"print did not answer in {w} s), so the forge was not started. Run setup again; if "
+                                  "it stops here again, run status")
+            self.assertNotEqual(why, mirror.MAC_NO_SESSION)
+
+    def test_G1_24_a_session_read_that_answers_another_code_is_could_not_be_read(self):
+        """M331 (the owner's question of 12-16): setup's read of this account's own domain at the Mac's screen has
+        three answers. 125, the code seen for no session (macOS 13.7.8 and 27.2.1), is "not logged in"; 0 is a
+        session; any other code is "could not be read", with the code, and nothing is loaded. An error is never
+        said as an absence."""
+        with Home() as h, stood_in_system(("darwin", "arm64")):
+            p = mirror.paths()
+            os.makedirs(os.path.dirname(p["plist"]), exist_ok=True)
+            h.domain_code = 5                               # a code no one recorded for no session
+            ok, why = mirror.install_service(p)
+            self.assertFalse(ok)
+            self.assertEqual(why, "whether this account is logged in at this Mac's screen could not be read (launchctl "
+                                  "print answered code 5), so the forge was not started. Run setup again; if it "
+                                  "stops here again, run status")
+            self.assertNotEqual(why, mirror.MAC_NO_SESSION)
+            self.assertFalse([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]], "nothing loaded")
+            h.domain_code = mirror.LAUNCHD_NO_SCREEN
+            self.assertEqual(mirror.install_service(p), (False, mirror.MAC_NO_SESSION))
+            h.domain_code = None                            # the stand-in's own session: 0
+            self.assertEqual(mirror.install_service(p), (True, ""))
+            # the screen read status and the dry run make: the same three answers, and a code 5 is never a session
+            unread = (f"whether this account has a session at this Mac's screen could not be read: launchctl print "
+                      f"gui/{os.getuid()} answered code 5")
+            h.domain_code = 5
+            self.assertEqual(mirror.mac_screen_read(), unread)
+            self.assertFalse(mirror.mac_no_screen())
+            self.assertIn(f"install the forge as your own service (a launch agent) and start it; {unread}, so setup "
+                          "may stop there: run status", mirror.service_plan(p))
+            h.domain_code = mirror.LAUNCHD_NO_SCREEN
+            self.assertIs(mirror.mac_screen_read(), True)
+            h.domain_code = 0
+            self.assertIs(mirror.mac_screen_read(), False)
+            self.assertIn("install the forge as your own service (a launch agent) and start it", mirror.service_plan(p))
+
+
+MANAGERS = ("systemctl", "busctl", "launchctl", "loginctl")
+# M331: the verbs of a service manager that only read (a start, stop or load is an action: the 0.1.4 question)
+MANAGER_READS = ("show", "is-enabled", "print", "show-user", "get-property", "call", "--version", "show-environment",
+                 "list-units", "status", "cat")
+MANAGER_FLAGS = ("--user", "--json=short", "--no-ask-password", "--no-pager")
+
+
+def manager_reads_without_limit(source):
+    """M331 (G1.24): each call of run() in `source` whose command is a service manager's read (its verb written out
+    and one of MANAGER_READS, or not written out at all) and that passes no timeout: ['line N: <the call>']. A
+    command named first in the same function, as a list, is read where it was named."""
+    found, tree_ = [], ast.parse(source)
+    calls = [c for c in ast.walk(tree_) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)]
+
+    def verbs_given(fn, name):
+        """A verb taken from the function's own parameter: what every call of that function writes there, or None
+        when one call does not write it out."""
+        params = [a.arg for a in fn.args.args]
+        if name not in params:
+            return None
+        k, got = params.index(name), set()
+        for c in calls:
+            if c.func.id == fn.name:
+                if len(c.args) <= k or not isinstance(c.args[k], ast.Constant):
+                    return None
+                got.add(c.args[k].value)
+        return got or None
+    def own(fn):
+        """The nodes of this function (or of the module's own top level), never those of a function inside it."""
+        todo = list(ast.iter_child_nodes(fn))
+        while todo:
+            n = todo.pop()
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                continue
+            yield n
+            todo.extend(ast.iter_child_nodes(n))
+    for fn in ast.walk(tree_):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            continue
+        named = {}
+        for n in own(fn):
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.List):
+                for t in n.targets:
+                    if isinstance(t, ast.Name):
+                        named[t.id] = n.value
+        for c in own(fn):
+            if not (isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "run" and c.args):
+                continue
+            argv = c.args[0]
+            if isinstance(argv, ast.Name):
+                argv = named.get(argv.id, argv)
+            if not (isinstance(argv, ast.List) and argv.elts and isinstance(argv.elts[0], ast.Constant)
+                    and argv.elts[0].value in MANAGERS):
+                continue
+            rest = [e for e in argv.elts[1:] if not (isinstance(e, ast.Constant) and e.value in MANAGER_FLAGS)]
+            if rest and isinstance(rest[0], ast.Constant):
+                verbs = {rest[0].value}
+            elif rest and isinstance(rest[0], ast.Name) and not isinstance(fn, ast.Module):
+                verbs = verbs_given(fn, rest[0].id)        # every caller writes it out, or it is not known
+            else:
+                verbs = None
+            if verbs and not verbs & set(MANAGER_READS):
+                continue                                    # an action, written out
+            if not any(k.arg == "timeout" for k in c.keywords):
+                found.append(f"line {c.lineno}: {ast.unparse(c)[:120]}")
+    return sorted(set(found))
 
 
 def files_holding(root, needle):
@@ -8012,7 +8202,8 @@ class G6(unittest.TestCase):
             self.assertEqual(when, "")
             self.assertNotIn("not running", why)
             self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
-                          "(Failed to connect to bus: No medium found)", why)
+                          "(Failed to connect to bus: No medium found). Run status from a terminal window of your own; "
+                          "if this line comes back there, open an issue with this line", why)
 
     def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
         """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
@@ -20777,7 +20968,8 @@ PLANTED_TESTS = ("test_the_gate_refuses_every_way_a_test_can_hide", RULE3_GATE,
                  "test_T12_the_windows_job_is_counted_test_by_test_in_the_join",
                  "test_G1_28_on_windows_each_line_that_starts_the_tool_runs_in_powershell",
                  "test_T13_a_timing_line_is_never_counted_as_a_pass",
-                 "test_T7_a_proven_line_that_still_owes_part_is_not_proof")
+                 "test_T7_a_proven_line_that_still_owes_part_is_not_proof",
+                 "test_G1_24_every_service_manager_call_in_the_source_has_the_skills_own_limit")
 APART_FLAG = "--without-rule3-gate"
 # T12 (M208): the Windows job runs these tests by name, apart from the legs, and the join counts each one's PASSED
 # from every Windows report by name. The whole suite runs on Windows in a job of its own (T16).
