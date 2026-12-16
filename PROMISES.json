@@ -4885,6 +4885,39 @@
    "stand_in": "none",
    "seen": "2026-12-15 UTC, on a stock Ubuntu 24.04.5 virtual machine, Claude Code 2.1.348 put there by its own installer, no login, the plugin from 0.1.3's line (7cd08ed) installed by Claude Code, lingering switched off and the last timed sync's date moved back 25 hours: seen once, in print mode, no login: the hook ran and ended 0 with no line. The hook's own command, run by hand with the facts an attended session gives it, printed the line. An interactive session with no login stopped at its first welcome screen and ran no session-start hook. Walk log sha256 34f3ad743f88a0b9.",
    "promise": "The plugin ships one hook, the session-start line (M272), and no other: a test reads that the manifest names no hooks, that the one hooks file holds that hook alone, and that no skill's front matter names one. In a session with no person in it, told by Claude Code's own facts (print mode, an sdk entrypoint, a session marked as not attended), never by a gateway's name, that hook says nothing; in any session it hands the model no words, swallows no prompt and names no command that only a person at a terminal can type."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#393",
+   "test": "",
+   "moved_why": "",
+   "id": "M324",
+   "codon": "G6.23",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "stand_in": "none",
+   "seen": "2026-12-15, read with a probe on the maintainer's Linux computer (Python 3.12.13), the same on the 0.1.3 line at 7cd08ed and on the 0.2.0 line; v0.1.2 holds the same branch. With the mirror account's key file a symbolic link into a folder this account could not read (mode 0), setup --dry-run said \"Setup would give the 'mirror' account that owns the copies a new key of its own in <the key file> ... (its key went with uninstall)\", though the key's name was there; setup itself then said that the key file could not be read and wrote a new key in the link's place, as row M156 has it, and ended 0; the link's target was untouched. On Windows 11 (Python 3.9.13 and 3.14.11) only the write was read, not setup: os.replace replaced the file link itself and left its target's bytes unchanged. With the forge's folder, or its custom/conf folder, a link of that kind, setup and its dry run stopped (2) with true words and changed nothing, but the one next step named a move of app.ini out of custom/conf, which cannot be done when that folder is itself the link. With a link at the folder above the data and settings folders, or at the settings folder itself (stood in for as Windows answers through a link it would not pass, WinError 448), setup and its dry run stopped earlier, before any plan, with true words, and changed nothing: on the 0.1.3 line at the check of the rights on the skill's own folders, on the 0.2.0 line at the read of its own folders. So the dry run's words are reached only through a link at the key's own name.",
+   "promise": "setup --dry-run names a key file of the mirror account's that could not be read, behind a link too, with the words of row M156 (a new key in place of the file there now, which is written over), read with the three answers there, not there and could not be read; and no step of setup names a move inside a folder that is itself a link: it names the link and where it leads.",
+   "filed": "By the maintainer's word, 2026-12-15: waits for a real report. A link at the skill's own key name, or at the forge's folder, that leads where this account cannot read is a world made up from reading; a link at any folder above them stops earlier with true words, and nothing of the person's is lost or run."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#394",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "moved_why": "",
+   "id": "M332",
+   "codon": "G6.9",
+   "test": "",
+   "stand_in": "none",
+   "seen": "2026-12-16 UTC, once, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3), on 0.1.3's line before its tag (7cd08ed): after \"key set TheWindstorm\", whose own line named \"TheWindstorm\", the line before the go said \"The end date of the key for thewindstorm could not be read, ...\". The announcement hands the key's end line each owner in the lowercase form the keys are kept under, so each of its forms (\"The key for <owner> ends ...\", \"run key set <owner>\") names the owner in lowercase. GitHub's names do not tell case apart, so every step it gives still works: the words are true, and not as the person wrote them. The kept key's record holds no spelling today: key set keeps only the key's end and when it was read.",
+   "promise": "Each line about a key names its owner as the person wrote it at key set, from the kept key's own record: in the line before the go, in status and in each step those lines give. A key kept by an earlier version, whose record holds no spelling, keeps today's lowercase form until the next key set; the spelling is never guessed."
   }
  ],
  "declined": []
