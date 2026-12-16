@@ -1913,6 +1913,9 @@ def sync_plist_text(p, minutes):
 SD_DEST = "org.freedesktop.systemd1"
 # seconds each read of a service manager is given; past it, it "could not be read" (the owner's ruling, 11-25)
 BUS_WAIT = 10
+# M331 (the owner's word, 2026-12-16): set when a bus read ran past BUS_WAIT, so a read-back that could not be read
+# says its wait; the reader sets it back to False before its own reads, so an earlier late read is never its own
+_bus_late = [False]
 
 
 def bus_json(*args):
@@ -1921,6 +1924,7 @@ def bus_json(*args):
     try:
         out = run(["busctl", "--user", "--json=short", *args], timeout=BUS_WAIT)
     except subprocess.TimeoutExpired:
+        _bus_late[0] = True
         return None
     if out.returncode != 0:
         return None
@@ -2103,7 +2107,8 @@ def service_read(p, which):
     of theirs on a one-shot unit beside ours, where ours is held once, as written, and first (the same rule, 4:22 PM
     ET 11-25): the list holds them in order, ours first, and that the manager runs them in that order is recorded
     on five systems, the user manager (4:52 PM ET); a line still says only what the tool read. It is kept by its
-    count alone, a number at the end of the names (a start line can hold a secret as a value can)."""
+    count alone, a number at the end of the names (a start line can hold a secret as a value can). For 'unread' on
+    Linux, the third part holds the read's wait when a bus read ran past its limit (M331), else nothing."""
     meant = read_meant(p, which)
     if system()[0] == "darwin":
         got = launchd_parsed(LAUNCHD_LABEL if which == "forge" else SYNC_LABEL)
@@ -2122,9 +2127,10 @@ def service_read(p, which):
         return ("differs" if parts else "equal"), theirs, parts
     if meant is None:
         return "unrecorded", [], []
+    _bus_late[0] = False
     got = systemd_parsed((SERVICE if which == "forge" else SYNC_UNIT) + ".service")
     if got is None:
-        return "unread", [], []
+        return "unread", [], bus_late_why()
     starts, entries = got
     pairs = [e.split("=", 1) if "=" in e else [e, None] for e in entries]
     theirs, parts, ours = sorted({k for k, _ in pairs if k not in meant[1]}), [], sd_parsed_form(meant[0])
@@ -2134,7 +2140,7 @@ def service_read(p, which):
         # simple, and only the sync's, written one-shot and held so by the manager, may carry theirs.
         typ = unit_type(which) if which == "sync" and starts[:1] == [ours] and starts.count(ours) == 1 else ""
         if typ is None:                             # the type could not be read: a read that failed, never a fault
-            return "unread", [], []
+            return "unread", [], bus_late_why()
         if typ == "oneshot":
             theirs.append(len(starts) - 1)
         else:
@@ -2148,6 +2154,12 @@ def service_read(p, which):
             parts.append(f"its {name} entry" if len(held) == 1 else f"its {name} entry ({len(held)} found where "
                          "setup wrote one)")
     return ("differs" if parts else "equal"), theirs, parts
+
+
+def bus_late_why():
+    """M331: service_read's third part for an 'unread' answer: the read's wait when a bus read in it ran past its
+    limit, else nothing (another cause keeps its own words)."""
+    return [f"busctl did not answer in {BUS_WAIT} s"] if _bus_late[0] else []
 
 
 def service_read_back(p, which):
@@ -2246,7 +2258,8 @@ def read_back_words(which, answer, then, step=None, parts=()):
                 f"{then}. {step}")
     if answer == "unrecorded":
         return f"what setup wrote for {job} could not be read from setup's own record, so {then}. {step}"
-    return f"whether {mgr} holds {job} as setup wrote it could not be read, so {then}. {step}"
+    why = f": {parts[0]}" if answer == "unread" and parts else ""         # M331: a read past its limit says its wait
+    return f"whether {mgr} holds {job} as setup wrote it could not be read{why}, so {then}. {step}"
 
 
 def launchd_checked(p, which, label, out):

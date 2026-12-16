@@ -4566,6 +4566,25 @@ class G1(unittest.TestCase):
                 h.bus_answer = "timeout"
                 self.assertEqual(mirror.service_read(p, "forge")[0], "unread")
                 self.assertIn("could not be read", mirror.restart_line(p, {}))
+                # M331 (the owner's word, 2026-12-16, after walk31b on b71fdfc: two read-back lines did not name their
+                # wait): a read-back whose busctl read ran past its limit says so by its wait, as every other M331
+                # line does; another cause keeps its own words.
+                late = f"as setup wrote it could not be read: busctl did not answer in {mirror.BUS_WAIT} s, so"
+                for which in ("forge", "sync"):
+                    held, _, parts = mirror.service_read(p, which)
+                    self.assertIn(late, mirror.read_back_words(which, held, mirror.not_set_up(held), parts=parts),
+                                  which)
+                self.assertIn(late, mirror.restart_line(p, {}))
+                h.bus_answer = (1, "")
+                held, _, parts = mirror.service_read(p, "forge")
+                self.assertEqual(held, "unread")
+                said = mirror.read_back_words("forge", held, mirror.not_set_up(held), parts=parts)
+                self.assertIn("as setup wrote it could not be read, so", said)
+                self.assertNotIn("did not answer", said)
+                h.bus_answer = "timeout"
+                mirror.service_read(p, "forge")                 # a late read, then one that answers with an error:
+                h.bus_answer = (1, "")
+                self.assertNotIn("did not answer", mirror.restart_line(p, {}), "a late read before is never this one's")
                 h.bus_answer = None
                 os.remove(os.path.join(p["data"], mirror.SERVICE_MEANT))
                 n = len(h.calls)
