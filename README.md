@@ -276,7 +276,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - a restore onto a second computer.
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 281 tests in each run. These runs use a stand-in for
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 287 tests in each run. These runs use a stand-in for
   GitHub. A person's setup has not been seen on either.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
