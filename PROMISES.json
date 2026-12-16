@@ -4749,7 +4749,7 @@
    "moved_why": "By the maintainer's word, 2026-12-16: it tells a person something false about their computer on an ordinary road (a forge that cannot start), so it holds 0.1.3.",
    "id": "M329",
    "codon": "G6.60",
-   "test": "",
+   "test": "test_G6_60_started_is_said_only_from_the_service_managers_own_read",
    "stand_in": "the service manager's read of the forge's service (systemctl --user show; launchctl print), each a stand-in that answers in the real program's recorded words",
    "seen": "2026-12-16 UTC, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255), version 0.1.3's line before its tag: the forge's service could not start (steered: a drop-in of the person's that makes its start fail). setup said \"The forge's service is started, and it was not answering yet ... after 90 s\", pointed at the forge's own log, which the forge never wrote, and ended 0; the run after it said the same. Read the same in version 0.1.2's released code: the service manager's start ending 0 is taken as started, and the forge's service is started again after each failure, so a start that fails is not reported as one. Read in the code, not seen: the same on a Mac, where launchd keeps the forge's job alive the same way, and where the forge is started again after a backup or an upgrade-forge.",
    "promise": "\"Started\" is said only from the service manager's own read of the forge's service, with three answers: running, failed, could not be read. A forge that did not answer by the end of the wait never ends setup or setup --from 0. The person is told what the service manager says, and the one next step."

@@ -295,6 +295,13 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   (2026-12-04): setup, setup run again three times while the forge ran (each time launchd ran the forge again), and
   uninstall, after which neither of the skill's jobs was left. macOS showed its notice "Background Items Added" for
   python3, not by the skill's name.
+  Seen on that Mac (2026-12-16), in a test account not logged in at its screen and reached by key only: the
+  tool's own read of its forge's launchd job, run on three jobs of the account's own shaped like the forge's
+  (started again when they end with an error), said "failed" for a program that ends with code 1 (launchd showed it
+  as "spawn scheduled" between tries), "running" for one that runs, "ended" for one that ends with code 0, and
+  "absent" once each job was taken off. With no session at the screen those jobs were put by root in the account's
+  background domain (user/510), each saying LimitLoadToSessionType Background, which the skill's own job does not;
+  the skill itself reads the screen session's domain (gui/UID), and that read has not been seen yet.
 - **macOS 27.2.1 on Apple Silicon: a test account that is not an administrator, on a Mac that carries Apple's
   developer tools** (its python3 3.9.6), logged in at the Mac's screen, with no GitHub key. Seen with 0.1.0's own
   tool (2026-11-24), and before it with an earlier version (2026-11-23): the skill's dry run, setup (the pinned

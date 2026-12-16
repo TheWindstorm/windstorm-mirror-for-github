@@ -1,0 +1,175 @@
+(Recorded as printed, each tab shown as \t, the first 40 lines of each print. Only the home folder is shown as ~.)
+== recorded 2026-12-16T05:42Z on macOS 13.7.8 (22H730, x86_64), a test account with no session at the screen: launchctl print gui/510 answered 125, so each job was bootstrapped by root into user/510, its plist saying LimitLoadToSessionType Background; every print below was made as the account itself. Each plist: RunAtLoad true, KeepAlive { SuccessfulExit false }.
+-- 1. failed: ProgramArguments /usr/bin/false, read 3 s after its bootstrap
+$ launchctl print user/510/com.thewindstorm.wsm-rec-m329-fail
+user/510/com.thewindstorm.wsm-rec-m329-fail = {
+\tactive count = 0
+\tpath = ~/wsm-m329-20261216T054211Z/com.thewindstorm.wsm-rec-m329-fail.plist
+\ttype = LaunchAgent
+\tstate = spawn scheduled
+
+\tprogram = /usr/bin/false
+\targuments = {
+\t\t/usr/bin/false
+\t}
+
+\tdefault environment = {
+\t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin
+\t}
+
+\tenvironment = {
+\t\tXPC_SERVICE_NAME => com.thewindstorm.wsm-rec-m329-fail
+\t}
+
+\tdomain = user/510
+\tasid = 100064
+\tminimum runtime = 10
+\texit timeout = 5
+\truns = 1
+\tlast exit code = 1
+
+\tsemaphores = {
+\t\tsuccessful exit => 0
+\t}
+
+\tspawn type = daemon (3)
+\tjetsam priority = 40
+\tjetsam memory limit (active) = (unlimited)
+\tjetsam memory limit (inactive) = (unlimited)
+\tjetsamproperties category = daemon
+\tjetsam thread limit = 32
+\tcpumon = default
+\tprobabilistic guard malloc policy = {
+\t\tactivation rate = 1/1000
+\t\tsample rate = 1/0
+[code 0]
+-- 2. the same job, 12 s later
+$ launchctl print user/510/com.thewindstorm.wsm-rec-m329-fail
+user/510/com.thewindstorm.wsm-rec-m329-fail = {
+\tactive count = 0
+\tpath = ~/wsm-m329-20261216T054211Z/com.thewindstorm.wsm-rec-m329-fail.plist
+\ttype = LaunchAgent
+\tstate = spawn scheduled
+
+\tprogram = /usr/bin/false
+\targuments = {
+\t\t/usr/bin/false
+\t}
+
+\tdefault environment = {
+\t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin
+\t}
+
+\tenvironment = {
+\t\tXPC_SERVICE_NAME => com.thewindstorm.wsm-rec-m329-fail
+\t}
+
+\tdomain = user/510
+\tasid = 100064
+\tminimum runtime = 10
+\texit timeout = 5
+\truns = 2
+\tlast exit code = 1
+
+\tsemaphores = {
+\t\tsuccessful exit => 0
+\t}
+
+\tspawn type = daemon (3)
+\tjetsam priority = 40
+\tjetsam memory limit (active) = (unlimited)
+\tjetsam memory limit (inactive) = (unlimited)
+\tjetsamproperties category = daemon
+\tjetsam thread limit = 32
+\tcpumon = default
+\tprobabilistic guard malloc policy = {
+\t\tactivation rate = 1/1000
+\t\tsample rate = 1/0
+[code 0]
+-- 3. running: ProgramArguments /bin/sleep 120, read 3 s after its bootstrap
+$ launchctl print user/510/com.thewindstorm.wsm-rec-m329-run
+user/510/com.thewindstorm.wsm-rec-m329-run = {
+\tactive count = 1
+\tpath = ~/wsm-m329-20261216T054211Z/com.thewindstorm.wsm-rec-m329-run.plist
+\ttype = LaunchAgent
+\tstate = running
+
+\tprogram = /bin/sleep
+\targuments = {
+\t\t/bin/sleep
+\t\t120
+\t}
+
+\tdefault environment = {
+\t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin
+\t}
+
+\tenvironment = {
+\t\tXPC_SERVICE_NAME => com.thewindstorm.wsm-rec-m329-run
+\t}
+
+\tdomain = user/510
+\tasid = 100064
+\tminimum runtime = 10
+\texit timeout = 5
+\truns = 1
+\tpid = 8168
+\timmediate reason = speculative
+\tforks = 0
+\texecs = 1
+\tinitialized = 1
+\ttrampolined = 1
+\tstarted suspended = 0
+\tproxy started suspended = 0
+\tlast exit code = (never exited)
+
+\tsemaphores = {
+\t\tsuccessful exit => 0
+\t}
+
+\tspawn type = daemon (3)
+[code 0]
+-- 4. ended: ProgramArguments /usr/bin/true, read 3 s after its bootstrap
+$ launchctl print user/510/com.thewindstorm.wsm-rec-m329-ended
+user/510/com.thewindstorm.wsm-rec-m329-ended = {
+\tactive count = 0
+\tpath = ~/wsm-m329-20261216T054211Z/com.thewindstorm.wsm-rec-m329-ended.plist
+\ttype = LaunchAgent
+\tstate = not running
+
+\tprogram = /usr/bin/true
+\targuments = {
+\t\t/usr/bin/true
+\t}
+
+\tdefault environment = {
+\t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin
+\t}
+
+\tenvironment = {
+\t\tXPC_SERVICE_NAME => com.thewindstorm.wsm-rec-m329-ended
+\t}
+
+\tdomain = user/510
+\tasid = 100064
+\tminimum runtime = 10
+\texit timeout = 5
+\truns = 1
+\tlast exit code = 0
+
+\tsemaphores = {
+\t\tsuccessful exit => 0
+\t}
+
+\tspawn type = daemon (3)
+\tjetsam priority = 40
+\tjetsam memory limit (active) = (unlimited)
+\tjetsam memory limit (inactive) = (unlimited)
+\tjetsamproperties category = daemon
+\tjetsam thread limit = 32
+\tcpumon = default
+\tprobabilistic guard malloc policy = {
+\t\tactivation rate = 1/1000
+\t\tsample rate = 1/0
+[code 0]
+-- 5. each job after launchctl bootout (code 0): launchctl print answered code 113 at the first read

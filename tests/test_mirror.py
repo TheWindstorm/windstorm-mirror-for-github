@@ -474,21 +474,30 @@ for _sig in (signal.SIGTERM, signal.SIGINT) + ((signal.SIGHUP,) if hasattr(signa
 
 
 GITEA_MISSING = ["not looked for yet"]     # why the last real_gitea() gave nothing, in its own words
+HOST_SYSTEM = mirror.system()               # this computer's own system, read before any test stands one in
+_HOST_SYSTEM_READ = mirror.system           # and the function that reads it
 
 
 def real_gitea():
-    """The real pinned Gitea for this system, downloaded once into WSM_TEST_CACHE and checked against the pin.
-    Without WSM_TEST_CACHE the tests that need it are skipped. CI sets WSM_REQUIRE_GITEA=1 as well, so there a
-    missing binary fails instead of skipping, with why it is missing (gitea_required_words)."""
-    pin = mirror.PINS.get(mirror.system())
+    """The real pinned Gitea for THIS computer's own system (HOST_SYSTEM), whatever system a test stands in,
+    downloaded once into WSM_TEST_CACHE under a name that carries its system, and checked against the pin. Without
+    WSM_TEST_CACHE the tests that need it are skipped. CI sets WSM_REQUIRE_GITEA=1 as well, so there a missing binary
+    fails instead of skipping, with why it is missing (gitea_required_words). No fetch is made while a test stands
+    in another system: on 2026-12-16 one that stood in a Mac fetched the Mac's build over the one cache name, and a
+    suite beside it fetched this computer's back (about 236 MB in all)."""
+    pin = mirror.PINS.get(HOST_SYSTEM)
     if not os.environ.get("WSM_TEST_CACHE"):
         GITEA_MISSING[0] = "WSM_TEST_CACHE is not set, so no fetch was tried"
         return None        # the real forge runs only where WSM_TEST_CACHE says so: CI, or a booked test account
-    cache = os.path.join(os.environ["WSM_TEST_CACHE"], f"gitea-{mirror.GITEA_VERSION}")
+    cache = os.path.join(os.environ["WSM_TEST_CACHE"], f"gitea-{mirror.GITEA_VERSION}-{'-'.join(HOST_SYSTEM)}")
     if pin and os.path.exists(cache) and mirror.sha256_of(cache) == pin[1]:
         return cache
     if not pin:
-        GITEA_MISSING[0] = f"no pin for {mirror.system()}, so no fetch was tried"
+        GITEA_MISSING[0] = f"no pin for {HOST_SYSTEM}, so no fetch was tried"
+        return None
+    if mirror.system() != HOST_SYSTEM:
+        GITEA_MISSING[0] = (f"a test stands in {'/'.join(mirror.system())}, so no fetch was tried: the forge is placed "
+                            "before a system is stood in (stood_in_system)")
         return None
     try:
         mirror.fetch_forge({"bin": cache})
@@ -496,6 +505,30 @@ def real_gitea():
     except SystemExit as e:
         GITEA_MISSING[0] = f"the fetch stopped: {e.code}"
         return None
+
+
+@contextlib.contextmanager
+def stood_in_system(name):
+    """A test's stand-in for another system, named whole (os, machine). The forge a test runs is always this
+    computer's own build, placed before (real_gitea), so here it stands in for that system's: fetch_forge answers
+    that the forge is there when its file is this computer's pinned build, and FAILS the test on any other call, so a
+    stood-in system never fetches anything (2026-12-16). The door floor and door read run this computer's own way
+    (doors_the_hosts_way), as the forge that answers is this computer's."""
+    saved_system, saved_fetch = mirror.system, mirror.fetch_forge
+    saved_doors = doors_the_hosts_way(_HOST_SYSTEM_READ, always=True)
+    host_sum = mirror.PINS[HOST_SYSTEM][1]
+
+    def no_fetch(p, *args, **kw):
+        if os.path.exists(p["bin"]) and mirror.sha256_of(p["bin"]) == host_sum:
+            return False
+        raise AssertionError(f"a fetch of the forge was tried while {'/'.join(name)} is stood in: {p['bin']}")
+
+    mirror.system, mirror.fetch_forge = (lambda: name), no_fetch
+    try:
+        yield
+    finally:
+        mirror.system, mirror.fetch_forge = saved_system, saved_fetch
+        mirror.read_door, mirror.door_floor = saved_doors
 
 
 def gitea_required_words():
@@ -605,6 +638,62 @@ def needs_a_command_that_runs():
         raise unittest.SkipTest(STOPS_HERE)
 
 
+# M329 (G6.60): systemd's own answers to `systemctl --user show <unit> -p ActiveState -p SubState -p NRestarts -p Result
+# -p ExecMainStatus -p LoadState`, RECORDED 2026-12-16 on systemd 255.4 (units of the maintainer's own account; the whole
+# output: tests/systemd-show/systemd-255.4.txt). Each answered code 0, in this order.
+SD_SERVICE_READ = ["-p", "ActiveState", "-p", "SubState", "-p", "NRestarts", "-p", "Result", "-p", "ExecMainStatus", "-p",
+                   "LoadState"]
+RECORDED_SD = {
+    "running": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=active\nSubState=running\n",
+    "auto-restart": "Result=exit-code\nNRestarts=0\nExecMainStatus=1\nLoadState=loaded\nActiveState=activating\n"
+                    "SubState=auto-restart\n",
+    "auto-restart-again": "Result=exit-code\nNRestarts=1\nExecMainStatus=1\nLoadState=loaded\nActiveState=activating\n"
+                          "SubState=auto-restart\n",
+    "start-pre": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=activating\n"
+                 "SubState=start-pre\n",
+    "failed": "Result=exit-code\nNRestarts=0\nExecMainStatus=1\nLoadState=loaded\nActiveState=failed\nSubState=failed\n",
+    "failed-once-runs": "Result=success\nNRestarts=1\nExecMainStatus=0\nLoadState=loaded\nActiveState=active\n"
+                        "SubState=running\n",
+    "not-found": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=not-found\nActiveState=inactive\nSubState=dead\n",
+    # a unit file of its own, loaded and never started; the same, started and stopped by hand, reads the same
+    "inactive": "Result=success\nNRestarts=0\nExecMainStatus=0\nLoadState=loaded\nActiveState=inactive\nSubState=dead\n",
+}
+
+def recorded_mac_job(part):
+    """The lines of `launchctl print` RECORDED for one job on macOS 13.7.8 (2026-12-16, tests/launchd-state), part n
+    of that file (its "-- n." line), with each \\t as printed turned back into a tab; the job's header line left out."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launchd-state", "macos-13.7.8-x86_64.txt")
+    with open(here, encoding="utf-8") as f:
+        parts = f.read().split("\n-- ")
+    body = next(x for x in parts if x.startswith(f"{part}. ")).split("\n")[3:]
+    return "\n".join(x.replace("\\t", "\t") for x in body if not x.startswith("[code "))
+
+
+def mac_job_state_lines(text):
+    """The recorded print's lines of the job's STATE only: its program, its arguments and its environment blocks
+    (the recorded job's own /bin/sleep) are left out, as are active count, path and type, since the stand-in's own
+    print of the job (launchd_job) gives those for the job under test."""
+    out, skip = [], False
+    for x in text.split("\n"):
+        if skip:
+            skip = x != "\t}"
+            continue
+        if x.startswith(("\targuments = {", "\tdefault environment = {", "\tenvironment = {",
+                         "\tinherited environment = {")):
+            skip = True
+            continue
+        if not x.startswith(("\tactive count =", "\tpath =", "\ttype =", "\tprogram =")):
+            out.append(x)
+    return out
+
+
+# M329 on a Mac: `launchctl print` of the forge's job, RECORDED on macOS 13.7.8 with KeepAlive SuccessfulExit=false
+# (tests/launchd-state): a program that ends 1 ("spawn scheduled" between its tries), one that runs, one that ends 0.
+# Read when a test asks for it, so a copy of this file made with no tests/launchd-state beside it (the gate's own
+# tests) still loads.
+MAC_JOB_PART = {"failed": 1, "running": 3, "ended": 4}
+
+
 class Home:
     """A person's home of their own for one test: WSM_HOME, HOME and XDG_CONFIG_HOME all inside a temp folder, and
     the service managers (systemctl, loginctl, launchctl) stood in for, so a test never touches the real ones."""
@@ -640,6 +729,14 @@ class Home:
         # bus: No medium found" and changes nothing; stop_reads: how many reads a stopped unit still reads deactivating.
         self.units_up, self.user_bus, self.stop_reads, self.stopping = set(), True, 0, {}
         self.show_answer = None      # (code, stdout) every `show <unit> -p ActiveState` answers instead, when set
+        # M329 (G6.60): systemd's read of the forge's service (`show <unit> -p` the six of SERVICE_READ). None: a unit
+        # up reads as RECORDED_SD["running"], one not up as RECORDED_SD["inactive"]; else a key of RECORDED_SD, a
+        # (code, stdout, stderr) answered instead, or "timeout" (the read runs past its limit).
+        self.forge_read = None
+        # M329 on a Mac: what `launchctl print` of the forge's job says of its state. None: running while it is loaded
+        # (the header RECORDED on GitHub's Macs, tests/launchd-print); else a key of MAC_JOB_PART, a (code, stdout, stderr)
+        # answered instead, or "timeout".
+        self.forge_job = None
         # refuse_stop: units a person's own RefuseManualStop=yes keeps systemd from stopping by hand. RECORDED on
         # systemd 255 (a stock Ubuntu 24.04 guest, 2026-11-26): `disable --now` takes the links, stops
         # the others, says refuse_words(unit) on standard error, and ENDS WITH CODE 0; `stop` alone says the same, 4.
@@ -975,6 +1072,16 @@ class Home:
                 elif verb[:1] in (["disable"], ["stop"]) and ("--now" in cmd or verb[0] == "stop"):
                     for u in verb[1:]:
                         self.unit_stops(u)
+                elif verb[:1] == ["show"] and cmd[4:] == SD_SERVICE_READ:
+                    self.kws.append(kw)
+                    a = self.forge_read
+                    if a == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+                    if a is None:
+                        a = "running" if cmd[3] in self.units_up else "inactive"
+                    if isinstance(a, str):
+                        return subprocess.CompletedProcess(cmd, 0, RECORDED_SD[a], "")
+                    return subprocess.CompletedProcess(cmd, *a)
                 elif verb[:1] == ["show"] and cmd[-2:] == ["-p", "MainPID"] and len(cmd) == 6:
                     there = cmd[3] == mirror.SERVICE and (cmd[3] in self.units_up or cmd[3] in self.stopping)
                     return subprocess.CompletedProcess(cmd, 0, f"MainPID={self.main_pid if there else 0}\n", "")
@@ -1006,7 +1113,7 @@ class Home:
                 if self.linger == "unread":       # a read that fails: code and words MADE UP for the test
                     return subprocess.CompletedProcess(cmd, 1, "", "Failed to get user: made up for this test\n")
                 return subprocess.CompletedProcess(cmd, 0, f"Linger={self.linger}\n", "")
-            if self.forge_follows:
+            if self.forge_follows and self.service_ok:     # M329: a manager that refuses every start starts nothing
                 label = f"gui/{os.getuid()}/{mirror.LAUNCHD_LABEL}"
                 if cmd in (["systemctl", "--user", "stop", mirror.SERVICE], ["launchctl", "bootout", label]):
                     self.forge_ends()
@@ -1042,9 +1149,20 @@ class Home:
                                                    else "Could not find domain for user gui: " + str(os.getuid()))
             if cmd[:2] == ["launchctl", "print"]:
                 label = cmd[2].rsplit("/", 1)[-1]
+                head = ""
+                if label == mirror.LAUNCHD_LABEL:            # M329: the job's own first lines, its state among them
+                    self.kws.append(kw)
+                    a = self.forge_job or "running"
+                    if a == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+                    if isinstance(a, tuple):
+                        return subprocess.CompletedProcess(cmd, *a)
+                    own = mac_job_state_lines(recorded_mac_job(MAC_JOB_PART[a]))
+                    head = (f"{cmd[2]} = {{\n\tactive count = {1 if a == 'running' else 0}\n\tpath = "
+                            f"{mirror.paths()['plist']}\n\ttype = LaunchAgent\n" + "\n".join(own) + "\n")
                 if self.timer_next is None and label == mirror.SYNC_LABEL:
                     return subprocess.CompletedProcess(cmd, 113, "", "Could not find service")
-                return subprocess.CompletedProcess(cmd, 0, "state = waiting\n\trun interval = 900 seconds\n"
+                return subprocess.CompletedProcess(cmd, 0, head + "state = waiting\n\trun interval = 900 seconds\n"
                                                    + (self.launchd_form if self.launchd_form is not None
                                                       else self.launchd_job(label)), "")
             if cmd[:2] == ["loginctl", "disable-linger"]:
@@ -1116,6 +1234,10 @@ class Home:
         shutil.copyfile(g, p["bin"])
         os.chmod(p["bin"], 0o755)
         mirror.claim(p["bin"])          # what the skill's own download records (rule 23)
+        # M329 (G6.60): setup ends 0 only once its forge answered, so with the real forge placed the stand-in service
+        # starts it, and setup waits for it as long as it does on a person's computer. A test of a forge that does not
+        # answer says so itself (forge_follows False).
+        self.forge_follows, mirror.SETUP_WAIT = True, self.saved_wait
         return p
 
     def setup(self, *args, choose=True):
@@ -2475,6 +2597,17 @@ class G1(unittest.TestCase):
                 h.service_ok = True
                 self.assertEqual(mirror.install_service(p), (True, ""))
                 self.assertTrue([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]])
+            # the whole setup on that road, on every system's run: the person's words, the left line, and code 1
+            mirror.system = saved
+            with Home() as h:
+                h.place_gitea()                     # this computer's own build, before a system is stood in
+                with stood_in_system(("darwin", "arm64")):
+                    h.mac_session = False
+                    rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"The forge's service did not start: {mirror.MAC_NO_SESSION}", out)
+                self.assertIn("Setup stopped before the forge ran.", out)
+                self.assertFalse([c for c in h.calls if c[:2] == ["launchctl", "bootstrap"]], "nothing loaded")
         finally:
             mirror.system = saved
         for fn in (mirror.cmd_setup, mirror.setup_from):      # both say `why` whole, after the same words
@@ -2699,6 +2832,7 @@ class G1(unittest.TestCase):
             # setup: the first port it picks is taken by the time it reads it, and so is the one it moves to
             with Home(linger="yes") as h:
                 h.place_gitea()
+                h.forge_follows = False       # this world: a stranger holds the port, and no forge of ours follows
                 mirror.free_port = lambda: next(picks)
                 mirror.SETUP_WAIT = 5
                 rc, out = h.setup()
@@ -2715,6 +2849,7 @@ class G1(unittest.TestCase):
             backup = backup_of_one_copy(self)
             with Home(linger="yes") as h2:
                 h2.place_gitea()
+                h2.forge_follows = False       # this world: a stranger holds the port, and no forge of ours follows
                 mirror.free_port = lambda: ports[1]
                 mirror.SETUP_WAIT = 5
                 rc, out = h2.setup("--from", backup)
@@ -2733,11 +2868,11 @@ class G1(unittest.TestCase):
             h.place_gitea()
             saved = mirror.wait_forge
             try:
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": False
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: False
                 rc, out = h.setup()
                 self.assertIn("not answering yet", out)
                 self.assertNotIn("The forge runs as your own service", out)
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": True
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: True
                 rc, out = h.setup()
                 self.assertIn("The forge runs as your own service", out)
             finally:
@@ -2836,6 +2971,8 @@ class G1(unittest.TestCase):
                 return True
             stack.callback(setattr, mirror, "fetch_forge", mirror.fetch_forge)
             mirror.fetch_forge = fetched
+            h.forge_follows, mirror.SETUP_WAIT = True, h.saved_wait     # M329: the real forge, placed by setup's
+            # own download stood in, follows its service as place_gitea's does, and setup waits for it
             self.assertFalse(os.path.exists(os.environ["WSM_HOME"]))
             mirror._made_start.update(data=None, fresh=None, use=False)
             rc, out = h.setup()
@@ -3247,7 +3384,7 @@ class G1(unittest.TestCase):
             h.place_gitea()
             saved = mirror.wait_forge
             try:
-                mirror.wait_forge = lambda p, port, seconds=60, again="status": False
+                mirror.wait_forge = lambda p, port, seconds=60, again="status", seen=None: False
                 rc, out = h.setup()
             finally:
                 mirror.wait_forge = saved
@@ -4719,11 +4856,13 @@ class World:
         self.home = Home(linger="yes").__enter__()
         try:
             self.home.place_gitea()
-            rc, out = self.home.setup()
+            # M329 (G6.60): setup ends 0 only once its forge answered, so the stand-in service starts the real forge
+            # at setup's own `enable --now`, and setup waits for it as long as it does on a person's computer
+            rc, out = self.home.setup()     # place_gitea: the forge follows its service, and setup waits for it
             self.tc.assertEqual(rc, 0, out)
+            self.tc.assertIn("The forge runs as your own service", out)
             self.setup_out = out
-            self.port, _ = self.home.start_forge()
-            self.home.forge_follows = True
+            self.port = mirror.load_json(mirror.paths()["state"], {})["port"]
         except BaseException:
             self.home.__exit__(None, None, None)
             raise
@@ -7874,6 +8013,158 @@ class G6(unittest.TestCase):
             self.assertNotIn("not running", why)
             self.assertIn("the sync timer could not be read: systemctl --user show answered code 1 "
                           "(Failed to connect to bus: No medium found)", why)
+
+    def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
+        """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
+        code): a forge that could not start was started again and again under Restart=on-failure, so `enable --now`
+        ended 0, and setup said "The forge's service is started, and it was not answering yet", pointed at a log the
+        forge never wrote, and ended 0. Now "started" comes from the service manager's own read, with its three
+        answers (running, failed, could not be read), and a forge that never answered never ends setup 0. Every
+        systemd answer below is RECORDED (RECORDED_SD); the Mac's failed job is MADE UP until its real-Mac sitting."""
+        sd = "journalctl --user -u " + mirror.SERVICE + " -n 20 --no-pager"
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.callback(setattr, mirror, "SETUP_WAIT", mirror.SETUP_WAIT)
+        stack.callback(setattr, mirror, "FIRST_START_WAIT", mirror.FIRST_START_WAIT)
+        if not real_gitea() and os.environ.get("WSM_REQUIRE_GITEA"):     # this computer's own build, before a
+            raise AssertionError(gitea_required_words())                 # system is stood in
+        stack.enter_context(stood_in_system(("linux", "x86_64")))
+        # (a) setup, the forge's start failing again and again: did not start, systemd's words, the left line, 1;
+        # and the run after it the same. The wait ends at the first read that says so, not at its end.
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            h.forge_follows = False         # this test's world: the forge's start fails, so no forge follows it
+            h.forge_read = "auto-restart-again"
+            for run_no, wait in ((1, 0), (2, 60)):
+                mirror.SETUP_WAIT = wait
+                t0 = time.monotonic()
+                rc, out = h.setup()
+                took = time.monotonic() - t0
+                self.assertEqual(rc, 1, out)
+                self.assertIn("The forge's service did not start: systemd says it is activating (auto-restart), its "
+                              "result exit-code, started again 1 time(s), its last exit code 1. Its own words: "
+                              + sd + ".", out)
+                self.assertIn("Setup stopped before the forge ran.", out)
+                self.assertNotIn("is started", out)
+                self.assertNotIn("gitea.log", out)
+                self.assertNotIn("After a restart it starts by itself", out)
+                if wait:
+                    self.assertLess(took, 30, f"run {run_no}: the wait went on after systemd said it failed")
+            # (i) the service is not there: said as systemd says it
+            mirror.SETUP_WAIT = 0
+            h.forge_read = "not-found"
+            rc, out = h.setup()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service did not start: systemd says it holds no such service. Its own words: "
+                          + sd + ".", out)
+            # (j) systemd says it ended (inactive after the start; by the maintainer's ruling of 2026-12-16, whatever
+            # its result): not running, in systemd's words, never "did not start"; the wait ends at the first read
+            h.forge_read = "inactive"
+            mirror.SETUP_WAIT = 60
+            t0 = time.monotonic()
+            rc, out = h.setup()
+            self.assertLess(time.monotonic() - t0, 30, "the wait went on after systemd said it ended")
+            mirror.SETUP_WAIT = 0
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service is not running: systemd says it ended (result: success), its last exit "
+                          "code 0. Its own words: " + sd + ".", out)
+            self.assertIn("Setup stopped before the forge ran.", out)
+            self.assertNotIn("did not start", out)
+            self.assertNotIn("is started", out)
+            # (b) the read itself fails, in the words RECORDED in walk31 (the user's manager stopped), or runs past
+            # its limit: could not be read, 1, never "started" and never "did not start"
+            for answer, words in (((1, "", "Failed to get properties: Transport endpoint is not connected\n"),
+                                   "systemctl --user show answered code 1: Failed to get properties: Transport endpoint "
+                                   "is not connected"),
+                                  ("timeout", f"systemctl --user show did not answer in {mirror.BUS_WAIT} s")):
+                h.forge_read = answer
+                rc, out = h.setup()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"Whether the forge's service runs could not be read ({words}), and the forge did not "
+                              "answer on http://127.0.0.1:", out)
+                self.assertNotIn("is started", out)
+                self.assertNotIn("did not start", out)
+            # (c) systemd says it runs, and the forge never answers: the words of G1.9, and setup ends 1, not 0
+            h.forge_read = "running"
+            rc, out = h.setup()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service is started, and it was not answering yet", out)
+            # (h) a start still in progress: neither, so the wait goes on to its end, and that is said
+            h.forge_read = "start-pre"
+            mirror.SETUP_WAIT = 6
+            t0 = time.monotonic()
+            rc, out = h.setup()
+            self.assertGreaterEqual(time.monotonic() - t0, 5.5, out)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service has not started yet: systemd says it is activating (start-pre), its "
+                          "result success, started again 0 time(s), its last exit code 0, after 6 s. Run status in 5 "
+                          "minutes; if it still has not started, its own words are in " + sd + ".", out)
+            # (e) backup and upgrade-forge start the forge again: the same read, the mirror said to stand still
+            saved, mirror.FIRST_START_WAIT = mirror.FIRST_START_WAIT, 0
+            h.forge_read = "failed"
+            p = mirror.paths()
+            said = mirror.forge_not_back(p, mirror.load_json(p["state"], {})["port"], True)
+            mirror.FIRST_START_WAIT = saved
+            self.assertEqual(said, "problem: the forge's service did not start again, so the mirror stands still: "
+                             "systemd says it is failed (failed), its result exit-code, started again 0 time(s), its "
+                             "last exit code 1. Its own words: " + sd + ". The one next step, once that is mended: run "
+                             "setup, which starts it and keeps every copy.")
+            saved, mirror.FIRST_START_WAIT = mirror.FIRST_START_WAIT, 0
+            h.forge_read = "inactive"
+            said = mirror.forge_not_back(p, mirror.load_json(p["state"], {})["port"], True)
+            mirror.FIRST_START_WAIT = saved
+            self.assertEqual(said, "problem: the forge's service is not running, so the mirror stands still: systemd "
+                             "says it ended (result: success), its last exit code 0. Its own words: " + sd + ". The one "
+                             "next step, once that is mended: run setup, which starts it and keeps every copy.")
+        # (g) a forge that failed once and runs now reads running; running is decided first
+        with Home(linger="yes") as h:
+            for key, answer in (("running", "running"), ("failed-once-runs", "running"), ("auto-restart", "failed"),
+                                ("auto-restart-again", "failed"), ("failed", "failed"), ("inactive", "ended"),
+                                ("start-pre", "starting"), ("not-found", "absent")):
+                h.forge_read = key
+                self.assertEqual(mirror.forge_service_read(mirror.paths())[0], answer, key)
+            self.assertTrue(h.kws and all(k.get("timeout") == mirror.BUS_WAIT for k in h.kws), h.kws)
+        # (d) setup --from, the forge's start failing: did not start, the left line, 1
+        backup = backup_of_one_copy(self)
+        mirror.SETUP_WAIT = 0
+        with Home(linger="yes") as h:
+            h.place_gitea()
+            h.forge_follows = False         # the same world, at restore
+            h.forge_read = "auto-restart"
+            rc, out = h.setup("--from", backup)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("The forge's service did not start: systemd says it is activating (auto-restart)", out)
+            self.assertIn("Setup stopped before the forge ran.", out)
+            self.assertNotIn("is started", out)
+            self.assertNotIn("After a restart it starts by itself", out)
+        # (f) a Mac: launchd's read of the forge's job, the same answers
+        stack.enter_context(stood_in_system(("darwin", "arm64")))
+        with Home(linger="yes") as h:
+            os.makedirs(os.path.dirname(mirror.paths()["plist"]), exist_ok=True)
+            h.loaded.add(mirror.LAUNCHD_LABEL)
+            self.assertEqual(mirror.forge_service_read(mirror.paths())[0], "running")
+            h.forge_job = "failed"
+            self.assertEqual(mirror.forge_service_read(mirror.paths()),
+                             ("failed", "it is spawn scheduled, its last exit code 1, run 1 time(s)"))
+            p = mirror.paths()
+            self.assertEqual(mirror.forge_not_up(p, 3000, 90, mirror.forge_service_read(p)),
+                             "The forge's service did not start: launchd says it is spawn scheduled, its last exit "
+                             "code 1, run 1 time(s). Its own words: the last lines of "
+                             + os.path.join(p["forge"], "log", "launchd.log") + ".")
+            # a job that ended with code 0 at once: ended, as systemd's inactive (by the maintainer's ruling of
+            # 2026-12-16), so the wait ends, and never "did not start"
+            h.forge_job = "ended"
+            self.assertEqual(mirror.forge_service_read(p), ("ended", "it ended, its last exit code 0, run 1 time(s)"))
+            self.assertEqual(mirror.forge_not_up(p, 3000, 90, mirror.forge_service_read(p)),
+                             "The forge's service is not running: launchd says it ended, its last exit code 0, run 1 "
+                             "time(s). Its own words: the last lines of "
+                             + os.path.join(p["forge"], "log", "launchd.log") + ".")
+            h.forge_job = "timeout"
+            self.assertEqual(mirror.forge_service_read(p),
+                             ("unread", f"launchctl print did not answer in {mirror.LAUNCHCTL_WAIT} s"))
+            h.loaded.discard(mirror.LAUNCHD_LABEL)
+            h.forge_job = None
+            self.assertEqual(mirror.forge_service_read(p), ("absent", "it holds no such job"))
 
     def test_G6_44_the_count_in_sync_and_in_status_is_what_the_keys_show(self):
         """M257 (seen on 0.1.1's code): with 3 projects at GitHub and 1 in the include list, sync said "3 on GitHub"
@@ -12557,6 +12848,7 @@ class G7(unittest.TestCase):
             # 1. The data is in place and the forge does not answer: never "back", never "runs", not 0.
             with Home(linger="yes") as h2:
                 h2.place_gitea()
+                h2.forge_follows, mirror.SETUP_WAIT = False, 0      # this world: no forge follows, and no wait for one
                 rc, out = h2.setup("--from", backup)
                 self.assertEqual(rc, 1, out)
                 self.assertIn("2 copies are in the restored data; the forge has not answered, so they are not counted "
@@ -12959,6 +13251,12 @@ class G8(unittest.TestCase):
                 h.place_gitea()
                 rc, out = h.setup()
                 self.assertEqual(rc, 0, out)
+                # M329: setup's own forge follows its service; this world reads the forge this test starts itself,
+                # so setup's is stopped first (else the test's start meets the port held and ends at once)
+                for pr in h.procs:
+                    if pr.poll() is None:
+                        pr.terminate()
+                        pr.wait(30)
                 h.start_forge()
                 time.sleep(2)                                     # past the forge's own start-up writes
             finally:
@@ -12985,6 +13283,12 @@ class G8(unittest.TestCase):
                 h.place_gitea()
                 rc, out = h.setup()
                 self.assertEqual(rc, 0, out)
+                # M329: setup's own forge follows its service; this world reads the forge this test starts itself,
+                # so setup's is stopped first (else the test's start meets the port held and ends at once)
+                for pr in h.procs:
+                    if pr.poll() is None:
+                        pr.terminate()
+                        pr.wait(30)
                 os.environ["XDG_CONFIG_HOME"] = xdg             # set for the forge's start, as a person's shell may
                 os.environ["GIT_CONFIG_COUNT"] = "0"
                 _, pr = h.start_forge()
@@ -18894,6 +19198,20 @@ class Harness(unittest.TestCase):
                     h.place_gitea()
             self.assertNotIn(words, str(cm.exception))
             self.assertIn("WSM_TEST_CACHE", str(cm.exception))
+        # 2026-12-16: with another system stood in, nothing is fetched: real_gitea says so, and fetch_forge, stood in,
+        # fails the test on a forge's file that is not this computer's pinned build
+        other = ("linux", "x86_64") if HOST_SYSTEM[0] == "darwin" else ("darwin", "arm64")
+        with mock.patch.object(mirror, "fetch_forge", fetch_that_stops), \
+                mock.patch.dict(os.environ, {"WSM_TEST_CACHE": cache}):
+            with stood_in_system(other):
+                self.assertIsNone(real_gitea())
+                with self.assertRaises(AssertionError) as cm:
+                    mirror.fetch_forge({"bin": os.path.join(cache, "not-there")})
+                self.assertIn("was tried while " + "/".join(other) + " is stood in", str(cm.exception))
+            self.assertIn(f"a test stands in {'/'.join(other)}, so no fetch was tried", GITEA_MISSING[0])
+            self.assertNotIn(words, GITEA_MISSING[0])
+            self.assertEqual(mirror.system(), HOST_SYSTEM)
+            self.assertIs(mirror.fetch_forge, fetch_that_stops)
 
     def test_a_suite_stopped_part_way_leaves_no_forge_running(self):
         if not real_gitea():

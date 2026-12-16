@@ -5946,10 +5946,10 @@ def cmd_setup(args):
         return 1
     ok, why = install_service(p, restart=fresh_ini)
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
-    shut = None
+    shut, seen = None, []
     if ok:
         try:
-            up = wait_forge(p, st["port"], seconds=SETUP_WAIT, again="setup")
+            up = wait_forge(p, st["port"], seconds=SETUP_WAIT, again="setup", seen=seen)
         except DoorShut as e:
             up, shut = False, str(e)
     if not ok:
@@ -5960,8 +5960,11 @@ def cmd_setup(args):
         say(shut)
     elif up:
         say(f"The forge runs as your own service on http://127.0.0.1:{st['port']}/ (this computer only).")
-    else:
-        say(not_answering_yet(p, st["port"], SETUP_WAIT))
+    else:                                           # M329 (G6.60): from the service manager's own read, never 0
+        ok = False
+        say(forge_not_up(p, st["port"], SETUP_WAIT, seen[0] if seen else forge_service_read(p)))
+        if seen and seen[0][0] in STOPS_THE_WAIT:
+            say(stopped_left_line(p))
     if give_password:
         said, given = new_forge_password(p, st, give_password) if ok and up else (
             f"Your Gitea account '{give_password}' was not given a new password: the forge did not answer. Run the "
@@ -7619,10 +7622,18 @@ def forge_not_back(p, port, started):
     if not started:
         return ("problem: the forge's service did not start again, so the mirror stands still. The one next step: run "
                 "setup, which starts it and keeps every copy.")
+    seen = []
     try:
-        return "" if wait_forge(p, port, seconds=FIRST_START_WAIT) else "problem: " + not_answering_yet(p, port, FIRST_START_WAIT)
+        if wait_forge(p, port, seconds=FIRST_START_WAIT, seen=seen):
+            return ""
     except DoorShut as e:
         return str(e)
+    read = seen[0] if seen else forge_service_read(p)       # M329 (G6.60): the service manager's own read
+    if read[0] in STOPS_THE_WAIT:
+        again = "is not running" if read[0] == "ended" else "did not start again"
+        return (f"problem: the forge's service {again}, so the mirror stands still: {service_says(p, read)} "
+                "The one next step, once that is mended: run setup, which starts it and keeps every copy.")
+    return "problem: " + forge_not_up(p, port, FIRST_START_WAIT, read)
 
 
 def stopped_left_line(p):
@@ -7832,9 +7843,9 @@ def setup_from(p, args):
     timer_why = install_timer(p, int(setting(load_settings(p), "interval_min")))[1] if ok else ""
     # M88 (G7.4, rule 24): what restore says is what it read. The person acts on these lines after losing a
     # computer, so "back" and "runs" are said only when the forge itself answered and held the copies.
-    shut = None
+    shut, seen = None, []
     try:
-        up = ok and wait_forge(p, port, seconds=SETUP_WAIT)
+        up = ok and wait_forge(p, port, seconds=SETUP_WAIT, seen=seen)
     except DoorShut as e:
         up, shut = False, e
     ids = [r["forge_id"] for r in (st.get("repos") or {}).values() if r.get("forge_id")]
@@ -7880,8 +7891,12 @@ def setup_from(p, args):
         say(stopped_left_line(p))
     elif up:
         say("The forge runs as your own service.")
-    else:
-        say(not_answering_yet(p, port, SETUP_WAIT))
+    else:                                           # M329 (G6.60): from the service manager's own read
+        read = seen[0] if seen else forge_service_read(p)
+        say(forge_not_up(p, port, SETUP_WAIT, read))
+        if read[0] in STOPS_THE_WAIT:
+            ok = False                              # never "After a restart it starts by itself" after it
+            say(stopped_left_line(p))
     if timer_why:
         ok = False
         say(f"The sync's timer is not on, so nothing is copied until it is: {timer_why}")
@@ -7918,11 +7933,117 @@ def not_answering_yet(p, port, waited):
             f"own words are the last lines of {os.path.join(p['forge'], 'log', 'gitea.log')}.")
 
 
-def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status"):
+# M329 (G6.60): what systemd is asked of the forge's service. RECORDED on systemd 255 (2026-12-16, units of the
+# maintainer's own account; tests/systemd-show): each answers code 0 with these six, and a service that is not there
+# answers code 0 too, with LoadState=not-found.
+SERVICE_READ = ("ActiveState", "SubState", "NRestarts", "Result", "ExecMainStatus", "LoadState")
+STOPS_THE_WAIT = ("failed", "absent", "ended")
+
+
+def forge_service_read(p, target=None):
+    """M329 (G6.60): the service manager's own read of the forge's service, never the start's code alone: under
+    Restart=on-failure (systemd) and KeepAlive (launchd) a forge that cannot start is started again and again, and the
+    start that asked for it ends 0. (answer, words): 'running'; 'failed'; 'absent' (the manager holds no such service);
+    'ended' (systemd: inactive after the start, whatever its result; launchd: not running, its last exit code 0): a forge
+    that ends at once never ran for the person;
+    'starting' (neither yet, such as a start still in progress: the wait goes on); 'unread' (the read itself failed or
+    ran past its limit). Running is decided first, so a forge that failed once and runs now reads running. words: what
+    the manager said, in its own terms. target: the unit or the launchd domain/label read instead (a real-Mac proof)."""
+    if system()[0] == "darwin":
+        return launchd_job_state(target or f"gui/{os.getuid()}/{LAUNCHD_LABEL}")
+    unit = target or SERVICE
+    try:
+        out = run(["systemctl", "--user", "show", unit, *[x for k in SERVICE_READ for x in ("-p", k)]],
+                  timeout=BUS_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unread", f"systemctl --user show did not answer in {BUS_WAIT} s"
+    v = dict(x.split("=", 1) for x in lines_of(out.stdout) if "=" in x)
+    if out.returncode != 0 or any(k not in v for k in SERVICE_READ):
+        said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
+        return "unread", f"systemctl --user show answered code {out.returncode}" + (f": {said[0]}" if said else "")
+    a, sub = v["ActiveState"].strip(), v["SubState"].strip()
+    if a == "active" and sub == "running":
+        return "running", f"it is {a} ({sub})"
+    if v["LoadState"].strip() == "not-found":
+        return "absent", "it holds no such service"
+    if a == "inactive":                             # by the maintainer's ruling of 2026-12-16: it ended
+        return "ended", f"it ended (result: {v['Result'].strip()}), its last exit code {v['ExecMainStatus'].strip()}"
+    words = (f"it is {a} ({sub}), its result {v['Result'].strip()}, started again {v['NRestarts'].strip()} time(s), "
+             f"its last exit code {v['ExecMainStatus'].strip()}")
+    if a == "failed" or sub == "auto-restart" or v["Result"].strip() != "success":
+        return "failed", words
+    return "starting", words
+
+
+def launchd_job_state(target):
+    """M329 (G6.60) on a Mac: launchctl print's own lines for the forge's job, read at their first level only."""
+    try:
+        out = run(["launchctl", "print", target], timeout=LAUNCHCTL_WAIT)
+    except subprocess.TimeoutExpired:
+        return "unread", f"launchctl print did not answer in {LAUNCHCTL_WAIT} s"
+    if out.returncode == 113:                       # the family's rule 24: no such job
+        return "absent", "it holds no such job"
+    top = {}
+    for line in out.stdout.split("\n"):
+        if line.startswith("\t") and not line.startswith("\t\t") and " = " in line:
+            k, v = line[1:].split(" = ", 1)
+            top.setdefault(k.strip(), v.strip())
+    if out.returncode != 0 or "state" not in top:
+        said = [x.strip() for x in shown_lines(out.stderr or out.stdout)]
+        return "unread", f"launchctl print answered code {out.returncode}" + (f": {said[0]}" if said else "")
+    if top["state"] == "running":
+        return "running", "it is running"
+    last = top.get("last exit code", "")
+    words = f"it is {top['state']}" + (f", its last exit code {last}" if last else "") + (
+        f", run {top['runs']} time(s)" if "runs" in top else "")
+    code = last.split(" ", 1)[0]
+    if code.lstrip("-").isdecimal() and int(code) != 0:
+        return "failed", words
+    if code.isdecimal() and top["state"] == "not running":     # by the maintainer's ruling of 2026-12-16: it ended
+        return "ended", "it ended, its last exit code 0" + (f", run {top['runs']} time(s)" if "runs" in top else "")
+    return "starting", words
+
+
+def service_log_step(p):
+    """Where the service manager keeps the forge's start's own words."""
+    if system()[0] == "darwin":
+        return f"the last lines of {os.path.join(p['forge'], 'log', 'launchd.log')}"
+    return f"journalctl --user -u {SERVICE} -n 20 --no-pager"
+
+
+def service_says(p, read):
+    """M329 (G6.60): the service manager's read, in its own terms, and where its start's own words are."""
+    who = "launchd" if system()[0] == "darwin" else "systemd"
+    return f"{who} says {read[1]}. Its own words: {service_log_step(p)}."
+
+
+def service_not_up(read):
+    """M329 (G6.60): a service that ended is said as not running, never as one that did not start."""
+    return "is not running" if read[0] == "ended" else "did not start"
+
+
+def forge_not_up(p, port, waited, read):
+    """M329 (G6.60): what is said after a wait the forge did not answer, from the service manager's own read."""
+    answer, words = read
+    who = "launchd" if system()[0] == "darwin" else "systemd"
+    if answer == "running":
+        return not_answering_yet(p, port, waited)
+    if answer in STOPS_THE_WAIT:
+        return f"The forge's service {service_not_up(read)}: {service_says(p, read)}"
+    if answer == "starting":
+        return (f"The forge's service has not started yet: {who} says {words}, after {waited} s. Run status in 5 "
+                f"minutes; if it still has not started, its own words are in {service_log_step(p)}.")
+    return (f"Whether the forge's service runs could not be read ({words}), and the forge did not answer on "
+            f"http://127.0.0.1:{port}/ after {waited} s. Run status in 5 minutes.")
+
+
+def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status", seen=None):
     """G1.9, G8.7: the forge is up only when the door reads it as ours AND its health check answers. Another
-    program on the port stops the wait at once (DoorShut); a door that stays unread to the end is said as that."""
+    program on the port stops the wait at once (DoorShut); a door that stays unread to the end is said as that.
+    M329 (G6.60): with `seen`, a list, the service manager's read of the forge's service is taken every 5 s and once
+    more at the end; one that says failed or absent ends the wait at once. `seen` then holds the last read."""
     shut = None
-    for _ in range(seconds * 2):
+    for i in range(seconds * 2):
         try:
             if door(p, port, fresh=True, again=again) == "mine":
                 with forge_opener().open(f"http://127.0.0.1:{port}/api/healthz", timeout=2):
@@ -7934,7 +8055,15 @@ def wait_forge(p, port, seconds=FIRST_START_WAIT, again="status"):
             shut = e
         except (urllib.error.URLError, OSError):
             pass
+        if seen is not None and i % 10 == 9:
+            seen[:] = [forge_service_read(p)]
+            if seen[0][0] in STOPS_THE_WAIT:
+                return False
         time.sleep(0.5)
+    if seen is not None:
+        seen[:] = [forge_service_read(p)]
+        if seen[0][0] in STOPS_THE_WAIT:
+            return False
     if shut:
         raise shut
     return False
