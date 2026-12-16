@@ -8031,6 +8031,7 @@ class G6(unittest.TestCase):
         person ended the read of the system's list of processes in a traceback (status, setup, backup, restore,
         upgrade-forge, a command that met a lock). A stand-in ps, a real program first on PATH, prints such a byte as
         the Mac's does: each of the three reads goes on, the byte read as a replacement character."""
+        needs_account_numbers()              # the reads go by the account's number (os.getuid): not on Windows
         d = tempfile.mkdtemp(prefix="wsm-ps-")
         TEMPS.append(d)
         with open(os.path.join(d, "ps"), "wb") as f:
@@ -8231,6 +8232,7 @@ class G6(unittest.TestCase):
         forge never wrote, and ended 0. Now "started" comes from the service manager's own read, with its three
         answers (running, failed, could not be read), and a forge that never answered never ends setup 0. Every
         systemd answer below is RECORDED (RECORDED_SD); the Mac's failed job is MADE UP until its real-Mac sitting."""
+        needs_a_home()                       # a Linux or macOS service manager in the stand-in home: not on Windows
         sd = "journalctl --user -u " + mirror.SERVICE + " -n 20 --no-pager"
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
