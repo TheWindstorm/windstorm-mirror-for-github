@@ -7911,6 +7911,8 @@ def setup_from(p, args):
         say("After a restart it starts by itself.")
     if note:
         say(note)
+    for line in open_folders(p, close=True):        # M330 (G7.19): the skill's own folders closed as setup closes them
+        say(line)
     # 1: the forge did not answer, or it does not hold every copy, or a copy is not as the backup has it or not read
     return 0 if up and held == n and not not_back else 1
 

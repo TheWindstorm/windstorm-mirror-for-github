@@ -4765,7 +4765,7 @@
    "moved_why": "",
    "id": "M330",
    "codon": "G7.19",
-   "test": "",
+   "test": "test_G7_19_a_restore_closes_its_own_folders_as_setup_does",
    "stand_in": "none",
    "seen": "2026-12-16 UTC, twice, on a fresh stock Ubuntu 24.04.5 virtual machine (its stock umask 002), version 0.1.3's line before its tag: after setup --from into a new folder, status said \"problem: <the folder> is a folder of the skill's own that others may write in: setup closes it (chmod go-w).\" Plain setup closes the same folder; setup --from did not, so the skill's own status called what its own restore made a problem.",
    "promise": "setup --from closes the folders it makes and the skill's own folders as setup does, by the same read, so status after a restore names none of them as open, under any umask."

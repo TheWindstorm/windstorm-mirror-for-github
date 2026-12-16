@@ -12914,6 +12914,84 @@ class G7(unittest.TestCase):
                 self.assertIn("The forge's service did not start", out)
                 self.assertNotIn("After a restart it starts by itself.", out)
 
+    def test_G7_19_a_restore_closes_its_own_folders_as_setup_does(self):
+        """M330 (seen 2026-12-16, twice, on a fresh stock Ubuntu 24.04.5 virtual machine, its stock umask 002): after
+        setup --from into a new folder made by that umask, status said the skill's own folder was open for others to write
+        in, with setup as its step: plain setup closes the skill's own folders, and setup --from did not. Now a restore
+        closes them by the same read, and status after it names none, under any umask: two worlds, the stock 002 and
+        the widest, 000 (by the maintainer's word of 2026-12-16). Under 000 a folder made by the umask is 777, which
+        setup --from refuses before its first write (not this person's alone), so there the folder is set to the 775 the
+        guest's was, and the restore makes its own folders under 000. A third world is that refusal itself, the road a
+        person under umask 000 with a fresh folder meets first: 2, its "Nothing was changed", and nothing of the skill's
+        made or touched, read back."""
+        backup = backup_of_one_copy(self)
+        g = real_gitea()
+        if not g and os.environ.get("WSM_REQUIRE_GITEA"):
+            raise AssertionError(gitea_required_words())
+        if not g:
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        # the third world: umask 000 and a fresh folder made by it (777), refused before the first write
+        saved_umask = os.umask(0o000)
+        try:
+            with Home(linger="yes") as h:
+                new = os.path.join(h.tmp, "restored-here")
+                os.makedirs(new)
+                with open(os.path.join(new, mirror.SUITE_MARKER), "w") as f:
+                    f.write("made by tests/test_mirror.py for one test\n")
+                self.assertEqual(os.stat(new).st_mode & 0o777, 0o777)
+                os.environ["WSM_HOME"] = new
+                rc, out = h.setup("--from", backup)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(f"Stopped: {new} is not yours alone (other accounts can write in it)", out)
+                self.assertIn("Nothing was changed.", out)
+                self.assertEqual(os.listdir(new), [mirror.SUITE_MARKER], "umask 000: something was made in the folder")
+                self.assertEqual(os.stat(new).st_mode & 0o777, 0o777, "umask 000: the refused folder was changed")
+                self.assertFalse([c for c in h.calls if c[:1] in (["systemctl"], ["launchctl"], ["loginctl"])],
+                                 "umask 000: a service manager was asked to do something for a refused restore")
+        finally:
+            os.umask(saved_umask)
+        for umask, made in ((0o002, 0o775), (0o000, 0o775)):
+            saved_umask = os.umask(umask)
+            try:
+                with Home(linger="yes") as h, contextlib.ExitStack() as stack:
+                    # a new folder for the restore, as the walk's was (775), holding only the suite's own marker (the
+                    # second key of the test-only settings)
+                    new = os.path.join(h.tmp, "restored-here")
+                    os.makedirs(new)
+                    os.chmod(new, made)                     # under 000: the guest's 775, not the umask's 777
+                    with open(os.path.join(new, mirror.SUITE_MARKER), "w") as f:
+                        f.write("made by tests/test_mirror.py for one test\n")
+                    self.assertEqual(os.stat(new).st_mode & 0o777, made, oct(umask))
+                    os.environ["WSM_HOME"] = new
+                    os.environ["WSM_GITHUB_API"] = "http://127.0.0.1:9"                 # status's release read: not here
+                    stack.callback(os.environ.pop, "WSM_GITHUB_API", None)
+                    p = mirror.paths()
+
+                    def fetched(p_, *a, **k):               # the restore's own download, stood in as in G1.27 (c)
+                        os.makedirs(os.path.dirname(p_["bin"]), exist_ok=True)
+                        shutil.copyfile(g, p_["bin"])
+                        os.chmod(p_["bin"], 0o755)
+                        mirror.claim(p_["bin"])
+                        return True
+                    stack.callback(setattr, mirror, "fetch_forge", mirror.fetch_forge)
+                    mirror.fetch_forge = fetched
+                    h.forge_follows, mirror.SETUP_WAIT = True, h.saved_wait     # the forge follows its service
+                    rc, out = h.setup("--from", backup)
+                    self.assertEqual(rc, 0, f"umask {umask:03o}: {out}")
+                    self.assertIn("copies are back", out)
+                    own = [os.environ["WSM_HOME"], p["data"], p["conf"]]
+                    self.assertEqual([oct(os.stat(d).st_mode & 0o022) for d in own], ["0o0"] * 3,
+                                     f"umask {umask:03o}: after the restore, a folder of the skill's own is open for "
+                                     "others to write in")
+                    self.assertEqual((os.stat(p["data"]).st_mode & 0o777, os.stat(p["conf"]).st_mode & 0o777),
+                                     (0o700, 0o700), f"umask {umask:03o}: {out}")
+                    mirror.DOOR_SEEN.clear()                # status is a process of its own
+                    rc, out = quiet(mirror.main, ["status"])
+                    self.assertNotIn("that others may write in", out, f"umask {umask:03o}")
+                    self.assertNotIn("open to other accounts", out, f"umask {umask:03o}")
+            finally:
+                os.umask(saved_umask)
+
 
 @contextlib.contextmanager
 def a_python_with_no_tar_filter():
