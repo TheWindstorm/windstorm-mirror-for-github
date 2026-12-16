@@ -20349,7 +20349,8 @@ class Strand(unittest.TestCase):
         """M210 (2026-12-03: on GitHub's Windows runner the suite ran to its end with failures and errors from calls
         that exist only on Linux and macOS). The whole suite runs there as a job of its own. A test that needs
         the stand-in home, account numbers or a command that runs there says so with one of three fixed reasons, which
-        hold on Windows alone, and is "not run here", never a pass; any other skip, failure or error is refused. The join expects that job's reports by their count."""
+        hold on Windows alone, and is "not run here", never a pass; any other skip, failure or error is refused. The join expects that job's reports by their count, and on a pass
+        says how many reports of each kind it joined, as read from them; a refusal says no such line."""
         from unittest import mock
         windows, linux = mock.patch.object(os, "name", "nt"), mock.patch.object(os, "name", "posix")
 
@@ -20416,14 +20417,24 @@ class Strand(unittest.TestCase):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     rc = join_reports([report(), report(), *whole], 2, 0, 2)
-                return rc, [x for x in out.getvalue().splitlines() if x.startswith("GATE:")]
-            self.assertEqual(joined(there(), there()), (0, []))
+                said = out.getvalue().splitlines()
+                return rc, [x for x in said if x.startswith("GATE:")], [x for x in said if x.startswith("Joined")]
+            self.assertEqual(joined(there(), there()), (0, [], [
+                "Joined 0 Windows job reports and 2 reports of the whole suite on Windows (2 other jobs)"]))
+            # As the workflow joins them: two Windows job reports and two of the whole suite there, beside the legs.
+            win = lambda **o: report(**dict(dict(system="windows/x86_64", python="3.9.13", passed=list(WINDOWS_JOB),
+                                                 windows_job=list(WINDOWS_JOB)), **o))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = join_reports([report() for _ in range(5)] + [win(), win(python="3.13.17"), there(), there()], 5, 2, 2)
+            self.assertEqual((rc, out.getvalue().splitlines()[-1]),
+                             (0, "Joined 2 Windows job reports and 2 reports of the whole suite on Windows (5 other jobs)"))
             for case, whole, word in (("one report of the whole suite on Windows where two are named", [there()],
                                        "GATE: 1 reports of the whole suite on Windows, 2 expected"),
                                       ("a report from Windows with a test refused there", [there(), there(refused=["x: failed"])],
                                        "GATE: x: failed")):
-                rc, lines = joined(*whole)
-                self.assertEqual((rc, lines), (1, [word]), case)
+                rc, lines, said = joined(*whole)
+                self.assertEqual((rc, lines, said), (1, [word], []), case)
                 planted_refused(case, lines)
         # The workflow: on every event, both Pythons, its reports under names of their own, and the join waits for it.
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
@@ -20612,15 +20623,17 @@ class Strand(unittest.TestCase):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     rc = join_reports(paths, 2, windows)
-                return rc, [x for x in out.getvalue().splitlines() if x.startswith("GATE:")]
+                said = out.getvalue().splitlines()
+                return rc, [x for x in said if x.startswith("GATE:")], [x for x in said if x.startswith("Joined")]
             legs = [report(), report()]
-            self.assertEqual(joined(legs + [win(), win(python="3.13.1")], 2), (0, []))
+            self.assertEqual(joined(legs + [win(), win(python="3.13.1")], 2), (0, [], [
+                "Joined 2 Windows job reports and 0 reports of the whole suite on Windows (2 other jobs)"]))
             for case, wins in (("a Windows report without a named test's pass", [win(), win(passed=[])]),
                                ("one Windows report where two are named", [win()]),
                                ("a Windows report from another system", [win(), win(system="linux/x86_64")]),
                                ("a Windows report that ran other tests", [win(), win(windows_job=["test_T3_a_commits_checks_run_once"])])):
-                rc, gate_lines = joined(legs + wins, 2)
-                self.assertEqual(rc, 1, case)
+                rc, gate_lines, said = joined(legs + wins, 2)
+                self.assertEqual((rc, said), (1, []), case)
                 planted_refused(case, gate_lines)
         # The flag takes nothing else.
         r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), WINDOWS_FLAG, "G1"],
@@ -21134,6 +21147,9 @@ def join_reports(paths, expect, windows=0, windows_suite=0):
     for x in refused:
         print("GATE:", x)
     print(f"{len(proofs & passed)} of {len(proofs)} proofs passed on at least one of {len(reports)} jobs")
+    if not refused:                                   # what it counted, as read from the reports, never the flags
+        print(f"Joined {len(wins)} Windows job reports and {len(whole)} reports of the whole suite on Windows"
+              f" ({len(reports)} other jobs)")
     return 1 if refused else 0
 
 
