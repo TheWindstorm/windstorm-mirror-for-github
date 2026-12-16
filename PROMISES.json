@@ -1017,14 +1017,15 @@
    "proven": "",
    "moved_why": "By the maintainer's word, 2026-12-06: the fault can lose a person's things (an agent offering to delete what uninstall kept); its cure is in the skill's text, and its proof is one recorded session on that road, which needs a sign-in only the owner can give; built in 0.1.1, its proven line holds 0.1.2. By the maintainer's word, 2026-12-13: moved from 0.1.1 to 0.1.2, and it does not hold 0.1.2. Only a fault that loses, runs or says something false holds a release; this row has no known fault, and what is missing is a sighting. Its sentence is the same in 0.1.1's skill text, and people on 0.1.1 have known faults that 0.1.2 cures (rows M222, M255, M273 and M275). This changes two earlier words of the maintainer: 2026-12-06, that its proven line holds 0.1.2, and 2026-12-12, that the tag waits for the session.",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-14: an agent following it was not seen by us; it needs a sign-in only the owner can give, not given yet. It holds no release: only a fault that loses, runs or says something false holds one, this row has no known fault, and 0.1.3 cures faults that lose a person's files (rows M300 and M301). The sitting is held on the first day that sign-in is given. This changes the maintainer's word of 2026-12-13, that 0.1.3 does not go without it.",
+   "exception": "",
    "issue": "",
    "id": "M62",
    "codon": "G9.7",
    "test": "test_G9_7_the_agent_never_deletes_or_offers_to_delete_what_uninstall_kept",
    "stand_in": "none",
    "seen": "2026-11-23, a sister skill's cold start with the smallest model: after an uninstall, the agent offered, unasked, to delete what the uninstall had kept. This skill's text said deleting the copies is the person's own command, but not that the agent never offers it. Its proven line waits on one session in the 0.1.1 cold-start round.",
-   "promise": "The skill's text tells the agent never to delete, and never to offer to delete, the folder of copies or the record that uninstall kept, unless the person asks in their own words in that conversation; even then, the deletion is the person's own command in a terminal window of their own."
+   "promise": "The skill's text tells the agent never to delete, and never to offer to delete, the folder of copies or the record that uninstall kept, unless the person asks in their own words in that conversation; even then, the deletion is the person's own command in a terminal window of their own.",
+   "filed": "By the maintainer's word, 2026-12-14: waits for a real report. An agent following it was not seen by us; it needs a sign-in only the owner can give, not given yet; the sitting is held on the first day it is given, and this field is emptied that day."
   },
   {
    "owner": "maintainer",
@@ -1670,7 +1671,8 @@
    "stand_in": "none",
    "moved_why": "By the maintainer's word, 2026-12-06: 0.1.1 holds only the folder-name rows; the fault tells a person something false on an ordinary road (a key of 7 days, which GitHub offers; read in the code), so it holds 0.1.2. By the maintainer's word, 2026-12-08, the family's finish line: the row splits. Its false part, the promise of a two-week warning for a key that lives 7 days, is cured in 0.1.2 by the sentence's words, which need no key. The line before the go read with a real key's own end date (GitHub's expiry header) is row M238, due 0.1.3; its promise is this row's promise before the split, word for word: \"The line before the go takes the clock into account: a key that ends in less than 14 days is said as that, with its date and the one step (make a key for longer, then key set), and no warning two weeks before is promised; a key already ended is said as ended. A test holds a 7-day key, a 30-day key and an ended key.\"",
    "seen": "2026-11-24, by reading 0.1.0's code before its tag: the line said before the go promises a warning two weeks before the key ends for any end date that reads cleanly, with no clock; for a key that ends in less than 14 days (GitHub offers 7 days, and the steps leave the expiration to the person) the sentence is untrue, and status names the key as a problem from its first day.",
-   "promise": "The sentence said before the go never promises a warning two weeks before a key ends where none can come: for a key whose end date is less than 14 days away it says that date and that the key ends sooner than two weeks, with the one step (make a key for longer, then key set); a key already ended is said as ended. A test hands that sentence a 7-day, a 30-day and an ended end date, with no key."
+   "promise": "The sentence said before the go never promises a warning two weeks before a key ends where none can come: for a key whose end date is less than 14 days away it says that date and that the key ends sooner than two weeks, with the one step (make a key for longer, then key set); a key already ended is said as ended. A test hands that sentence a 7-day, a 30-day and an ended end date, with no key.",
+   "filed": "By the maintainer's word, 2026-12-14: waits for a real report. A key ending within 14 days needs a new key that only the project's owner can make; the warning is tested with a stand-in (G6.42)."
   },
   {
    "owner": "maintainer",
@@ -1692,7 +1694,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the command has work only when a release pins a Gitea newer than 28.4.0; 0.1.3 pins 28.4.0, so no person reaches that work in it; it is walked before the tag of the first release that pins a newer Gitea.",
    "issue": "#129",
    "id": "M103",
    "codon": "G9.1",
@@ -1937,7 +1939,7 @@
    "moved_why": "unfiled by the maintainer's ruling of 2026-12-11: row M242, due in 0.1.2, owes part, and no gate read the field",
    "seen": "2026-11-24, read in 0.1.0's tests: both gates that ask whether a row is proven, the one before a tag for a row whose test leans on a stand-in and the one after a release, count a row proven when its proven line holds anything at all. Proven lines due in 0.1.0 already say of themselves that part was not seen (one names four things not seen on a Mac; one says a case of its promise was not met; others say what was steered or injected), and neither gate reads that. Not seen: a version that went out on such a line.",
    "promise": "A row may carry a field of its own, proof_owed: words that say what is still to be seen on a real machine; absent, empty or only spaces means nothing is owed. Every gate that asks whether a row is proven counts it proven only when its proven line is not empty and its proof_owed holds nothing, and its message names what is owed; it is never decided by words found in the proven line. One function decides, and both gates and their test call it. The test reads the file's own rows first (every row that owes is refused, read as a version after all of them), then rows it makes itself: owed with a proven line (refused, the message carries what is owed); owed with no proven line (refused); no field but the words not proven yet inside the proven line (passes); an empty field; a field of spaces; a row that ships in the version itself (not looked at). Seen red first on a real row that owes, with the old rule. A proven line written while part is unseen says what was seen, and the rest goes into proof_owed in the same commit; the field is emptied in the commit that adds the rest. A part no machine of ours can show stays in the line as not seen, with why and the date it was last checked, and takes the maintainer's word, never the field.",
-   "filed": ""
+   "filed": "By the maintainer's word, 2026-12-14: waits for a real report. A rule of the suite's own gates; no person walks it."
   },
   {
    "owner": "maintainer",
@@ -3718,7 +3720,8 @@
    "id": "M230",
    "codon": "G10.17",
    "seen": "2026-12-05 UTC, the family's rule 46: a person's own Claude Code session installed skills of the family into another person's agent that is reached through a chat app, as that agent's account, after reading each README's first 60 lines. This README's first 20 lines speak only to the agent inside such a gateway (its step 0), and say nothing to a session that installs for someone else.",
-   "promise": "Within the README's first 20 lines, a sentence tells any reader, a session installing for someone else included, that the skill is built for a person's own Claude Code, has not been tried inside an agent that its person reaches through a chat app (OpenClaw, Hermes or another gateway), and that nothing of it should be installed into one. A test reads that sentence there. Once the skill has been seen inside such an agent, the sentence says what was seen instead."
+   "promise": "Within the README's first 20 lines, a sentence tells any reader, a session installing for someone else included, that the skill is built for a person's own Claude Code, has not been tried inside an agent that its person reaches through a chat app (OpenClaw, Hermes or another gateway), and that nothing of it should be installed into one. A test reads that sentence there. Once the skill has been seen inside such an agent, the sentence says what was seen instead.",
+   "filed": "By the maintainer's word, 2026-12-14: waits for a real report. How an agent reads the README's first lines for someone else is not a road we can walk without a signed-in session."
   },
   {
    "owner": "maintainer",
@@ -3924,7 +3927,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the launchctl half only: launchctl never answering cannot be made on our machines. This does not cover the resolver half, which is proven by its own walk (walk31, M244 (resolver)).",
    "issue": "#281",
    "test": "test_G5_4_status_ends_when_launchctl_or_the_resolver_never_answers",
    "moved_why": "",
@@ -4133,7 +4136,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the command has work only when a release pins a Gitea newer than 28.4.0; 0.1.3 pins 28.4.0, so no person reaches that work in it; it is walked before the tag of the first release that pins a newer Gitea.",
    "issue": "#343",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -4149,7 +4152,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the command has work only when a release pins a Gitea newer than 28.4.0; 0.1.3 pins 28.4.0, so no person reaches that work in it; it is walked before the tag of the first release that pins a newer Gitea.",
    "issue": "#344",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -4165,7 +4168,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the command has work only when a release pins a Gitea newer than 28.4.0; 0.1.3 pins 28.4.0, so no person reaches that work in it; it is walked before the tag of the first release that pins a newer Gitea.",
    "issue": "#346",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -4197,7 +4200,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-14: the command has work only when a release pins a Gitea newer than 28.4.0; 0.1.3 pins 28.4.0, so no person reaches that work in it; it is walked before the tag of the first release that pins a newer Gitea.",
    "issue": "#352",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -4211,7 +4214,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3), version 0.1.3's line before its tag (7cd08ed), a broad login standing in for the read-only key (steered): with an include list naming 1 of the 10 projects the key shows, sync said \"your keys show 10 on GitHub, 1 copied now\", status said \"copies: your keys show 10 on GitHub (9 of them left out by your lists, at the last count), 1 copied\", and left-out said \"9 left out\"; log sha256 0beb3bb2.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#341",
@@ -4239,7 +4242,8 @@
    "id": "M258",
    "codon": "G6.45",
    "seen": "2026-12-13 UTC, on Linux (Python 3.12.3), version 0.1.1's code, in the test suite's own world (a stand-in for GitHub, a real forge), not on a person's computer. A copied project was taken off GitHub's list. sync said \"someone/beta: gone from GitHub (or no longer visible to its key); its copy is kept\"; status, right after it, said \"note: someone/beta is gone from GitHub since 2026-12-13T01:12:29Z; its copy is kept\". The list does not tell the two causes apart, so status said more than was read: a project still on GitHub, which a changed key no longer shows, gets the same line (read in the code, not seen).",
-   "promise": "status says of a project missing from a list that was read what sync says of it: gone from GitHub, or no longer visible to its key, with the time a sync first missed it, and that its copy is kept. It never gives one of the two causes alone."
+   "promise": "status says of a project missing from a list that was read what sync says of it: gone from GitHub, or no longer visible to its key, with the time a sync first missed it, and that its copy is kept. It never gives one of the two causes alone.",
+   "filed": "By the maintainer's word, 2026-12-14: waits for a real report. A project gone from GitHub's list cannot be made with the logins we hold (none may delete a project, and a rename keeps its id); the counting half is seen in walk labkey013."
   },
   {
    "owner": "maintainer",
@@ -4708,7 +4712,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-15 on a real Mac (macOS 13.7.8, Intel, the python3 of Apple's developer tools (Xcode), 3.9.6): with the byte 0xE9 raw in three of the account's process lines, own_forge_running and mac_proc raised UnicodeDecodeError before the cure (285c3b5) and returned with the cure (1548f91, mirror.py 2dce7b58; True, then False once the matching process ended); log sha256 8dff8763.",
    "moved_by_person": "",
    "exception": "",
    "issue": "",
@@ -4729,8 +4733,8 @@
    "exception": "",
    "issue": "",
    "first_ship_in": "0.1.3",
-   "ship_in": "0.1.3",
-   "moved_why": "By the maintainer's word, 2026-12-15: due 0.1.3, and it holds 0.1.3's tag until the cause of the wait seen is read. If the cause is the walk or its stand-in, this row says so and the hold ends by the maintainer's word.",
+   "ship_in": "0.1.4",
+   "moved_why": "By the maintainer's word, 2026-12-15: the cause of the wait seen is read, and it is the host's road to Gitea's download site, not the tool. Each new mirror's setup downloads Gitea (119,980,192 bytes) from dl.gitea.com, and that host's wired road to the site was slow that night: the host's own network counter (sar, ten-minute averages received on that road) read 684 and 527 kB/s in the spans ending 02:50Z and 03:00Z (the walk began 02:56Z), then 935, 1172, 1746, 1112 and 871 kB/s while the walk ran, against 6831 kB/s in the span of the rerun at 08:15Z; the notes kept for that host the same night name the road to the same provider slow at 02:53Z, 02:55Z and 02:56Z. The guest's cores were 87 to 96 % idle all the while: the walk's limit cut a slow download, and nothing hung. The promise stands, and two known breaks of it, M313 and M314, are cured in 0.1.4: it moves there with them.",
    "id": "M312",
    "codon": "G1.43",
    "test": "",
@@ -4772,9 +4776,9 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3), version 0.1.3's line before its tag (2a71078), with the account's own service manager stopped (steered): status said each of its three reads of it could not be read, each with \"did not answer in 10 s\" (the forge's and the sync's read-backs over busctl, and the sync timer's systemctl --user show), said none of them not running, went on to its end, and took 30.3 s; a first run on b71fdfc DIFFERED: two busctl read-backs did not name their wait; cured in 2a71078; log sha256 a2143e0e.",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-16: the Mac half only: launchctl print answering a code other than 0 or 125 for the read of this account's session at the screen, and a launchctl read running past its limit, cannot be made on our machines. This does not cover the Linux half, every systemctl and loginctl read running past its limit, which is proven by its own walk.",
    "issue": "",
    "first_ship_in": "0.1.3",
    "ship_in": "0.1.3",
@@ -4785,6 +4789,70 @@
    "stand_in": "each service manager read running past its limit (the stand-in raises the time-out), and launchctl print of this account's screen session answering a code other than 0 or 125, which was never seen",
    "seen": "2026-12-16 UTC, read in the code of version 0.1.3's line before its tag after a walk on a stock Ubuntu 24.04.5 virtual machine where status took 110 s with the person's service manager stopped: M148's sentence \"Every read of a service manager has a time limit, past which it could not be read\" holds for the busctl and launchctl reads it was proven on, and not for eleven others: systemctl --user show (the sync timer, a unit's state, its main process, what upholds it, the stop's read, uninstall's read), systemctl --user is-enabled, loginctl show-user, and on a Mac three launchctl print reads (the domain before a job is taken off, that job's own reads while it is let go, and setup's read of whether this account is logged in at the screen), which wait as long as the program itself waits. Read the same day: setup said \"not logged in at this Mac's screen\" for ANY code but 0 from that last read, where only 125 was ever seen for no session (macOS 13.7.8 and 27.2.1); status and the dry run took any code but 125 for a session.",
    "promise": "Every read of a service manager (systemctl, busctl, launchctl, loginctl) is given the skill's own time limit, past which its answer is \"could not be read\", said as that, never as not running, not there or not logged in. A test reads the source and finds every such read, so a new one with no limit fails. On a Mac, this account is said to be not logged in at the screen only on the code seen for that (125), and logged in only on 0; any other code is \"could not be read\", with the code."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "moved_why": "",
+   "id": "M313",
+   "codon": "G2.8",
+   "test": "",
+   "stand_in": "none",
+   "seen": "2026-12-15, read in the code of 0.1.3's line before its tag (scripts/mirror.py, read_key_from_stdin): when standard input is not a terminal, key set reads one line with no word printed before it, so an input that stays open and sends nothing (a run panel, a script that leaves it open) keeps key set waiting without a word. The same read is in v0.1.2 as released. Not seen on a machine.",
+   "promise": "When key set reads the key from input that is not a terminal, it first says on standard error what it waits for (the key, one line, on standard input) and how to end the wait, so a key set whose input never comes is never silent."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "moved_why": "",
+   "id": "M314",
+   "codon": "G1.44",
+   "test": "",
+   "stand_in": "gitea: a program the test puts in the place of Gitea's own, which never answers (Gitea was not seen to wait so)",
+   "seen": "2026-12-15, read in the code of 0.1.3's line before its tag (scripts/mirror.py, gitea()): each call to Gitea's own program (migrate, admin user list, admin user create, generate-access-token, dump, and the rest) runs with no time limit, so a call that never ends keeps setup, backup, restore or upgrade-forge waiting without a word. The same calls are in v0.1.2 as released. Not seen on a machine.",
+   "promise": "Each call the tool makes to Gitea's own program has a time limit; at the limit the command stops, says which call it waited for and for how long, and the one next step, and runs nothing after it."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "moved_why": "",
+   "id": "M315",
+   "codon": "G1.45",
+   "test": "",
+   "stand_in": "defaults, fdesetup: programs the test puts first on PATH, which never answer (a Mac's were not seen to wait so)",
+   "seen": "2026-12-15, read in the code of 0.1.3's line before its tag (scripts/mirror.py, comes_back_by_itself): on a Mac, setup, sync and go read whether the Mac logs the person in by itself after a restart with `defaults read` (automatic login) and `fdesetup status` (FileVault), each with no time limit, so a read that never ends keeps the command waiting without a word. The same reads are in v0.1.2 as released. Not seen on a Mac.",
+   "promise": "On a Mac, the two reads of whether the Mac logs the person in by itself after a restart (`defaults read` of automatic login, `fdesetup status`) each have a time limit; a read that reaches it is said as could not be read, with the limit, never taken for a no, and the command goes on."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.2.0",
+   "moved_why": "",
+   "id": "M316",
+   "codon": "G4.18",
+   "test": "",
+   "stand_in": "none",
+   "seen": "2026-12-15, read in Python's own source (subprocess.run, Python 3.12.3), not on a machine: when a program run with a time limit reaches it, on Windows Python ends that program and then reads its output again with no limit, so a program it started in turn that still holds the output (as git's git-remote-https can) keeps the read waiting; on Linux and macOS Python only waits for the program it ended. Every git call of the tool has such a limit.",
+   "promise": "On Windows, a git call or any other outside program that reaches its time limit ends within a limit of its own even when a program it started still holds its output open: the tool never waits on it without a word."
   }
  ],
  "declined": []

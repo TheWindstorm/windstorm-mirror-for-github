@@ -271,7 +271,7 @@ it gives the person's files were all there (row M301; logs sha256 0b8739d114a603
 from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
 Seen only in the test suite, on this computer and on GitHub's runners below: where git fails as a sync reads a project's
 names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
-computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309).
+computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309); and where a disk folds two names into one, `setup --from` names what did not come back, with that disk made by hand in the test (row M306): cured in the code, not tried on a Mac.
 
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
