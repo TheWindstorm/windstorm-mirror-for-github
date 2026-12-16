@@ -3737,7 +3737,7 @@
    "id": "M231",
    "codon": "G10.18",
    "seen": "2026-12-05 UTC, read in this repository against the family's rule 46: in a session with no person in it (print mode, an sdk entrypoint, no terminal), no hook of a skill may hand the model words meant for a person at a terminal. This plugin ships no hook (no 'hooks' in .claude-plugin/plugin.json, no hooks file or folder), and no test read that.",
-   "promise": "The plugin ships one hook, the session-start line (M272), and no other: a test reads that the manifest names no hooks, that the one hooks file holds that hook alone, and that no skill's front matter names one. In a session with no person in it, told by Claude Code's own facts (print mode, an sdk entrypoint, a session marked as not attended), never by a gateway's name, that hook says nothing; in any session it hands the model no words, swallows no prompt and names no command that only a person at a terminal can type."
+   "promise": "The plugin ships no hook, so in a session with no person in it nothing of the skill speaks to the model unasked; a test reads that the manifest names no hooks and that no hooks file or folder is in the plugin. A hook added later tells such a session apart by Claude Code's own facts (print mode, an sdk entrypoint, no terminal), never by a gateway's name, and there hands the model no words meant for a person at a terminal, swallows no prompt and names no command that only such a person can type."
   },
   {
    "owner": "maintainer",
@@ -4381,10 +4381,10 @@
    "exception": "",
    "issue": "#358",
    "first_ship_in": "0.1.3",
-   "ship_in": "0.1.3",
+   "ship_in": "0.1.4",
    "test": "test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong",
    "stand_in": "Claude Code (the hook's own command is run by the test, with the facts Claude Code 2.1.346 gives a hook); the state of each fault, planted in a made home",
-   "moved_why": "",
+   "moved_why": "By the maintainer's word, 2026-12-15: the code moved. The hook that shows the line is not registered in 0.1.3: in a walk on a stock virtual machine, Claude Code 2.1.348 with no login, the line was not seen (an interactive session stopped at its first welcome screen and ran no session-start hook). The command the hook runs stays in the tool; the hook comes back in 0.1.4, with M328.",
    "id": "M272",
    "codon": "G6.48",
    "seen": "2026-12-13 UTC, a reading of every part of the skill that works in the background: a timer that stopped, copies that are no longer refreshed, a key that ended, syncs that stay at an older release and lingering that went off are each said by status and in a log, and by nothing else. A person who does not run status learns it on the day the copies are needed.",
@@ -4853,6 +4853,22 @@
    "stand_in": "none",
    "seen": "2026-12-15, read in Python's own source (subprocess.run, Python 3.12.3), not on a machine: when a program run with a time limit reaches it, on Windows Python ends that program and then reads its output again with no limit, so a program it started in turn that still holds the output (as git's git-remote-https can) keeps the read waiting; on Linux and macOS Python only waits for the program it ended. Every git call of the tool has such a limit.",
    "promise": "On Windows, a git call or any other outside program that reaches its time limit ends within a limit of its own even when a program it started still holds its output open: the tool never waits on it without a word."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.4",
+   "ship_in": "0.1.4",
+   "moved_why": "",
+   "id": "M328",
+   "codon": "G10.25",
+   "test": "",
+   "stand_in": "none",
+   "seen": "2026-12-15 UTC, on a stock Ubuntu 24.04.5 virtual machine, Claude Code 2.1.348 put there by its own installer, no login, the plugin from 0.1.3's line (7cd08ed) installed by Claude Code, lingering switched off and the last timed sync's date moved back 25 hours: seen once, in print mode, no login: the hook ran and ended 0 with no line. The hook's own command, run by hand with the facts an attended session gives it, printed the line. An interactive session with no login stopped at its first welcome screen and ran no session-start hook. Walk log sha256 34f3ad743f88a0b9.",
+   "promise": "The plugin ships one hook, the session-start line (M272), and no other: a test reads that the manifest names no hooks, that the one hooks file holds that hook alone, and that no skill's front matter names one. In a session with no person in it, told by Claude Code's own facts (print mode, an sdk entrypoint, a session marked as not attended), never by a gateway's name, that hook says nothing; in any session it hands the model no words, swallows no prompt and names no command that only a person at a terminal can type."
   }
  ],
  "declined": []
