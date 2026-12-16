@@ -4769,6 +4769,22 @@
    "stand_in": "none",
    "seen": "2026-12-16 UTC, twice, on a fresh stock Ubuntu 24.04.5 virtual machine (its stock umask 002), version 0.1.3's line before its tag: after setup --from into a new folder, status said \"problem: <the folder> is a folder of the skill's own that others may write in: setup closes it (chmod go-w).\" Plain setup closes the same folder; setup --from did not, so the skill's own status called what its own restore made a problem.",
    "promise": "setup --from closes the folders it makes and the skill's own folders as setup does, by the same read, so status after a restore names none of them as open, under any umask."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.3",
+   "ship_in": "0.1.3",
+   "moved_why": "",
+   "id": "M331",
+   "codon": "G1.24",
+   "test": "",
+   "stand_in": "each service manager read running past its limit (the stand-in raises the time-out), and launchctl print of this account's screen session answering a code other than 0 or 125, which was never seen",
+   "seen": "2026-12-16 UTC, read in the code of version 0.1.3's line before its tag after a walk on a stock Ubuntu 24.04.5 virtual machine where status took 110 s with the person's service manager stopped: M148's sentence \"Every read of a service manager has a time limit, past which it could not be read\" holds for the busctl and launchctl reads it was proven on, and not for eleven others: systemctl --user show (the sync timer, a unit's state, its main process, what upholds it, the stop's read, uninstall's read), systemctl --user is-enabled, loginctl show-user, and on a Mac three launchctl print reads (the domain before a job is taken off, that job's own reads while it is let go, and setup's read of whether this account is logged in at the screen), which wait as long as the program itself waits. Read the same day: setup said \"not logged in at this Mac's screen\" for ANY code but 0 from that last read, where only 125 was ever seen for no session (macOS 13.7.8 and 27.2.1); status and the dry run took any code but 125 for a session.",
+   "promise": "Every read of a service manager (systemctl, busctl, launchctl, loginctl) is given the skill's own time limit, past which its answer is \"could not be read\", said as that, never as not running, not there or not logged in. A test reads the source and finds every such read, so a new one with no limit fails. On a Mac, this account is said to be not logged in at the screen only on the code seen for that (125), and logged in only on 0; any other code is \"could not be read\", with the code."
   }
  ],
  "declined": []
