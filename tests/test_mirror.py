@@ -3226,7 +3226,7 @@ class G1(unittest.TestCase):
                   "(Get-CimInstance Win32_OperatingSystem).Version")
         version = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I scripts\\mirror.py --version"
         self.assertEqual(ps, [system, version])
-        self.assertIn("If `py` is not found, use `python` in its place.", flat(readme))
+        self.assertIn("If `py` is not found, use `python` in its place, without the `-3`:", flat(readme))
         self.assertIn("`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`", flat(readme))
         fallback = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I scripts\\mirror.py --version"
         pasted = [line for b in re.findall(r"```bash\n(.*?)```", readme, re.S) for line in b.splitlines()
@@ -18804,6 +18804,35 @@ class G10(unittest.TestCase):
         self.assertLess(len(text.splitlines()), 500)
         self.assertTrue(os.path.exists(os.path.join(os.path.dirname(SKILL), "..", "..", "scripts", "mirror.py")),
                         "the script is not two levels above the skill")
+
+    def test_G10_24_the_readmes_python_fallback_is_a_line_python_runs(self):
+        """M320 (seen 2026-12-15: "If py is not found, use python in its place" beside a py -3 line gives python -3,
+        which every Python 3 refuses with "Unknown option: -3" and ends with 2): in each README section that gives a
+        py -3 line, the python line for where py is not found is given whole, with the same setting in front and
+        without the -3, and the section says to leave the -3 out. Each such python line is then run here by this
+        system's Python, from the repository's folder: as written it runs and ends with 0 (3, the stop, on Windows,
+        where this version does not run); with the -3 put back Python refuses it, as the old words would have had it."""
+        setting = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "
+        sections = [s for s in re.split(r"\n(?=## )", fread(os.path.join(ROOT, "README.md"))) if "py -3" in s]
+        self.assertTrue(sections, "the README gives no py -3 line")
+        lines = []
+        for section in sections:
+            flat = re.sub(r"\s*\n\s*", " ", section)
+            self.assertIn("If `py` is not found, use `python` in its place, without the `-3`", flat, section[:60])
+            for rest in re.findall(r"py -3 ([^`\n]+)", section):
+                line = setting + "python " + rest
+                self.assertIn(line, section, f"no whole python line beside py -3 {rest}")
+                lines.append(rest)
+        self.assertIn("--version", lines)
+        for rest in lines:
+            args = [a.replace("\\", os.sep) for a in rest.split()]
+            ran = subprocess.run([sys.executable] + args, capture_output=True, encoding="utf-8", errors="replace",
+                                 cwd=ROOT, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertIn(ran.returncode, (0, 3) if sys.platform == "win32" else (0,), f"python {rest}: {ran.stderr}")
+            old = subprocess.run([sys.executable, "-3"] + args, capture_output=True, encoding="utf-8", errors="replace",
+                                 cwd=ROOT, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(old.returncode, 2, f"python -3 {rest} was not refused")
+            self.assertIn("-3", old.stderr)
 
     def test_G10_2_skill_md_gives_the_steps_in_the_fixed_order(self):
         needs_a_command_that_runs()

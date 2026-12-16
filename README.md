@@ -493,7 +493,9 @@ $env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I scripts\mirror.py --version
 
 Run that one in the folder you cloned the skill into. This version does not run on Windows: it prints one line that
 names the skill's version and says so, and ends with 3. The setting in front of `py` tells Python's install manager,
-where that is what is installed, not to install a Python by itself. If `py` is not found, use `python` in its place.
+where that is what is installed, not to install a Python by itself. If `py` is not found, use `python` in its place, without the `-3`:
+`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version` and
+`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I scripts\mirror.py --version`.
 If `python` opens the Microsoft Store or says Python was not found, Python is not installed; it comes from
 https://www.python.org/downloads/windows/. A line on this page that starts with `python3` is for Linux and macOS:
 typed on Windows, even one whose file is not there, it can make Python's install manager install a Python by itself.

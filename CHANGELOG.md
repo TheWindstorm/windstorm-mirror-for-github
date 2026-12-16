@@ -25,6 +25,7 @@
 - G4.3 (row M209): the sync's check whether the process its lock names still runs sends that process no signal on any system.
 - G1.28 (row M208): on Windows, the one line every command prints there names the README for when version 0.2.0 comes, where it said that its date was not set. The README gives the date.
 - G1.28 (row M240, #269): on GitHub's Windows runner, the lines that start the tool also run with `py` pinned to the job's own Python, in Windows PowerShell 5.1 and PowerShell 7.
+- G10.24 (row M320): where `py` is not found on Windows, the README's Report a problem gives the two lines to type in its place whole, with `python` and without the `-3`. Before, it said to use `python` in the place of `py`, which gives `python -3 ...`: Python 3 has no `-3`, so that line ended with 2 and ran nothing.
 - T16, T11 (rows M210 and M229): the test suite runs on GitHub's Windows runner as a job the gate counts, each test that cannot run there marked with its reason; the gate has a time limit of its own and ends the whole tree of processes the suite started.
 - G10.9 (row M217, #230): one date per release: the README's status line, the changelog's heading and the version's tag say the same day, and the gate refuses where they differ.
 - Not in this release: rows M100, M139, M214, M238, M241, M243 and M250, by the maintainer's word of 2026-12-14 due 0.1.4 (none loses anything, runs anything or says anything false on the README's road), and rows M304 and M308, due 0.1.4.
