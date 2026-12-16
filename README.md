@@ -259,6 +259,7 @@ once it was off, it went to its end (row M300; log sha256 1a6972bbd6eec2a7). Wit
 forge, and folders put there by hand: `uninstall --delete-copies` changed nothing and named each, and after the way out
 it gives the person's files were all there (row M301; logs sha256 0b8739d114a6031a and 0ff17108e8e1705c). `self-update`
 from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
+On 2026-12-16, there, with the tool of 0.1.3's line that day: where the forge's service could not start, setup said so in the service manager's own words, named what it left and the one next step, and ended 1, and so did the run after it (row M329; log sha256 a2143e0ec3240a1e). On a Mac this is read in the code, not yet seen (2026-12-16).
 Seen only in the test suite, on this computer and on GitHub's runners below: where git fails as a sync reads a project's
 names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
 computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309); and where a disk folds two names into one, `setup --from` names what did not come back, with that disk made by hand in the test (row M306): cured in the code, not tried on a Mac.
