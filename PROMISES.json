@@ -3592,7 +3592,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-16 on stock Windows 11 Pro laptops (build 26300), each as a standard account, in Windows PowerShell 5.1 over ssh (a network logon), version 0.1.3's line before its tag (04af44c), the README's four Windows lines typed as written: with python.org's 3.14.11 installed by hand from the account's own Remote Desktop logon (Install Now as its first screen shows it: no administrator, no licence screen), a new logon found py at the per-user launcher, and \"py -3 --version\" said \"Python 3.14.11\" and \"py -3 -I scripts\\mirror.py --version\" printed the tool's own stop line (\"Stopped: Windstorm Mirror for GitHub 0.1.3 does not run on Windows yet; none of its commands works there.\") and ended 3, no traceback; with python.org's embeddable 3.14.11 first on PATH (steered) and no py, \"python --version\" said \"Python 3.14.11\" and \"python -I scripts\\mirror.py --version\" printed the same stop line and ended 3; with no Python, each line ran no program and PowerShell said only that the name is not recognized; with py not there and python only the Microsoft Store's alias, in a PowerShell window of the account's own Remote Desktop logon, \"$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version\" typed as written printed, as seen in the window (a screenshot kept with the log; over ssh the same alias gives exit 9009 and no words), Windows' own \"Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.\" and opened no Store page, the case the README's line \"If `python` opens the Microsoft Store or says Python was not found, Python is not installed\" names. Not seen: python typed with no arguments, which opens the Store; logs sha256 fa2a48c5, 6bc7936e and 1d0cd21f.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#236",
@@ -4054,7 +4054,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-16 on stock Windows 11 Pro laptops (build 26300), in Windows PowerShell 5.1 over ssh (a network logon), version 0.1.3's line before its tag (04af44c): each of the README's four Windows lines that start py or python sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first in PowerShell's own form, and typed as written PowerShell took the setting with no error and ran the program after it: \"py -3 --version\" said \"Python 3.14.11\" with python.org's 3.14.11 installed per user, and \"python --version\" said \"Python 3.14.11\" with its embeddable 3.14.11 first on PATH (steered). Not seen: a seat with Python's install manager, where the setting is what keeps it from installing a Python by itself; a python3 line typed on Windows; logs sha256 fa2a48c5 and 6bc7936e.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#333",
