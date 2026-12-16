@@ -3394,7 +3394,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen on GitHub's Windows runner (windows-2025; Microsoft Windows Server 2025 Datacenter 10.0.26100), version 0.1.3's line before its tag (f11f994): run 49826131255, the push to release-0.1.3, jobs 153521481138 (Python 3.9.13) and 153521481359 (Python 3.13.17), and run 49826142117, its pull request, jobs 153521875225 (3.9.13) and 153521875283 (3.13.17): each ran the 8 tests named for the Windows job and said \"8 of 8 tests named for the Windows job passed\", test_G4_3_the_process_a_lock_names_is_asked_after_with_no_signal_and_three_answers ok in each log and in each job's report's passed list, each job a success. The same test passed in the whole suite on that runner, jobs 153521481076, 153521480993, 153521875484 and 153521874644.",
    "moved_by_person": "",
    "exception": "",
    "issue": "",
@@ -3410,7 +3410,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen on GitHub's Windows runner (windows-2025), version 0.1.3's line before its tag (f11f994): the whole suite ran on Windows as jobs of their own, run 49826131255, jobs 153521481076 (Python 3.9.13) and 153521480993 (3.13.17), and run 49826142117, jobs 153521875484 (3.9.13) and 153521874644 (3.13.17): 287 tests in each, and each job's report says 62 passed, 222 not run there (each with its reason in the log), 2 skipped beside, none refused; each job's one failure is the gate test that waits for row M249's proof on a real machine, not this row's. test_T16_the_suite_runs_on_windows_as_a_job_the_gate_counts was ok in the Windows job of each run, jobs 153521481138, 153521481359, 153521875225 and 153521875283, and in their reports' passed lists. The gate joined them: job 153618096229, run 49826131255's gate, a success, said \"275 of 275 proofs passed on at least one of 5 jobs\" and \"Joined 2 Windows job reports and 2 reports of the whole suite on Windows (5 other jobs)\". With a report missing (a macOS job never given a runner), the gate refused and said no Joined line (job 153573084572: \"GATE: 3 job reports, 4 expected\").",
    "moved_by_person": "",
    "exception": "",
    "issue": "",
@@ -4005,7 +4005,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Read 2026-12-16 on GitHub at version 0.1.3's line before its tag, https://github.com/TheWindstorm/windstorm-mirror-for-github/blob/f11f994128237b5e08623ca5b8bc91e35fd65e95/README.md as rendered on 2026-12-16, 11:04 AM ET (the file's sha256 0b9e7661): \"On Windows no part of the mirror works yet: every command says so in one line and makes nothing.\" and right after it \"First, git: ...\", with \"If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,\" and https://git-scm.com, stand before the README's first line that needs git (\"Set up https://github.com/TheWindstorm/windstorm-mirror-for-github on this computer.\"), its clone line and its catalog lines; its four Windows lines each begin \"$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; \", and skills/mirror/SKILL.md at the same commit, rendered the same minute (the file's sha256 dbb60aa9), shows two Git Bash lines with \"PYTHON_MANAGER_AUTOMATIC_INSTALL=0 \" in front and two PowerShell lines with \"$env:\". On GitHub's Windows runner at that commit (run 49826131255, job 153521481359), G1.28 ran them: in Windows PowerShell 5.1 and in PowerShell 7 \"6 lines reached the stop with 3\", and in Git for Windows' own bash (GNU bash 5.3.20) \"4 lines reached the stop with 3\". The README's four PowerShell lines were also typed on stock Windows 11 laptops (rows M223 and M252). Not seen: git installed by a person on Windows.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#321",
@@ -4568,7 +4568,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-15 on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3), version 0.1.3's line before its tag (7cd08ed), the real Gitea 28.4.0, GitHub a stand-in, a folder of the same disk and another disk mounted by the administrator (steered): mounted inside one copy or the forge's data folder, uninstall --delete-copies asked nothing, ended 1 and said \"what is in there is not the skill's to delete, so nothing in it was deleted. The one next step: unmount it\", and nothing went; inside a cache repository a plain uninstall ended 1, nothing lost; inside an upgrade's kept folder or a backup's work folder the tool's removals, called by name, deleted nothing and named it; mounted as the mirror's whole data folder, it ended 0, the copies gone, and \"The folder of copies stays at ~/m-d-same/data\". Not seen: a mount table that could not be read; backup or upgrade-forge run as commands; the mirror's whole folder mounted with nothing of the person's in it; log sha256 a4dbfd15. On a Mac: seen only in the test suite, at version 0.1.3's line before its tag (f11f994), on GitHub's macOS runner (macos-26-arm64), run 49826131255 (the push to release-0.1.3), jobs 153521481023 (Python 3.13.17) and 153521481465 (Python 3.9.13): test_G9_32_uninstall_names_a_folder_it_could_not_read, test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read and test_G9_36_no_tree_is_deleted_while_a_folder_or_disk_is_mounted_inside_it ok in each log and in each job's report's passed list; nothing was mounted there (an account cannot mount); not seen on a Mac of ours.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#375",
@@ -4648,7 +4648,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen in the test suite at version 0.1.3's line before its tag (f11f994), on GitHub's macOS runner (macos-26-arm64), run 49826131255 (the push to release-0.1.3), jobs 153521481023 (Python 3.13.17) and 153521481465 (Python 3.9.13): test_G7_18_a_restore_says_each_branch_the_disk_did_not_keep_as_the_backup_holds_it and test_G7_18_on_this_disk_two_names_it_folds_into_one_are_never_said_to_be_back ok in each log and in each job's report's passed list; the second brings a backup holding such name pairs back onto that runner's own disk, with nothing of the skill stood in for, and its log does not say which pairs that disk folded. Both also passed on GitHub's Ubuntu 24.04 runner in the same run, jobs 153521481355, 153521481495 and 153521481869. Not seen: a restore on a Mac of ours, or on Windows, where no part of the mirror works yet.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#380",
@@ -4696,7 +4696,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen at version 0.1.3's line before its tag (f11f994): test_G9_41_a_refused_removal_is_named_by_the_first_thing_refused_on_every_python ok in each log and in each job's report's passed list on GitHub's runners in run 49826131255: Ubuntu 24.04 with Python 3.9.25, 3.10.22 and 3.13.18 (jobs 153521481355, 153521481495 and 153521481869) and macOS 26 with Python 3.9.13 and 3.13.17 (jobs 153521481465 and 153521481023); and on a Linux computer of ours, in a fresh copy of that commit, run by name with Python 3.12.13 and 3.14.5, the Pythons whose own removal calls the error hook a second time: ok on each, as was test_G9_33_an_old_way_back_folder_that_stays_stops_the_upgrade_before_the_forge_is_stopped; the whole suite at that commit on those two Pythons failed only its two release gates. Not seen: a removal refused by a real system to a person's run.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#383",
