@@ -8084,11 +8084,13 @@ class G6(unittest.TestCase):
                               "answer on http://127.0.0.1:", out)
                 self.assertNotIn("is started", out)
                 self.assertNotIn("did not start", out)
+                self.assertNotIn("After a restart it starts by itself", out)
             # (c) systemd says it runs, and the forge never answers: the words of G1.9, and setup ends 1, not 0
             h.forge_read = "running"
             rc, out = h.setup()
             self.assertEqual(rc, 1, out)
             self.assertIn("The forge's service is started, and it was not answering yet", out)
+            self.assertNotIn("After a restart it starts by itself", out)
             # (h) a start still in progress: neither, so the wait goes on to its end, and that is said
             h.forge_read = "start-pre"
             mirror.SETUP_WAIT = 6
@@ -8099,6 +8101,7 @@ class G6(unittest.TestCase):
             self.assertIn("The forge's service has not started yet: systemd says it is activating (start-pre), its "
                           "result success, started again 0 time(s), its last exit code 0, after 6 s. Run status in 5 "
                           "minutes; if it still has not started, its own words are in " + sd + ".", out)
+            self.assertNotIn("After a restart it starts by itself", out)
             # (e) backup and upgrade-forge start the forge again: the same read, the mirror said to stand still
             saved, mirror.FIRST_START_WAIT = mirror.FIRST_START_WAIT, 0
             h.forge_read = "failed"
@@ -8137,6 +8140,24 @@ class G6(unittest.TestCase):
             self.assertIn("Setup stopped before the forge ran.", out)
             self.assertNotIn("is started", out)
             self.assertNotIn("After a restart it starts by itself", out)
+        # (k) setup --from with the forge not answering on the other roads (running and not answering, still starting,
+        # could not be read): the same rule as setup's own (b), (c) and (h), by the maintainer's word of 2026-12-16:
+        # 1, its line with the one step, and never "After a restart it starts by itself" while the forge has not answered
+        for answer, words in (("running", "The forge's service is started, and it was not answering yet"),
+                              ("start-pre", "The forge's service has not started yet: systemd says it is activating "
+                                            "(start-pre)"),
+                              ((1, "", "Failed to get properties: Transport endpoint is not connected\n"),
+                               "Whether the forge's service runs could not be read (systemctl --user show answered "
+                               "code 1")):
+            with Home(linger="yes") as h:
+                h.place_gitea()
+                h.forge_follows = False
+                h.forge_read = answer
+                rc, out = h.setup("--from", backup)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(words, out)
+                self.assertNotIn("After a restart it starts by itself", out)
+                self.assertNotIn("The forge runs as your own service", out)
         # (f) a Mac: launchd's read of the forge's job, the same answers
         stack.enter_context(stood_in_system(("darwin", "arm64")))
         with Home(linger="yes") as h:

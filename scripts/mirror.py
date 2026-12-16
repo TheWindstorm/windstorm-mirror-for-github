@@ -7891,11 +7891,11 @@ def setup_from(p, args):
         say(stopped_left_line(p))
     elif up:
         say("The forge runs as your own service.")
-    else:                                           # M329 (G6.60): from the service manager's own read
+    else:                                           # M329 (G6.60): from the service manager's own read, as setup
+        ok = False                                  # never "After a restart it starts by itself" while not answering
         read = seen[0] if seen else forge_service_read(p)
         say(forge_not_up(p, port, SETUP_WAIT, read))
         if read[0] in STOPS_THE_WAIT:
-            ok = False                              # never "After a restart it starts by itself" after it
             say(stopped_left_line(p))
     if timer_why:
         ok = False
