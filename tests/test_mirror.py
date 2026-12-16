@@ -368,6 +368,36 @@ def fread(path):
         return f.read()
 
 
+def proc_start(pid):
+    """Linux: when process `pid` began, from /proc/PID/stat (field 22, clock ticks since boot), as text; None where
+    that cannot be read (another system, or no such process)."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            stat = f.read().decode("ascii", "replace")
+        return stat[stat.rindex(")") + 2:].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def end_planted(pid, start, state=None, started=proc_start, kill=os.kill):
+    """T11's cleanup of one process it planted: the process is ended only where it can be shown to be still that one:
+    the system says it runs with no mark of another account, and its start time now is the one it wrote when it was
+    planted (Linux). On a Mac and on Windows there is no such read, so nothing is ended there. Returns None where the
+    process is gone or was ended, else the words for what was left; a refused end is said, never raised."""
+    got, why = (state or mirror.process_state)(pid)
+    if got == "gone":
+        return None
+    if got != "runs" or why:
+        return f"process {pid} was left alone: the system says {got}" + (f" ({why})" if why else "")
+    if not start or started(pid) != start:
+        return f"process {pid} was left alone: it cannot be shown to be the one planted"
+    try:
+        kill(pid, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
+    except OSError as e:
+        return f"process {pid} could not be ended: {e}"
+    return None
+
+
 def jload(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -20453,9 +20483,14 @@ class Strand(unittest.TestCase):
                                      words[-2000:])
                     return code, took, words
                 finally:
-                    for p in planted(["suite"] + left).values():  # its own plants, by exact pid, if the gate left one
-                        if mirror.process_state(p)[0] == "runs":
-                            os.kill(p, signal.SIGTERM if not posix else signal.SIGKILL)
+                    for f in ["suite"] + left:     # its own plants, by exact pid, if the gate left one (end_planted)
+                        try:
+                            pid, start = int(fread(os.path.join(d, f))), fread(os.path.join(d, f + ".start")).strip()
+                        except (OSError, ValueError):
+                            continue
+                        said = end_planted(pid, start)
+                        if said:
+                            sys.stderr.write(f"T11's cleanup, {f}: {said}\n")
 
         for seconds in (8, 40, 160):                              # a slow machine may need more than the first to begin
             got = trial(seconds)
@@ -20481,11 +20516,45 @@ class Strand(unittest.TestCase):
         self.assertNotIn(GATE_INSIDE, wf)
         self.assertNotIn(GATE_LIMIT, wf)
 
+    def test_T11_the_cleanup_ends_only_a_plant_it_can_show_is_its_own(self):
+        """T11's cleanup (seen 2026-12-16 on GitHub's Windows runner: its end of a planted number was refused,
+        "Access is denied", and that error hid the trial's own result): a planted process is ended only where the
+        system says it runs with no mark of another account and its start time is the one it wrote when planted. A
+        number another account holds, a start time not the planted one, or no start time (a Mac, Windows) ends
+        nothing and is said; a refused end is said, never raised. The system, the start time and the end are stand-ins."""
+        ended = []
+        end = lambda pid, sig: ended.append(pid)
+        runs, other = (lambda pid: ("runs", "")), (lambda pid: ("runs", mirror.OTHERS))
+        at = lambda when: (lambda pid: when)
+        for state, start, now, left in ((other, "4711", "4711", "the system says runs"),
+                                        (runs, "4711", "9000", "cannot be shown to be the one planted"),
+                                        (runs, "", None, "cannot be shown to be the one planted"),
+                                        (lambda pid: ("could not be read", "no answer"), "4711", "4711",
+                                         "the system says could not be read (no answer)")):
+            said = end_planted(321, start, state=state, started=at(now), kill=end)
+            self.assertIn(left, said or "")
+            self.assertEqual(ended, [], said)
+        self.assertIsNone(end_planted(321, "4711", state=lambda pid: ("gone", ""), started=at("4711"), kill=end))
+        self.assertEqual(ended, [])
+        self.assertIsNone(end_planted(321, "4711", state=runs, started=at("4711"), kill=end))
+        self.assertEqual(ended, [321])
+
+        def refused(pid, sig):
+            raise PermissionError(13, "Access is denied")
+        self.assertIn("could not be ended: [Errno 13] Access is denied",
+                      end_planted(321, "4711", state=runs, started=at("4711"), kill=refused))
+
     def _hang_like_a_suite(self, plant):
         """T11's planted suite: it runs inside the gate that T11 started, and never passes."""
         stay = ("import os, signal, sys, time\n"
                 "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                 "f = sys.argv[1]\n"
+                "try:\n"
+                "    s = open('/proc/self/stat', 'rb').read().decode('ascii', 'replace')\n"
+                "    s = s[s.rindex(')') + 2:].split()[19]\n"
+                "except (OSError, ValueError, IndexError):\n"
+                "    s = ''\n"
+                "open(f + '.start', 'w').write(s)\n"
                 "open(f + '.new', 'w').write(str(os.getpid()))\n"
                 "os.replace(f + '.new', f)\n"
                 "time.sleep(900)\n")
@@ -20503,7 +20572,7 @@ class Strand(unittest.TestCase):
             plants += ["child"]
         while not all(os.path.exists(os.path.join(plant, f)) for f in plants):
             time.sleep(0.05)
-        for f, text in (("suite", str(os.getpid())), ("ready", "")):
+        for f, text in (("suite.start", proc_start(os.getpid()) or ""), ("suite", str(os.getpid())), ("ready", "")):
             with open(os.path.join(plant, f), "w") as fh:
                 fh.write(text)
         time.sleep(900)
