@@ -4918,6 +4918,22 @@
    "stand_in": "none",
    "seen": "2026-12-16 UTC, once, on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3), on 0.1.3's line before its tag (7cd08ed): after \"key set TheWindstorm\", whose own line named \"TheWindstorm\", the line before the go said \"The end date of the key for thewindstorm could not be read, ...\". The announcement hands the key's end line each owner in the lowercase form the keys are kept under, so each of its forms (\"The key for <owner> ends ...\", \"run key set <owner>\") names the owner in lowercase. GitHub's names do not tell case apart, so every step it gives still works: the words are true, and not as the person wrote them. The kept key's record holds no spelling today: key set keeps only the key's end and when it was read.",
    "promise": "Each line about a key names its owner as the person wrote it at key set, from the kept key's own record: in the line before the go, in status and in each step those lines give. A key kept by an earlier version, whose record holds no spelling, keeps today's lowercase form until the next key set; the spelling is never guessed."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "#397",
+   "first_ship_in": "0.2.0",
+   "ship_in": "0.1.4",
+   "test": "test_G3_22_a_kept_go_is_carried_out_by_the_timer_and_status_never_asks_for_it_again",
+   "stand_in": "GitHub (a stand-in that lists the projects) and the person's own terminal (a stand-in that gives their Enter to go); the timer's sync is run as its service runs it (sync --from-timer), not started by the timer itself, which a real machine shows before the tag",
+   "moved_why": "By the maintainer's word, 2026-12-18: 0.2.0 is not before 2026-12-30, so this row ships alone in 0.1.4, built on main",
+   "id": "M335",
+   "codon": "G3.22",
+   "seen": "2026-12-17 UTC, read in the code of 0.1.0 to 0.1.3, not seen running: go keeps the person's go, but only a sync run by hand begins the first copy; the timer's sync returns at once while it has not begun. Status then still says \"waiting for your go ... run go\", and go's own last line says the first copy starts with the next sync, which the timer never makes.",
+   "promise": "Once the person's go is kept for a list, the timer's next sync makes the first copy of exactly that list, as a sync run by hand does. The go stays the person's own Enter in go; the timer only acts on the list they gave it for. Where the list a sync would copy is no longer that one, nothing is copied, and status says that their go was for another list, with the one step: run go again. While a kept go waits only for a sync, neither status nor go's last line names go as the step."
   }
  ],
  "declined": []
