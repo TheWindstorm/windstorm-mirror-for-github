@@ -9845,6 +9845,49 @@ class G6(unittest.TestCase):
             self.assertIn("key for someone: expiry not known (GitHub sent 'next Tuesday-ish', which could not be read)", out)
             self.assertNotIn("problem: the key for someone expires", out)
 
+    def test_G6_5_after_a_stopped_sync_status_never_says_a_count_that_was_not_kept(self):
+        """M346 (seen 2026-12-18 in a read of the code of every release): a sync that stopped part way, after a project
+        read unchanged, kept no count of the unchanged ones in its record, and status said "0 unchanged" for it. The
+        stop is planted (STEERED: the copy of the second project raises the stop a refused forge raises): the record
+        keeps the count it made, status says that count, and a record with no count (one an older version wrote) is
+        said in words, never as 0."""
+        from unittest import mock
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            time.sleep(1.1)                            # pushed_at has whole seconds: a push in a fetch's own second is fetched again
+            self.assertEqual(w.first_sync()[0], 0)
+            time.sleep(1.1)
+            w.gh.commit("someone/beta", {"a": b"2"})
+            w.gh.touch("someone/beta")
+            asked = []
+
+            def stop(p, forge, key, rec, r, *rest):
+                asked.append(r["full_name"])
+                raise mirror.HardStop("the forge refused the copy (planted)")
+            with mock.patch.object(mirror, "copy_one", stop):
+                rc, out = w.sync()
+            self.assertEqual((rc, asked), (1, ["someone/beta"]), out)
+            self.assertIn("STOPPED: the forge refused the copy (planted)", out)
+            last = mirror.load_state(w.p)["last_sync"]
+            self.assertEqual(last.get("unchanged"), 1, last)          # alpha, read unchanged before beta
+            rc, out = status()
+            line = [x for x in out.splitlines() if x.startswith("last sync:")]
+            self.assertEqual(len(line), 1, out)
+            self.assertIn(", 0 copied, 1 unchanged, ", line[0])
+            self.assertIn("; stopped: the forge refused the copy (planted)", line[0])
+            st = mirror.load_state(w.p)
+            del st["last_sync"]["unchanged"]                          # the record an older version wrote
+            mirror.save_state(w.p, st)
+            rc, out = status()
+            line = [x for x in out.splitlines() if x.startswith("last sync:")]
+            self.assertEqual(len(line), 1, out)
+            self.assertNotRegex(line[0], r"\d+ unchanged")
+            self.assertIn(getattr(mirror, "UNCHANGED_NOT_KEPT", "said in words"), line[0])
+            print(f"\n{line[0]}", flush=True)
+
     def test_G6_6_status_says_when_a_newer_release_pins_a_newer_forge(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
