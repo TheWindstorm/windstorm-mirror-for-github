@@ -4923,7 +4923,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "",
+   "exception": "By the maintainer's word, 2026-12-18: the stop is planted in our own copy of one project and stands for any refusal by the forge that ends a sync part way; what is tested is our own record of that sync and what status says of it, with the real forge, not a belief about how another program behaves. So its test is its proof.",
    "issue": "",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
