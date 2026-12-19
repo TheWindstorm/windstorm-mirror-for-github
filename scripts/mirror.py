@@ -5075,8 +5075,9 @@ def ask_go(p, st, names):
         return 1
     st["person_go"] = {"at": now_utc(), "list": names}
     save_state(p, st)
-    say(f"Your go is kept, for these {len(names)} repositories only. The first copy starts with the next sync: tell "
-        f"your agent, or run it here yourself: {own_command(p, 'sync')}")
+    # M335 (G3.22): the timer carries the kept go out by itself, so nothing here names go again as a step
+    say(f"Your go is kept, for these {len(names)} repositories only. The timer's next sync makes the first copy; to "
+        f"start it now, tell your agent, or run it here yourself: {own_command(p, 'sync')}")
     return 0
 
 
@@ -5153,7 +5154,9 @@ def sync(p, args):
     st = load_state(p)
     s = load_settings(p)
     owners = s.get("owners") or {}
-    if getattr(args, "from_timer", False) and not st.get("go"):
+    # M335 (G3.22): a go the person kept is carried out by the timer as by a sync run by hand; the checks below still
+    # copy nothing unless the list today is exactly the one they gave it for
+    if getattr(args, "from_timer", False) and not st.get("go") and not st.get("person_go"):
         say("waiting for the person's go: nothing is copied until they give it in a terminal of their own (go) and "
             "a sync is run")
         return 0
@@ -7055,7 +7058,15 @@ def cmd_status(args):
     say(release_words(__file__))
     say(f"copies: {status_count_words(st, s)}, {copied} copied, {behind} behind, {unreadable} unreadable"
         + (f", {no_lfs} without its large files" if no_lfs else ""))
+    kept = (st.get("person_go") or {}).get("list")
+    told = st.get("announced_list")
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
+        # M335 (G3.22): a kept go waits only for a sync, which the timer starts by itself
+        f"first copy: your go is kept, for {len(kept)} repositories; the timer's next sync makes it (to start it now: "
+        + own_command(p, "sync") + ")" if isinstance(kept, list) and kept == told else
+        f"first copy: your go was for another list ({len(kept)} repositories; it is {len(told or [])} now), so nothing "
+        "is copied: in a terminal window of your own, run " + own_command(p, "go")
+        + " (it shows what will be copied and waits for your Enter)" if isinstance(kept, list) else
         "first copy: waiting for your go, which can be given once the forge answers (see the problem above)"
         if no_screen else
         "first copy: waiting for your go: in a terminal window of your own, run " + own_command(p, "go")
