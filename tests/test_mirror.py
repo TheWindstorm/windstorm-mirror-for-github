@@ -16296,6 +16296,60 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
 
+    def test_G9_40_the_next_upgrade_keeps_and_names_what_the_tool_did_not_put_in_the_old_copys_folder(self):
+        """M304 (read in the code of 0.1.3, 2026-12-13): the next upgrade took the folder an earlier upgrade kept its old
+        copy in whole, a file a person put there with it. Now it looks at the top of that folder first, as uninstall
+        --delete-copies does (M301): a file and a folder of the person's beside the tool's own are named and kept, the
+        forge runs on and nothing is upgraded; a top that cannot be read is said as that, never taken as empty; and once
+        only the tool's own names are there, the upgrade goes on as ever and the folder goes."""
+        with contextlib.ExitStack() as stack:
+            x = self.way_back_held(stack)
+            w, x.other = x.w, False
+            again = mirror.own_command(w.p, "upgrade-forge")
+            os.makedirs(os.path.join(x.kept, "my notes"))
+            for f, data in (("gitea.db", "old"), ("app.ini", "old"), ("gitea.db-wal", "old"), ("mine.txt", "mine"),
+                            (os.path.join("my notes", "a.txt"), "mine too")):
+                with open(os.path.join(x.kept, f), "w") as fh:
+                    fh.write(data)
+            before, pid = fread_bytes(w.p["state"]), w.home.procs[-1].pid
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual((rc, x.stops), (1, 0), out)
+            self.assertIn(f"The folder an earlier upgrade kept its copy in, {x.kept}, holds what upgrade-forge did not "
+                          "put there, as far as it knows:", out)
+            for n in ("mine.txt", "my notes"):
+                self.assertIn(f"  {os.path.join(x.kept, n)}\n", out)
+            for n in ("gitea.db", "app.ini", "gitea.db-wal"):
+                self.assertNotIn(f"  {os.path.join(x.kept, n)}\n", out)
+            self.assertIn("So the forge was not stopped, nothing was upgraded and nothing in that folder was removed. "
+                          "The one next step: move each of them out of that folder, to a place of your own.", out)
+            self.assertTrue(out.rstrip().endswith(f". Then run upgrade-forge again: {again}"), out)
+            self.assertNotIn("First, a backup", out)
+            self.assertEqual((fread_bytes(w.p["state"]) == before, w.home.procs[-1].pid, w.home.procs[-1].poll()),
+                             (True, pid, None))
+            self.assertEqual(forge_version(w), "28.3.0")
+            self.assertEqual((fread(os.path.join(x.kept, "mine.txt")), fread(os.path.join(x.kept, "my notes", "a.txt")),
+                              fread(os.path.join(x.kept, "gitea.db"))), ("mine", "mine too", "old"))
+            real_listdir = os.listdir
+
+            def unread(d, *a, **k):
+                if d == x.kept:
+                    raise PermissionError(13, "Permission denied", d)
+                return real_listdir(d, *a, **k)
+            os.listdir = unread
+            try:
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
+            finally:
+                os.listdir = real_listdir
+            self.assertEqual((rc, x.stops), (1, 0), out)
+            self.assertIn(f"The folder an earlier upgrade kept its copy in could not be read: {x.kept}. Why: ", out)
+            self.assertTrue(out.rstrip().endswith(f". Then run upgrade-forge again: {again}"), out)
+            self.assertTrue(os.path.exists(os.path.join(x.kept, "mine.txt")))
+            os.remove(os.path.join(x.kept, "mine.txt"))         # the person moves theirs out; the tool's own stay
+            shutil.rmtree(os.path.join(x.kept, "my notes"))
+            rc, out = quiet(mirror.main, ["upgrade-forge"])
+            self.assertEqual(rc, 0, out)
+            self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
+
     def test_G9_41_a_refused_removal_is_named_by_the_first_thing_refused_on_every_python(self):
         """M309 (read with a probe, 2026-12-14): Python 3.12.13, 3.13.13 and 3.14.5 call rmtree's error hook a second
         time, for the folder that held the refused file, with the error the hook had raised and its file name changed to

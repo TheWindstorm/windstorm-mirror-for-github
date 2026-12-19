@@ -4641,8 +4641,8 @@
    "moved_why": "By the maintainer's word, 2026-12-13: due 0.1.4; it does not hold 0.1.3, whose README says that upgrade-forge takes this folder whole.",
    "id": "M304",
    "codon": "G9.40",
-   "test": "",
-   "stand_in": "none",
+   "test": "test_G9_40_the_next_upgrade_keeps_and_names_what_the_tool_did_not_put_in_the_old_copys_folder",
+   "stand_in": "the download site (a server on this computer hands out the real pinned Gitea); the forge is real",
    "seen": "2026-12-13, read in the code of 0.1.3 before its tag, not run: upgrade-forge keeps the old database in the folder upgrade-rollback while it works, and a failed upgrade can leave that folder. The next upgrade deletes it whole and does not look for a file a person put there by hand, though it does look for a folder or disk mounted in it. uninstall --delete-copies does look there (row M301); that was tried in the suite only. Not seen on a person's computer.",
    "promise": "Before upgrade-forge takes the folder an earlier upgrade kept its old copy in, it looks at the top of that folder as uninstall --delete-copies does, and names and keeps what the tool did not put there."
   },
