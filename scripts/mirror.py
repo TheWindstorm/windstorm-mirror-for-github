@@ -8293,21 +8293,47 @@ def way_back_owed(p, st):
                   f"upgrade-forge again, which makes the way back first: {own_command(p, 'upgrade-forge')}")
 
 
+UPGRADE_OWN = frozenset(f + x for f in ("gitea.db", "app.ini") for x in ("", *SQLITE_LEFT))   # what upgrade-forge puts there
+
+
+def not_put_by_upgrade(d):
+    """M304 (G9.40): what stands at the top of the folder the old copy is kept in that upgrade-forge does not put there,
+    as full paths; OSError when that top cannot be read, never an empty list then."""
+    return [os.path.join(d, n) for n in sorted(os.listdir(d)) if n not in UPGRADE_OWN]
+
+
 def drop_old_copy(p):
     """The folder the copy for the way back was kept in goes; one that stays is taken by the next upgrade (M267),
-    which says why when it cannot. M300: never through a mount."""
+    which says why when it cannot. M300: never through a mount. M304: never with what upgrade-forge did not put there,
+    nor when its top cannot be read; it stays, and the next upgrade names it."""
+    d = rollback_dir(p)
     with contextlib.suppress(OSError):
-        rmtree_whole_path(rollback_dir(p))
+        if not (stat.S_ISDIR(os.lstat(d).st_mode) and not_put_by_upgrade(d)):
+            rmtree_whole_path(d)
 
 
 def old_copy_stays(p):
     """M267 (G9.33): the folder an earlier upgrade kept its copy in is taken away and read gone, while the forge still
-    runs: None, or why the upgrade stops. No way back is owed here, so nothing needs that copy."""
+    runs: None, or why the upgrade stops. No way back is owed here, so nothing needs that copy. M304 (G9.40): its top
+    is read first, as uninstall --delete-copies reads it (M301); a name upgrade-forge does not put there is named and
+    kept, and a top that cannot be read stops the upgrade as that, never as an empty folder."""
     d, did, rest = rollback_dir(p), "read", ""
     try:
         there = os.lstat(d)
-        did = "removed"
         if stat.S_ISDIR(there.st_mode):
+            others = not_put_by_upgrade(d)
+            if others:
+                lines = [f"The folder an earlier upgrade kept its copy in, {shown_as_is(d)}, holds what upgrade-forge "
+                         "did not put there, as far as it knows:"] + [f"  {shown_as_is(x)}" for x in others[:20]]
+                if len(others) > 20:
+                    lines.append(f"  and {len(others) - 20} more")
+                if not all(shows_as_is(x) for x in [d] + others):
+                    lines.append(f"In those names, {SHOWN_CHANGED}.")
+                return "\n".join(lines + [
+                    "So the forge was not stopped, nothing was upgraded and nothing in that folder was removed. The one "
+                    "next step: move each of them out of that folder, to a place of your own. Then run upgrade-forge "
+                    f"again: {own_command(p, 'upgrade-forge')}"])
+            did = "removed"
             rest = "Nothing needs that old copy. "
             no_mount_inside(d)
             rest = "Nothing needs that old copy, and part of it may be gone already. "
@@ -8315,6 +8341,7 @@ def old_copy_stays(p):
             os.lstat(d)
             at, why, step = d, "it is still there after the removal", "this computer's administrator finds why"
         else:
+            did = "removed"
             at, why, step = d, "it is not a folder, so it is not what the skill made there", "move it away: it is yours"
     except FileNotFoundError:
         return None
@@ -9366,7 +9393,7 @@ def not_the_mirrors(p, st):
     if rec.get(os.path.join(os.path.abspath(p["data"]), "backups")) == "tree:other":
         look(os.path.join(p["data"], "backups"), BACKUP_NAME.fullmatch)
     if rec.get(os.path.abspath(rollback_dir(p))) == "tree:other":
-        look(rollback_dir(p), {f + x for f in ("gitea.db", "app.ini") for x in ("", *SQLITE_LEFT)}.__contains__)
+        look(rollback_dir(p), UPGRADE_OWN.__contains__)
     if real_folder(top):
         for owner in names_in(top):
             o = os.path.join(top, owner)

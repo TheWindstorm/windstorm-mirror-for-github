@@ -16230,7 +16230,7 @@ class G9(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             x = self.way_back_held(stack)
             w, x.other = x.w, False
-            real_rmtree, real_lstat, inner = shutil.rmtree, os.lstat, os.path.join(x.kept, "held")
+            real_rmtree, real_lstat = shutil.rmtree, os.lstat
             stack.callback(setattr, shutil, "rmtree", real_rmtree)
             stack.callback(setattr, os, "lstat", real_lstat)
             again = mirror.own_command(w.p, "upgrade-forge")
@@ -16245,7 +16245,7 @@ class G9(unittest.TestCase):
                 if f == x.kept:
                     raise PermissionError(13, "Permission denied", f)
                 return real_lstat(f, *a, **k)
-            worlds = [("mode", "removed", inner, "(PermissionError). "), ("refused", "removed", x.kept, "(PermissionError). "),
+            worlds = [("mode", "removed", x.kept, "(PermissionError). "), ("refused", "removed", x.kept, "(PermissionError). "),
                       ("stays", "removed", x.kept, "it is still there after the removal. "),
                       ("a file", "removed", x.kept, "it is not a folder, so it is not what the skill made there. "),
                       ("unread", "read", w.p["data"], "(PermissionError). ")]
@@ -16255,13 +16255,13 @@ class G9(unittest.TestCase):
                 if world == "a file":
                     with open(x.kept, "w") as f:
                         f.write("mine")
-                else:
-                    os.makedirs(inner)
-                    for f in (os.path.join(x.kept, "gitea.db"), os.path.join(inner, "app.ini")):
-                        with open(f, "w") as fh:
+                else:                                   # only what upgrade-forge puts there (M304, G9.40)
+                    os.makedirs(x.kept)
+                    for f in ("gitea.db", "app.ini"):
+                        with open(os.path.join(x.kept, f), "w") as fh:
                             fh.write("old")
                 if world == "mode":
-                    os.chmod(inner, 0o500)
+                    os.chmod(x.kept, 0o500)
                 if world == "refused":
                     shutil.rmtree = refuses
                 if world == "stays":
@@ -16289,9 +16289,11 @@ class G9(unittest.TestCase):
                     os.remove(x.kept)
                 else:
                     if world == "mode":
-                        os.chmod(inner, 0o700)
+                        os.chmod(x.kept, 0o700)
                     real_rmtree(x.kept)
-            os.makedirs(inner)                              # one that can go goes, and the upgrade goes on as ever
+            os.makedirs(x.kept)                             # one that can go goes, and the upgrade goes on as ever
+            with open(os.path.join(x.kept, "gitea.db"), "w") as fh:
+                fh.write("old")
             rc, out = quiet(mirror.main, ["upgrade-forge"])
             self.assertEqual(rc, 0, out)
             self.assertEqual((forge_version(w), os.path.lexists(x.kept)), ("28.4.0", False))
@@ -17184,19 +17186,21 @@ class G9(unittest.TestCase):
             # (3) the work folders, and the folder an upgrade's copy is kept in
             work = mirror.scratch(p, "backup")
             kept = mirror.rollback_dir(p)
-            for folder in (work, kept):
-                os.makedirs(os.path.join(folder, "my things"), exist_ok=True)
+            os.makedirs(os.path.join(work, "my things"), exist_ok=True)
+            os.makedirs(kept, exist_ok=True)            # only upgrade-forge's own name there: another is the person's (M304)
+            with open(os.path.join(kept, "gitea.db"), "w") as fh:
+                fh.write("old")
             for where, why in ((os.path.join(work, "my things"), "sudo umount "), (None, unread)):
                 with mounted(where):
                     _, out = quiet(mirror.drop_scratch, p, work)
                 self.assertTrue(os.path.isdir(os.path.join(work, "my things")), out)
                 self.assertIn(f"problem: the work folder {work} was not removed: ", out)
                 self.assertIn(why, out)
-            for where, why in ((os.path.join(kept, "my things"), "sudo umount "), (None, unread)):
+            for where, why in ((os.path.join(kept, "gitea.db"), "sudo umount "), (None, unread)):
                 with mounted(where):
                     mirror.drop_old_copy(p)
                     said = mirror.old_copy_stays(p)
-                self.assertTrue(os.path.isdir(os.path.join(kept, "my things")), said)
+                self.assertTrue(os.path.isfile(os.path.join(kept, "gitea.db")), said)
                 self.assertIn(why, said)
                 self.assertIn("Nothing needs that old copy. The one next step: ", said)
             mirror.drop_scratch(p, work)
