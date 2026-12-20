@@ -5329,6 +5329,242 @@ class G3(unittest.TestCase):
                               "your forge", said)
                 self.assertIn("First delete that copy yourself, on its own page in Gitea.", said)
 
+    def alpha_and(self, w, *more):
+        """One project on GitHub with two branches and a tag, and its id there (and `more`, each with one commit); the go
+        given, nothing copied yet."""
+        for n in more:
+            w.gh.add_repo("someone", n)
+            w.gh.commit(f"someone/{n}", {"a": b"another project"})
+        w.gh.add_repo("someone", "alpha")
+        w.gh.commit("someone/alpha", {"a": b"1"})
+        w.gh.commit("someone/alpha", {"b": b"2"}, branch="side")
+        w.gh.git("someone/alpha", "tag", "v1", "main")
+        w.key_set()
+        self.assertEqual(w.sync("--announce")[0], 0)
+        self.assertEqual(w.go()[0], 0)
+        return str(w.gh.repos["someone/alpha"]["id"])
+
+    def in_forge(self, w):
+        return {r["name"]: r["id"] for r in w.forge_get("/user/repos")[1]}
+
+    def forget(self, w, gid):
+        """The state and the cache as after a sync that was stopped before it wrote the copy's id down."""
+        st = mirror.load_state(w.p)
+        st.setdefault("repos", {})[gid] = {"owner": "someone", "full_name": "someone/alpha", "copying_since": mirror.now_utc()}
+        mirror.save_state(w.p, st)
+        shutil.rmtree(os.path.join(w.p["cache"], gid + ".git"), ignore_errors=True)
+
+    def test_G3_23_a_first_copy_that_was_stopped_in_its_push_is_copied_whole_and_leaves_nothing_behind(self):
+        """M358 (tried 2026-12-20, the real Gitea): a sync ended by a shutdown between the forge's making of a copy and the
+        end of its push left an extra project in the forge for good; the second time, the project was never copied
+        again ("the forge refused to create ... (409)")."""
+        from unittest import mock
+
+        class Ended(BaseException):
+            """The computer went off here: nothing more is written by this sync."""
+        # 1. Twice in the push into the forge, before it and after it: the id was written down before the push.
+        with self.subTest(world="in the push"), World(self) as w:
+            gid = self.alpha_and(w)
+            real, left = mirror.forge_call, ["before", "after"]
+
+            def off_in_the_push(forge, cache, *args, **kw):
+                if args[0] == "push" and left:
+                    when = left.pop(0)
+                    if when == "after":
+                        real(forge, cache, *args, **kw)
+                    raise Ended()
+                return real(forge, cache, *args, **kw)
+            with mock.patch.object(mirror, "forge_call", off_in_the_push):
+                for _ in (1, 2):
+                    with self.assertRaises(Ended):
+                        w.sync()
+                    made = self.in_forge(w)
+                    self.assertEqual(list(made), ["someone--alpha"])
+                    self.assertEqual(mirror.load_state(w.p)["repos"][gid].get("forge_id"), made["someone--alpha"])
+                rc, out = w.sync()
+            self.assertEqual((rc, left), (0, []), out)
+            self.assertEqual(self.in_forge(w), made)
+            self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+        # 2. Between the forge's making of the copy and the state's write, twice: no id is written; the copy is taken up.
+        # 3. The forge made it and its answer did not come, twice (the forge slower than the tool's wait).
+        for world in ("stopped before the id was written", "no answer to the create"):
+            with self.subTest(world=world), World(self) as w:
+                gid = self.alpha_and(w)
+                call, n = mirror.Forge.call, [0]
+
+                def cut(self_, method, path, body=None, auth=None):
+                    got = call(self_, method, path, body, auth=auth)
+                    if method == "POST" and path == "/user/repos" and n[0] < 2:
+                        n[0] += 1
+                        if world == "no answer to the create":
+                            return 0, {"message": "timed out"}
+                        raise Ended()
+                    return got
+                with mock.patch.object(mirror.Forge, "call", cut):
+                    if world == "no answer to the create":
+                        rc, out = w.sync()
+                        self.assertEqual(rc, 1, out)
+                        self.assertIn("someone/alpha: the forge did not answer when it was asked to make someone--alpha; the "
+                                      "next sync looks first whether it is there", out)
+                    else:
+                        with self.assertRaises(Ended):
+                            w.sync()
+                    self.assertNotIn("forge_id", mirror.load_state(w.p)["repos"][gid])
+                    made = self.in_forge(w)
+                    rc, out = w.sync()
+                self.assertEqual((rc, n), (0, [1]), out)               # taken up: no second one was asked for
+                self.assertEqual(out.count("it was taken up"), 1, out)
+                self.assertNotIn("held this name", out)
+                self.assertEqual(self.in_forge(w), made)
+                self.assertEqual(list(made), ["someone--alpha"])
+                self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("taken up", out)                       # said once
+
+    def test_G3_23_a_copy_the_record_does_not_know_is_taken_up_only_where_nothing_can_be_lost(self):
+        """M358: a project found under the name can be a real older copy, with a branch or commits GitHub no longer has. It
+        is taken up only when it is empty or all it holds is in GitHub's list; any other is moved aside whole, as before."""
+        def deleted(w):
+            w.gh.git("someone/alpha", "update-ref", "-d", "refs/heads/side")
+
+        def rewritten(w):
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/main", "side")
+
+        def tag_moved(w):
+            w.gh.git("someone/alpha", "update-ref", "refs/tags/v1", "side")
+
+        def gone_on(w):
+            w.gh.commit("someone/alpha", {"c": b"3"}, branch="another")
+
+        def kept_name(w):
+            w.gh.git("someone/alpha", "update-ref", "refs/heads/side", "main")
+
+        def made_public(w):
+            f = mirror.Forge(w.p, mirror.load_state(w.p))
+            self.assertEqual(f.call("PATCH", "/repos/mirror/someone--alpha", {"private": False})[0], 200)
+        for world, change, up in (
+                ("whole, as GitHub has it", None, True), ("GitHub has more than it", gone_on, True),
+                ("a branch deleted on GitHub since", deleted, False), ("main rewritten on GitHub", rewritten, False),
+                ("a tag moved on GitHub", tag_moved, False), ("a branch moved back, with its kept/ name", kept_name, False),
+                ("open to others in the forge", made_public, False), ("another project's record has it", "held", False)):
+            with self.subTest(world=world), World(self) as w:
+                gid = self.alpha_and(w)
+                self.assertEqual(w.sync()[0], 0)
+                if change not in (None, "held"):
+                    change(w)
+                if world.startswith("a branch moved back"):
+                    time.sleep(1.1)
+                    w.gh.touch("someone/alpha")
+                    rc, out = w.sync()                                  # the copy has a kept/ name of its own now
+                    self.assertIn("is kept as kept/", out)
+                before, fid = w.forge_refs("someone--alpha"), self.in_forge(w)["someone--alpha"]
+                self.forget(w, gid)
+                if change == "held":
+                    st = mirror.load_state(w.p)
+                    st["repos"]["424242"] = {"owner": "someone", "full_name": "someone/was", "forge_id": fid, "gone_since": mirror.now_utc()}
+                    mirror.save_state(w.p, st)
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                there, aside = self.in_forge(w), f"someone--alpha--was-{gid}"
+                self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+                if up:
+                    self.assertEqual(there, {"someone--alpha": fid})
+                    self.assertIn("it was taken up", out)
+                    self.assertNotIn("held this name", out)
+                else:
+                    self.assertEqual((sorted(there), there[aside]), (["someone--alpha", aside], fid))
+                    self.assertEqual(w.forge_refs(aside), before, "what only the older copy held is gone")
+                    self.assertIn(f"someone--alpha: another copy held this name; it was moved aside to {aside}", out)
+                    self.assertNotIn("taken up", out)
+
+    def test_G3_23_what_the_found_copy_holds_could_not_be_read_so_it_is_left_where_it_is(self):
+        """M358: a read that failed is never taken for an empty copy, nor for one to move aside."""
+        from unittest import mock
+        with World(self) as w:
+            gid = self.alpha_and(w)
+            self.assertEqual(w.sync()[0], 0)
+            made = self.in_forge(w)
+            self.forget(w, gid)
+            with mock.patch.object(mirror, "forge_refs_of", lambda forge, name: None):
+                rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("someone/alpha: what the copy someone--alpha holds could not be read from the forge", out)
+            self.assertEqual(self.in_forge(w), made)
+            self.assertEqual(w.sync()[0], 0)
+            self.assertEqual(self.in_forge(w), made)
+
+    def test_G3_23_a_forge_that_0_1_3_left_stuck_goes_on_and_the_extra_copy_is_named(self):
+        """M358: 0.1.0 to 0.1.3, stopped twice in the same project's first copy, left two projects in the forge and an answer
+        409 at every sync. The state they leave is made here by hand; a name that stands in the way is named with its step."""
+        for world in ("both empty", "the extra one whole", "both whole, and GitHub went back since"):
+            with self.subTest(world=world), World(self) as w:
+                gid = self.alpha_and(w)
+                extra, about = f"someone--alpha--was-{gid}", f"Copy of github.com/someone/alpha (GitHub id {gid}), kept by Windstorm Mirror for GitHub"
+                f = mirror.Forge(w.p, mirror.load_state(w.p))
+                if world == "both empty":
+                    f.create(extra, about)
+                else:
+                    self.assertEqual(w.sync()[0], 0)
+                    self.assertTrue(f.rename(self.in_forge(w)["someone--alpha"], "someone--alpha", extra))
+                if world.startswith("both whole"):
+                    self.forget(w, gid)
+                    self.assertEqual(w.sync()[0], 0)                    # makes the second whole copy
+                    w.gh.git("someone/alpha", "update-ref", "refs/heads/side", "main")
+                else:
+                    f.create("someone--alpha", about)
+                self.forget(w, gid)
+                made, held = self.in_forge(w), w.forge_refs(extra)
+                self.assertEqual(sorted(made), ["someone--alpha", extra])
+                rc, out = w.sync()
+                if not world.startswith("both whole"):
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn("it was taken up", out)
+                    self.assertIn(f"someone/alpha: {extra} in your forge is another copy of this project, left by an earlier sync; "
+                                  "this skill does not use it and never deletes it. "
+                                  + ("It is empty: you can delete it" if world == "both empty" else
+                                     "It is not empty, and may hold a branch or a commit that is nowhere else: look at it"), out)
+                else:
+                    step = (f"another copy holds its name someone--alpha in your forge and was not moved aside, because {extra} "
+                            "is there already. It is not empty, and may hold a branch or a commit that is nowhere else: look at it on "
+                            "its own page in Gitea, and delete it there only if you need nothing in it, else give it another name; the "
+                            "next sync then goes on")
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn(f"problem: someone/alpha: {step}", out)
+                    self.assertNotIn("it was moved aside", out)
+                    rc, out = quiet(mirror.main, ["status"])
+                    self.assertEqual(rc, 1)
+                    self.assertIn(f"problem: someone/alpha: cannot refresh: {step}", out)
+                    self.assertEqual(self.in_forge(w), made)
+                    self.assertTrue(f.rename(made[extra], extra, "looked-at-later"))    # the step, taken
+                    self.assertEqual(w.sync()[0], 0)
+                self.assertEqual(w.forge_refs("someone--alpha"), w.gh_refs("someone/alpha"))
+                where = "looked-at-later" if world.startswith("both whole") else extra
+                self.assertEqual((self.in_forge(w)[where], w.forge_refs(where)), (made[extra], held), "the extra copy was touched")
+
+    def test_G3_23_a_copy_that_did_not_move_aside_stops_a_rename_too(self):
+        """M358: where a project was renamed on GitHub and another copy holds its new name, that copy was said to be moved
+        aside though the forge had not moved it."""
+        with World(self) as w:
+            self.alpha_and(w, "beta")
+            self.assertEqual(w.sync()[0], 0)
+            bid, made = str(w.gh.repos["someone/beta"]["id"]), self.in_forge(w)
+            f = mirror.Forge(w.p, mirror.load_state(w.p))
+            f.create(f"someone--beta--was-{bid}", "by hand")
+            w.gh.delete("someone/beta")
+            w.gh.rename("someone/alpha", "beta")
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            self.assertNotIn("it was moved aside", out)
+            self.assertIn(f"another copy holds its name someone--beta in your forge and was not moved aside, because someone--beta--was-{bid} "
+                          "is there already. It is empty: you can delete it on its own page in Gitea; the next sync then goes on", out)
+            self.assertEqual({n: i for n, i in self.in_forge(w).items() if n in made}, made)
+            self.assertEqual(f.call("DELETE", f"/repos/mirror/someone--beta--was-{bid}")[0], 204)
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"it was moved aside to someone--beta--was-{bid}", out)
+            self.assertEqual(self.in_forge(w), {"someone--beta": made["someone--alpha"], f"someone--beta--was-{bid}": made["someone--beta"]})
+
     def test_G3_4_the_key_travels_only_in_the_fetchs_own_environment(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
@@ -5909,10 +6145,10 @@ class G3(unittest.TestCase):
             three(w, lambda w: w.gh.commit("someone/aa", {"a": b"1"}))
             saved = mirror.place_copy
 
-            def fault(forge, rec, full, gid, report):
+            def fault(forge, rec, full, *rest):
                 if full == "someone/aa":
                     raise KeyError("id")
-                return saved(forge, rec, full, gid, report)
+                return saved(forge, rec, full, *rest)
             mirror.place_copy = fault
             try:
                 rc, out = w.sync()
