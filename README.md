@@ -411,6 +411,17 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
     sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5, planned for
     2027-01-01 (#418);
+  - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
+    proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
+    every owner's list is read before any project, so no project is refreshed in that sync. `status` (where it asks
+    once a day whether a newer release is out), `key set` and `self-update` end the same way. Such an answer of your
+    forge's while `sync` copies a project is that project's problem, in words that do not say what it was ("the tool
+    met something in this project it was not built for"), and the other projects go on; read in the code, one that
+    comes to any other question of a command's to your forge ends that command in a traceback too: `sync` at its
+    first question, `status`, `restore`, `go`, `setup`. Your copies are kept as they were. What to do: run the same
+    command again; if it stops the same way each time, report it. Seen with stand-ins for GitHub and for the forge
+    that break their answers off; not seen from GitHub or a real forge. The cure is due in 0.1.5, planned for
+    2027-01-01 (#421);
   - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
     would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5 on
     2027-01-01: on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
