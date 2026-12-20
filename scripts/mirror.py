@@ -5003,6 +5003,9 @@ def ended_now():
     return {"at": now_utc(), "awake": int(time.monotonic())}
 
 
+UNCHANGED_NOT_KEPT = "the ones unchanged not counted by that sync"
+
+
 def door_stopped(p, e):
     """G8.7: the sync's own record says why it stopped, as its line does."""
     st = load_state(p)
@@ -5397,8 +5400,8 @@ def sync(p, args):
         except HardStop as e:
             rec["problem"] = "cannot refresh: the sync stopped"
             rec.pop("copying_since", None)
-            st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "problems": 1,
-                               "stopped": str(e)}
+            st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
+                               "problems": 1, "stopped": str(e)}       # M346 (G6.5): the count it made, kept
             save_state(p, st)
             say(f"STOPPED: {e}")
             return 1
@@ -7168,7 +7171,8 @@ def cmd_status(args):
     last = st.get("last_sync") or {}
     say(f"last good sync: {st.get('last_good_sync') or 'none yet'}")
     if last:
-        say(f"last sync: {last.get('at')}, {last.get('copied', 0)} copied, {last.get('unchanged', 0)} unchanged, "
+        kept = f"{last['unchanged']} unchanged" if "unchanged" in last else UNCHANGED_NOT_KEPT    # M346: never a 0 not kept
+        say(f"last sync: {last.get('at')}, {last.get('copied', 0)} copied, {kept}, "
             f"{last.get('problems', 0)} problem(s), {last.get('calls', 0)} GitHub API call(s)"
             + (f"; stopped: {last['stopped']}" if last.get("stopped") else ""))
     if tproblem:
