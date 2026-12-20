@@ -14871,11 +14871,12 @@ class G8(unittest.TestCase):
             h.__exit__(None, None, None)
 
     def test_G8_7_a_stranger_beside_our_running_forge_is_not_taken_for_stopped(self):
-        """The owner's ruling F2 (11-24): read_door says "other" as soon as ONE listener on the number is not our
-        forge, at any address, so a stranger on ::1 while our forge still runs on 127.0.0.1 reads "other". The stop
-        wait takes that for "stopped" only when no process of this account runs this forge on this folder; while
-        ours runs, backup dumps nothing and upgrade-forge never says "the forge stopped". A real listener on ::1,
-        opened as the service is told to stop, beside the real forge that does not stop."""
+        """The maintainer's ruling F2 (2026-11-24), as changed by M360 (2026-12-20): read_door counts only the
+        listeners that can take a connection to 127.0.0.1:<port>, so a stranger on ::1 while our forge still runs on
+        127.0.0.1 reads "mine", the true read. The stop wait takes no read for "stopped" while a process of this account runs this
+        forge on this folder; while ours runs, backup dumps nothing and upgrade-forge never says "the forge
+        stopped". A real listener on ::1, opened as the service is told to stop, beside the real forge that does not
+        stop."""
         real_read, real_own = mirror.read_door, mirror.own_forge_running
         try:                                   # the wait's three answers on "other", by what our own processes read
             mirror.read_door = lambda p, port: ("other", "a program of another account holds it")
@@ -14918,7 +14919,8 @@ class G8(unittest.TestCase):
                 self.assertEqual(os.listdir(backups), [])
                 self.assertTrue(beside)
                 mirror.DOOR_SEEN.clear()
-                self.assertEqual(mirror.read_door(w.p, w.port)[0], "other")     # the stranger is there, beside ours
+                self.assertEqual(mirror.read_door(w.p, w.port)[0], "mine")      # M360: the stranger at ::1 takes no
+                                                                                # connection to 127.0.0.1: ours runs on
                 self.assertTrue(mirror.own_forge_running(w.p))
                 beside.pop().close()
                 mirror.DOOR_SEEN.clear()
