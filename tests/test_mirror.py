@@ -18773,7 +18773,7 @@ class G10(unittest.TestCase):
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
         self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
                          "On Windows no part of the mirror works yet: every command says so in one line and makes nothing. "
-                         "Windows is planned for version 0.2.0, due Tuesday 2026-12-22.")
+                         "Windows is planned for version 0.2.0, not before Wednesday 2026-12-30.")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):
