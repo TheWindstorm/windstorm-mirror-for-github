@@ -7202,7 +7202,8 @@ class G4(unittest.TestCase):
         download"): upgrade-forge at both of its places that take the lock (a way back owed, and an upgrade from an
         older Gitea), and self-update with a newer release from GitHub stood in, each meet a folder, a link to a file
         of the person's and a file of other words at the lock's place: each ends 2 in its words, the thing stays byte
-        for byte, the record and the forge are as they were, and self-update's download is gone."""
+        for byte, the record and the forge are as they were, and self-update's download is gone. A file there that cannot be
+        read (mode 000; not as root, who reads it) ends each with 3, in the words of a file that could not be read."""
         with World(self) as w:
             p = w.p
             lock = os.path.join(p["data"], "sync.lock")
@@ -7230,19 +7231,27 @@ class G4(unittest.TestCase):
                 else:
                     with open(lock, "w") as f:
                         f.write("my words, not a number\n")
+                    if kind == "an unread file":
+                        os.chmod(lock, 0)
 
             def seen():
                 if os.path.islink(lock):
                     return ("link", os.readlink(lock), fread(mine))
                 if os.path.isdir(lock):
                     return ("folder", sorted(os.listdir(lock)), fread(os.path.join(lock, "inside.txt")))
-                return ("file", fread(lock))
-            for kind, what in (("a folder", "a folder"), ("a link", "a link"),
-                               ("a file", "a file that is no lock the skill writes")):
+                s = os.lstat(lock)
+                return ("file", s.st_ino, s.st_size, s.st_mode, s.st_mtime_ns, fread(lock) if s.st_mode & 0o400 else "")
+            kinds = [("a folder", "a folder"), ("a link", "a link"), ("a file", "a file that is no lock the skill writes")]
+            if os.name != "nt" and os.geteuid() != 0:
+                kinds.append(("an unread file", None))
+            for kind, what in kinds:
                 plant(kind)
                 before = seen()
                 said = f"{lock} is {what}, not the sync's lock, so it was not removed or written over. The one next step: " \
                        f"move it out of {p['data']}, into a folder of your own to keep it"
+                if not what:
+                    said = str(mirror.not_a_lock_stop(p, PermissionError(13, "Permission denied")))
+                    self.assertIn("could not be read (Permission denied)", said)
                 for name, record, argv, words in (
                         ("upgrade-forge, a way back owed", owed, ["upgrade-forge"], f"No upgrade: {said}; then run upgrade-forge again."),
                         ("upgrade-forge, from an older Gitea", older, ["upgrade-forge"], f"No upgrade: {said}; then run upgrade-forge again."),
@@ -7251,7 +7260,7 @@ class G4(unittest.TestCase):
                         mirror.save_state(p, record)
                         state = fread_bytes(p["state"])
                         rc, out = quiet(mirror.main, argv)
-                        self.assertEqual(rc, 2, out)
+                        self.assertEqual(rc, 2 if what else 3, out)
                         self.assertIn(words, out)
                         self.assertNotIn("Traceback", out)
                         self.assertEqual(seen(), before, "the thing at the lock's place was changed")
@@ -7267,6 +7276,86 @@ class G4(unittest.TestCase):
                 else:
                     os.remove(lock)
             mirror.save_state(p, st0)
+
+    def test_G4_19_a_lock_file_that_cannot_be_read_is_never_called_no_lock_and_never_removed(self):
+        """M321, the maintainer's ruling of 2026-12-20: a file at the lock's place that could not be read may be the lock
+        of a sync that runs now, so no command says that it is not one, or that it be moved out. Here it is one: it
+        names a live run of the skill's and is at mode 000. Sync (a timed one too), setup, backup and uninstall each
+        say that it could not be read and what shows it, end 3 and change nothing; status names it as a problem. Once
+        it can be read again it is what it was: the lock of a sync that runs, and of one that is gone after its end."""
+        from unittest import mock
+        needs_account_numbers()
+        if os.geteuid() == 0:
+            self.skipTest("root reads every file whatever its mode")
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            lock = os.path.join(p["data"], "sync.lock")
+            out_folder = os.path.join(w.home.tmp, "backups here")
+            os.makedirs(out_folder)
+            live = run_of_the_skill(w.home.tmp, "sync", "--from-timer")
+            try:
+                mirror.write_file(lock, str(live.pid), 0o600)
+                was, state = os.lstat(lock), fread_bytes(p["state"])
+                os.chmod(lock, 0)
+                show = f"ls -ld {shlex.quote(lock)}"
+                said = (f"{lock} could not be read (Permission denied), so what it is is not known: it was left alone and no "
+                        f"sync started. It may be the lock of a sync that runs now. The one next step: {show} shows whose "
+                        "it is and who may read it; let your account read it, and the skill tells what it is")
+                again = mirror.own_command(p, "uninstall")
+                for argv, words in (
+                        (["sync"], f"{said}; then run sync again."),
+                        (["sync", "--from-timer"], f"{said}; then run sync again."),
+                        (["backup", out_folder], f"No backup was made: {said}; then run backup again."),
+                        (["uninstall"], f"{said}; then run uninstall again. Nothing was removed. The command: {again}"),
+                        (["setup"], f"Stopped: {said}; then run setup again: {mirror.setup_again(p)}"),
+                        (["setup", "--dry-run"], f"Stopped: {said}; then run setup again: {mirror.setup_again(p)}")):
+                    with self.subTest(command=argv):
+                        rc, out = quiet(mirror.main, argv)
+                        self.assertEqual(rc, 3, out)
+                        self.assertIn(words, out.splitlines())
+                        for never in ("Traceback", "was taken over", "not the sync's lock", "move it out", "Waiting"):
+                            self.assertNotIn(never, out)
+                        now = os.lstat(lock)
+                        self.assertEqual((now.st_ino, now.st_size, now.st_mode & 0o777), (was.st_ino, was.st_size, 0))
+                        self.assertEqual(fread_bytes(p["state"]), state, "the record was changed")
+                        self.assertEqual(os.listdir(out_folder), [], "a backup was made")
+                        self.assertTrue(os.path.exists(p["script"]), "uninstall took something away")
+                        self.assertIsNone(live.poll(), "the run the lock names was ended")
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual(rc, 1, out)
+                line = (f"problem: {lock} could not be read (Permission denied), so whether it is the lock of a sync that runs "
+                        f"now is not known, no sync starts while it is so, and the skill leaves it alone. The one next "
+                        f"step: {show} shows whose it is and who may read it; let your account read it, and run status "
+                        "again")
+                self.assertIn(line, out.splitlines())
+                print(f"\nG4.19 (a lock file at mode 000) status said: {line}", flush=True)
+                for never in ("not the sync's lock", "move it out"):
+                    self.assertNotIn(never, out)
+                # that step, as printed, shows it
+                shown = subprocess.run(["sh", "-c", show], capture_output=True, encoding="utf-8", timeout=20)
+                self.assertEqual((shown.returncode, shown.stdout[:10]), (0, "----------"), shown.stderr)
+                # read between the look at its form and the read of its number: the same answer, never a lock that is gone
+                with mock.patch.object(mirror, "not_a_lock", lambda q: None):
+                    ok, why = mirror.take_lock(p)
+                self.assertEqual((ok, str(why)), (None, said))
+                self.assertEqual(os.lstat(lock).st_ino, was.st_ino)
+                os.chmod(lock, 0o600)
+                rc, out = quiet(mirror.main, ["sync"])
+                self.assertEqual(rc, 3, out)
+                self.assertIn(f"another sync is running (process {live.pid}); this one did not start", out)
+                self.assertEqual(fread(lock), str(live.pid))
+            finally:
+                live.kill()
+                live.wait()
+                if os.path.lexists(lock):
+                    os.chmod(lock, 0o600)
+            rc, out = quiet(mirror.main, ["sync"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"a lock left by a sync that is gone (process {live.pid}) was taken over", out)
 
     def test_G4_4_a_sync_spends_few_api_calls_and_stops_above_a_floor(self):
         with World(self) as w:

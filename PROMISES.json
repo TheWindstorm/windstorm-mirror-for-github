@@ -4924,7 +4924,7 @@
    "proven": "",
    "moved_by_person": "",
    "exception": "",
-   "issue": "",
+   "issue": "#409",
    "first_ship_in": "0.1.4",
    "ship_in": "0.1.4",
    "moved_why": "",
@@ -4933,7 +4933,7 @@
    "test": "test_G4_19_a_thing_at_the_locks_place_that_is_no_lock_is_never_removed_and_never_ends_a_sync",
    "stand_in": "GitHub (the suite's stand-in); Gitea is the real pinned program",
    "seen": "2026-12-15, by reading and by a run on Linux of the code under test (take_lock): with a folder at data/sync.lock, take_lock ended in IsADirectoryError (every sync would end in that traceback); with a file of other words there, it deleted the file, wrote its own lock in its place and said \"a lock left by a sync that is gone (process unknown) was taken over\". The released 0.1.0 to 0.1.3 have the same code, read in each.",
-   "promise": "A sync, and every command that takes the sync's lock, takes over only a lock in the form the skill writes it (a plain file with a process number, or nothing yet, or the zero bytes a power cut can leave in its place). A folder, a link or a file of other words at that place is never removed or written over: the command stops before any change, names it, and gives the one next step (move it out)."
+   "promise": "A sync, and every command that takes the sync's lock, takes over only a lock in the form the skill writes it (a plain file with a process number, or nothing yet, or the zero bytes a power cut can leave in its place). A folder, a link or a file of other words at that place is never removed or written over: the command stops before any change, names it, and gives the one next step (move it out). A file there that could not be read may be the lock of a sync that runs now: no command says that it is no lock or that it be moved out; it is left alone, the command says that it could not be read, and its one next step shows the person what it is."
   }
  ],
  "declined": []

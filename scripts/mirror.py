@@ -4505,30 +4505,32 @@ def lock_holder(p):
 _locks_taken = set()     # the lock files this very run made: its own number in one it did not make is an older lock's
 
 
-class NotALock(str):
-    """M321 (G4.19): take_lock's why when what stands at the lock's place is no lock in the skill's form: the command
-    stops in these words with 2, and the thing is never removed or written over."""
+class LockLeft(str):
+    """M321 (G4.19): take_lock's why when it left alone what stands at the lock's place, which is no lock in the skill's
+    form or is a file that could not be read: the command stops in these words and ends with `code`."""
+    code = 2
+
+
+class LockUnread(LockLeft):
+    """M321: that file could not be read. It may be the lock of a sync that runs now, so nothing says that it is not."""
+    code = 3
 
 
 def lock_in_form(path):
     """M321 (G4.19): the sync's lock in the form take_lock writes it: a plain file that holds a process number, or
     nothing yet (a run cut between making it and writing it; after a power cut some file systems give zero bytes in
-    place of the words). A folder, a link or a file of other words is not it."""
-    if os.path.islink(path) or not os.path.isfile(path):
-        return False
-    try:
-        with open(path, "rb") as f:
-            data = f.read(65)
-    except OSError:
-        return False
+    place of the words). A file of other words is not it. One that cannot be read raises OSError."""
+    with open(path, "rb") as f:
+        data = f.read(65)
     return len(data) < 65 and re.fullmatch(rb"\s*\d*\s*|\0+", data) is not None
 
 
 def not_a_lock(p):
     """M321 (G4.19): what stands at the sync lock's place that is not a lock in the form take_lock writes (a folder, a
-    link, a file of other words), in words, or None. It is the person's to move: the skill never removes it."""
+    link, a file of other words), in words; the error when it is a file that could not be read, which is never said to
+    be no lock; or None. The skill never removes any of them."""
     path = os.path.join(p["data"], "sync.lock")
-    if not os.path.lexists(path) or lock_in_form(path):
+    if not os.path.lexists(path):
         return None
     if os.path.islink(path):
         return "a link"
@@ -4537,18 +4539,29 @@ def not_a_lock(p):
     if not os.path.isfile(path):
         return None if not os.path.lexists(path) else "a thing that is no plain file"
     try:
-        with open(path, "rb") as f:
-            f.read(1)
+        return None if lock_in_form(path) else "a file that is no lock the skill writes"
     except FileNotFoundError:                       # its own run let it go since the first look
         return None
     except OSError as e:
-        return f"a file that could not be read ({e.strerror or e})"
-    return None if lock_in_form(path) else "a file that is no lock the skill writes"
+        return e
+
+
+def lock_unread_step(p):
+    """M321: the first step for a lock's file that could not be read: what shows the person what it is."""
+    path = os.path.join(p["data"], "sync.lock")
+    return (f"The one next step: ls -ld {shlex.quote(path)} shows" if shows_as_is(path) else
+            "The one next step: a long listing of it (ls -ld) shows") + (" whose it is and who may read it; let your "
+                                                                         "account read it, and")
 
 
 def not_a_lock_stop(p, what):
     """M321: the words a command stops with when not_a_lock names something."""
-    return NotALock(f"{shown_as_is(os.path.join(p['data'], 'sync.lock'))} is {what}, not the sync's lock, so it was not "
+    path = shown_as_is(os.path.join(p["data"], "sync.lock"))
+    if isinstance(what, OSError):
+        return LockUnread(f"{path} could not be read ({what.strerror or type(what).__name__}), so what it is is not known: "
+                          "it was left alone and no sync started. It may be the lock of a sync that runs now. "
+                          f"{lock_unread_step(p)} the skill tells what it is")
+    return LockLeft(f"{path} is {what}, not the sync's lock, so it was not "
                     f"removed or written over. The one next step: move it out of {shown_as_is(p['data'])}, into a folder "
                     "of your own to keep it")
 
@@ -4580,8 +4593,10 @@ def take_lock(p):
             try:
                 with open(path, encoding="utf-8") as f:
                     pid = int(f.read().strip() or 0)
-            except (OSError, ValueError):
+            except (FileNotFoundError, ValueError):
                 pid = 0
+            except OSError as e:                    # M321: unread is not "gone"
+                return None, not_a_lock_stop(p, e)
             if pid == os.getpid():                  # no other process has this number while this run lives
                 whose, said = ("ours" if path in _locks_taken else "this run's number"), ""
             else:
@@ -4729,9 +4744,9 @@ def drop_lock(p):
 def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
-    if isinstance(note, NotALock):                  # M321: a timed sync too: every turn stops until it is moved
+    if isinstance(note, LockLeft):                  # M321: a timed sync too: every turn stops until it is moved
         say(f"{note}; then run sync again.")
-        return 2
+        return note.code
     if ok is None:
         say(f"Not now: {note}; then run sync again.")
         return 3
@@ -5932,10 +5947,11 @@ def cmd_setup(args):
         return 2
     what = not_a_lock(p)
     if what:                                        # M321 (G4.19): no setup ends 0 while every sync would stop on it
-        say(f"Stopped: {not_a_lock_stop(p, what)}; then run setup again: {setup_again(p)}")
+        why = not_a_lock_stop(p, what)
+        say(f"Stopped: {why}; then run setup again: {setup_again(p)}")
         if args.dry_run:
             say("setup --dry-run: nothing is changed.")
-        return 2
+        return why.code
     if getattr(args, "from_file", None):
         return setup_from(p, args)
     cut = None if getattr(args, "use_this_folder", False) else cut_restore_stop(p, load_state(p))
@@ -5974,9 +5990,9 @@ def cmd_setup(args):
         # M159 (the owner's limit (3), 11-26): the forge's settings file is written new and the forge started again
         # only while no sync uses the forge: setup holds the sync's own lock across the write and the start again
         ok, why = take_lock(p)
-        if isinstance(why, NotALock):               # M321
+        if isinstance(why, LockLeft):               # M321
             say(f"{why}; then run setup again: {setup_again(p)}")
-            return 2
+            return why.code
         if ok is None:
             say(f"Not now: {why}; then run setup again: {setup_again(p)}")
             return 3
@@ -6997,7 +7013,12 @@ def cmd_status(args):
     max_age = 2 * setting(s, "interval_min") * 60
     running, as_of = sync_running(p), None
     what = not_a_lock(p)
-    if what:                                        # M321 (G4.19): every sync stops on it, so it is a problem
+    if isinstance(what, OSError):                   # M321 (G4.19): every sync stops on either, so it is a problem
+        problems.append(f"{shown_as_is(os.path.join(p['data'], 'sync.lock'))} could not be read "
+                        f"({what.strerror or type(what).__name__}), so whether it is the lock of a sync that runs now is not "
+                        "known, no sync starts while it is so, and the skill leaves it alone. "
+                        f"{lock_unread_step(p)} run status again")
+    elif what:
         problems.append(f"{shown_as_is(os.path.join(p['data'], 'sync.lock'))} is {what}, not the sync's lock, so no sync "
                         "starts while it is there, and the skill never removes it. The one next step: move it out of "
                         f"{shown_as_is(p['data'])}, into a folder of your own to keep it; the next timed sync then starts "
@@ -7564,9 +7585,9 @@ def cmd_backup(args):
     except OSError as e:                           # M282: not one byte free
         say(not_written(e, p["data"]))
         return 1
-    if isinstance(why, NotALock):                   # M321
+    if isinstance(why, LockLeft):                   # M321
         say(f"No backup was made: {why}; then run backup again.")
-        return 2
+        return why.code
     if not lock_ok:
         say(f"No backup was made: {why}. Run backup again when it has ended.")
         return 3
@@ -8407,9 +8428,9 @@ def cmd_upgrade_forge(args):
         return 2
     if st.get("way_back"):                          # M103: an upgrade's way back comes before anything else
         ok, why = take_lock(p)
-        if isinstance(why, NotALock):               # M321
+        if isinstance(why, LockLeft):               # M321
             say(f"No upgrade: {why}; then run upgrade-forge again.")
-            return 2
+            return why.code
         if not ok:
             say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
             return 3
@@ -8437,9 +8458,9 @@ def cmd_upgrade_forge(args):
     except OSError as e:                           # M282: not one byte free
         say(not_written(e, p["data"]) + " Nothing was upgraded.")
         return 1
-    if isinstance(why, NotALock):                   # M321
+    if isinstance(why, LockLeft):                   # M321
         say(f"No upgrade: {why}; then run upgrade-forge again.")
-        return 2
+        return why.code
     if not ok:
         say(f"No upgrade: {why}. Run upgrade-forge again when it has ended.")
         return 3
@@ -8601,10 +8622,10 @@ def cmd_self_update(args):
         say(f"The new mirror.py did not run as {tag}. Nothing was changed.")
         return 1
     ok, why = take_lock(p)
-    if isinstance(why, NotALock):                   # M321
+    if isinstance(why, LockLeft):                   # M321
         os.remove(tmp)
         say(f"No update: {why}; then run self-update again.")
-        return 2
+        return why.code
     if not ok:
         os.remove(tmp)
         say(f"No update: {why}. Try again when it is done.")
@@ -8674,10 +8695,10 @@ def cmd_uninstall(args):
             while ok is False and time.time() < end:
                 time.sleep(2)
                 ok, why = take_lock(p)
-        if isinstance(why, NotALock):               # M321
+        if isinstance(why, LockLeft):               # M321
             again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
             say(f"{why}; then run uninstall again. Nothing was removed. The command: {again}")
-            return 2
+            return why.code
         if ok is None:
             again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
             say(f"Not now: {why}; then run uninstall again. Nothing was removed. The command: {again}")
