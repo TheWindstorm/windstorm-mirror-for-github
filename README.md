@@ -397,6 +397,24 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     where it is: it is the running sync's. Wait until the sync has ended, then run the same setup line again. Seen
     once, in a test of the coming Windows version; on the systems this version runs on it is read in the code, not seen.
     The cure is due in 0.1.5 (row M318);
+  - on Linux, `setup` (and `setup --from`) can end as done, with code 0, while the timer that starts the syncs is not
+    on, so nothing is copied by itself: it takes systemd's code for the switch-on as the answer, and systemd ends with 0
+    for a timer it did not start. A setting of your own on that timer that leaves it no time to run does that. After
+    setup, run `status`: it says "the sync timer is not running". Take that setting off
+    (`systemctl --user cat windstorm-mirror-sync.timer` shows every file the timer is read from), then run
+    `systemctl --user daemon-reload` and `systemctl --user restart windstorm-mirror-sync.timer`. Seen with systemd 255
+    on a timer made for the try, not on a person's computer. The cure is due in 0.1.5, planned for 2027-01-01 (#417);
+  - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
+    problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
+    doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
+    sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5, planned for
+    2027-01-01 (#418);
+  - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
+    would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5 on
+    2027-01-01: on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
+    early (#412); on a disk that fills earlier it can leave the forge stopped without saying so (#413); and run from a
+    copy of the skill in another folder, it leaves the older copy where the syncs run it (#415). So do not run
+    `upgrade-forge` from a copy of this version once a newer one is installed;
   - a backup made before the first copy exists fails with Gitea's own words; nothing is lost, as there is
     nothing to keep yet. Not changed yet: it waits for a report from a person who meets it;
   - in an account with no user service manager (one that was never logged in, entered with `sudo -u`), setup writes
