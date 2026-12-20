@@ -13942,6 +13942,53 @@ srv.serve_forever()
 '''
 
 
+BESIDE = r"""
+import socket, sys, threading
+port, held = int(sys.argv[1]), []
+for at in sys.argv[2:]:
+    s = socket.socket(socket.AF_INET6 if ":" in at else socket.AF_INET)
+    if ":" in at:
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+    s.bind((at, port))
+    s.listen(5)
+    held.append(s)
+def take(s):
+    while True:
+        c, a = s.accept()
+        print("REQ", a[0], flush=True)
+        c.close()
+for s in held:
+    threading.Thread(target=take, args=(s,), daemon=True).start()
+print("LISTENING", flush=True)
+sys.stdin.read()
+"""
+
+
+class Beside:
+    """G8.12 (M360): another program of this account listening on the same port NUMBER at other addresses (each IPv6
+    one with IPV6_V6ONLY, so it takes no IPv4 connection): ::1, 127.0.0.2, or the IPv6 wildcard. It writes down every
+    connection it is sent."""
+
+    def __init__(self, port, addresses):
+        self.pr = subprocess.Popen([sys.executable, "-I", "-c", BESIDE, str(port), *addresses], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", cwd="/")
+        first = self.pr.stdout.readline()
+        if not first.startswith("LISTENING"):
+            self.pr.kill()
+            raise AssertionError(f"the program beside did not listen on {addresses} at {port}: {first}"
+                                 f"{self.pr.stdout.read()[-400:]}")
+
+    def close(self):
+        if self.pr.poll() is None:
+            self.pr.stdin.close()
+            try:
+                self.pr.wait(10)
+            except subprocess.TimeoutExpired:
+                self.pr.kill()
+                self.pr.wait(10)
+        return [x for x in self.pr.stdout.read().splitlines() if x.startswith("REQ ")]
+
+
 class Stranger:
     """G8.7: another program on the forge's port, answering every request as a forge would (200, a version) and
     writing down each one it is sent, and whether it carried an Authorization header. as_account: the account it runs
@@ -15117,10 +15164,75 @@ class G8(unittest.TestCase):
                     wide.close()
                 mirror.DOOR_SEEN.clear()
 
+    def test_G8_12_a_listener_at_another_address_on_the_forges_port_number_is_not_the_forges_door(self):
+        """M360, the maintainer's ruling of 2026-12-20: the door reads only the listeners that take the connections
+        the skill makes to 127.0.0.1:<port> (that address, 0.0.0.0, and IPv6 ones that may take IPv4: the wildcard
+        and ::ffff:127.0.0.1, counted so whatever their V6ONLY, which the tables do not show). A program of this
+        account on the same port NUMBER at ::1 (and, on Linux, 127.0.0.2) neither stops setup's own first check
+        nor makes the forge read as held by another program; it is sent nothing. An IPv6 wildcard there still
+        does: the control, where the door stays shut."""
+        from unittest import mock
+        if not real_gitea() and not os.environ.get("WSM_REQUIRE_GITEA"):
+            raise unittest.SkipTest("no real pinned Gitea for this system")
+        elsewhere = ["::1"] + (["127.0.0.2"] if mirror.system()[0] == "linux" else [])   # a Mac has 127.0.0.1 alone
+        # 1. setup's own first check, handed a port that a program beside holds at those addresses
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        class Handed(socket.socket):                   # the port the kernel hands setup's own listener
+            def bind(self, at):
+                super().bind((at[0], port) if tuple(at) == ("127.0.0.1", 0) else at)
+        handed = types.SimpleNamespace(**{k: getattr(socket, k) for k in dir(socket) if not k.startswith("__")})
+        handed.socket = Handed
+        for addresses, shut in ((elsewhere, False), (["::"], True)):
+            with self.subTest(check="setup's first check", beside=addresses):
+                b = Beside(port, addresses)
+                try:
+                    with mock.patch.object(mirror, "socket", handed):
+                        line = mirror.door_floor()
+                finally:
+                    sent = b.close()
+                if shut:
+                    self.assertRegex(line or "", r"^problem: who holds the forge's port 127\.0\.0\.1:%d " % port)
+                else:
+                    self.assertIsNone(line, f"setup's first check stopped on a listener at {addresses}")
+                self.assertEqual(sent, [], "the program beside was sent a connection")
+        # 2. the forge's own port, with the real forge on 127.0.0.1: sync and status read it as the forge's own
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            for addresses, shut in ((elsewhere, False), (["::"], True)):
+                with self.subTest(check="the forge's door", beside=addresses):
+                    b = Beside(w.port, addresses)
+                    try:
+                        kind = mirror.read_door(w.p, w.port)
+                        w.gh.commit("someone/alpha", {"a": b"2" if shut else b"3"})
+                        rc, out = w.sync()
+                        st_rc, st = quiet(mirror.main, ["status"])
+                    finally:
+                        sent = b.close()
+                    if shut:
+                        self.assertEqual(kind[0], "other")
+                        self.assertEqual(rc, 1, out)
+                        self.assertIn("another program answers on the forge's port", out)
+                    else:
+                        self.assertEqual(kind, ("mine", "this mirror's own forge holds it"))
+                        self.assertEqual(rc, 0, out)
+                        self.assertNotIn("another program", out + st)
+                        self.assertEqual(st_rc, 0, st)
+                        self.assertEqual(sent, [], "the program beside was sent a connection")
+                    # a wildcard is reached by status's own read of this computer's addresses (M139): no check of it
+            self.assertEqual(w.sync()[0], 0)
+
 
 PINS_28_3 = {("linux", "x86_64"): ("linux-amd64", "5f834e8f04986f3b9206cf14743b5a6e6996ceddc238dac6409866ebda2a0686"),
              ("darwin", "x86_64"): ("darwin-amd64", "4420bb44df8047cd4f3bec9162d559c0245dee7ef3b58bc5540d7a1eefd8b94f"),
              ("darwin", "arm64"): ("darwin-arm64", "0aca8f1f1d6a0b31abc2c7e5c40feec18f3e45ab0c7b11deaef259794ce45812")}
+
 
 
 @contextlib.contextmanager
