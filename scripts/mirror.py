@@ -4134,7 +4134,7 @@ def place_copy(forge, rec, full, gid, report, keep=None, listed=None, others=())
                           "sync that was stopped part-way); it was taken up, and goes on as this project's copy")
             if extra:
                 report.append(f"{full}: {extra['name']} in your forge is another copy of this project, left by an earlier "
-                              f"sync; this skill does not use it and never deletes it. {look_first(extra)}")
+                              f"sync; this skill does not use it and never deletes it. {look_first(forge, extra)}")
         else:
             if other:
                 aside = move_aside(forge, other, want)
@@ -4159,11 +4159,17 @@ def ours_again(forge, other, gid, listed, others):
     return all(listed.get(written(r)) == s for r, s in held.items())
 
 
-def look_first(copy):
-    """The step for a copy no project's record uses (M358): what it holds is said before anyone deletes it."""
-    return ("It is empty: you can delete it on its own page in Gitea" if copy.get("empty") is True else
-            "It is not empty, and may hold a branch or a commit that is nowhere else: look at it on its own page in Gitea, "
-            "and delete it there only if you need nothing in it")
+def look_first(forge, copy, holds_a_name=False):
+    """The step for a copy no project's record uses (M358): what it holds is said before anyone deletes it, from a read of its
+    branches and tags and never from the forge's own note `empty`. `holds_a_name`: another name is a way out too."""
+    held = forge_refs_of(forge, copy["name"])
+    if held is None:
+        return ("What it holds could not be read: look at it on its own page in Gitea before you delete anything"
+                + (", or give it another name" if holds_a_name else ""))
+    if not held:
+        return "It is empty: you can delete it on its own page in Gitea"
+    return ("It is not empty, and may hold a branch or a commit that is nowhere else: look at it on its own page in Gitea, "
+            "and delete it there only if you need nothing in it" + (", else give it another name" if holds_a_name else ""))
 
 
 def move_aside(forge, other, want):
@@ -4177,8 +4183,7 @@ def move_aside(forge, other, want):
     there = forge.by_name(aside)
     raise RuntimeError(f"another copy holds its name {want} in your forge and was not moved aside" + (
         "; the next sync tries again" if not there else
-        f", because {aside} is there already. {look_first(there)}" + (
-            "" if there.get("empty") is True else ", else give it another name") + "; the next sync then goes on"))
+        f", because {aside} is there already. {look_first(forge, there, True)}; the next sync then goes on"))
 
 
 def gid_of(forge_repo):
