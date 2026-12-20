@@ -16769,7 +16769,9 @@ class G9(unittest.TestCase):
                     def then_no_start(real_stop=real_stop):
                         real_stop()
                         x.starts = x.stops % 2 == 1
-                    x.at_stop, mirror.FIRST_START_WAIT = then_no_start, 2
+                        if not x.starts:                # the short wait is for the start that fails, never for the backup's
+                            mirror.FIRST_START_WAIT = 2
+                    x.at_stop = then_no_start
                 os.lstat = lstat
                 try:
                     rc, out = quiet(mirror.main, ["upgrade-forge"])
