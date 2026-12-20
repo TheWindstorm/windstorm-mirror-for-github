@@ -3611,8 +3611,15 @@ class DoorShut(HardStop):
         self.kind, self.never = kind, never
 
 
+LINUX_REACH = {"0100007F", "00000000", "0" * 32, "0000000000000000FFFF00000100007F", "0000000000000000FFFF000000000000"}
+MAC_REACH = {"127.0.0.1", "*", "::ffff:127.0.0.1"}          # netstat writes either family's wildcard as "*"
+
+
 def linux_listeners(port, files=None):
-    """[(uid, inode)] of every TCP listener on this port, from the kernel's own tables."""
+    """[(uid, inode)] of every TCP listener on this port that may take the skill's connections to 127.0.0.1, from the
+    kernel's own tables (M360): one at 127.0.0.1 or at the IPv4 wildcard, or an IPv6 one at the wildcard, at
+    ::ffff:127.0.0.1 or at the IPv4 wildcard so written, counted whatever its V6ONLY, which the tables do not show. One at another address (::1, a
+    network address) on the same port number takes none of them and is not counted."""
     rows = []
     for f in files or PROC_TCP:
         try:
@@ -3630,10 +3637,10 @@ def linux_listeners(port, files=None):
         for line in lines[1:]:
             c = line.split()
             try:
-                lport, uid, inode = int(c[1].rsplit(":", 1)[1], 16), int(c[7]), int(c[9])
+                at, lport, uid, inode = c[1].rsplit(":", 1)[0].upper(), int(c[1].rsplit(":", 1)[1], 16), int(c[7]), int(c[9])
             except (IndexError, ValueError):
                 raise DoorUnread(True, f"{f} has a row this release does not know")
-            if c[3] == "0A" and lport == port:
+            if c[3] == "0A" and lport == port and at in LINUX_REACH:
                 rows.append((uid, inode))
     return rows
 
@@ -3678,7 +3685,9 @@ def linux_holders(inodes, first=()):
 
 
 def mac_listeners(port, text):
-    """[(pid)] of every TCP listener on this port, from netstat -anv's own columns, read by their header."""
+    """[(pid)] of every TCP listener on this port that may take the skill's connections to 127.0.0.1 (M360: at
+    127.0.0.1, at a wildcard of either family, or at ::ffff:127.0.0.1), from netstat -anv's own columns, read by their
+    header."""
     lines = lines_of(text)
     head = next((i for i, x in enumerate(lines) if x.split()[:1] == ["Proto"]), None)
     if head is None or " ".join(lines[head].split()) not in MAC_NETSTAT_HEADS:
@@ -3691,7 +3700,7 @@ def mac_listeners(port, text):
         c = line.split()
         if len(c) < after + 7 or not c[0].startswith("tcp"):
             continue
-        if c[5] != "LISTEN" or c[3].rsplit(".", 1)[-1] != str(port):
+        if c[5] != "LISTEN" or c[3].rsplit(".", 1)[-1] != str(port) or c[3].rsplit(".", 1)[0] not in MAC_REACH:
             continue
         try:
             pids.append(int(c[-(after + 1)].rsplit(":", 1)[-1]))
