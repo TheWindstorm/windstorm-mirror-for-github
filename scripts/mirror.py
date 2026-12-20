@@ -1134,8 +1134,11 @@ def restore_over_stop(p, st):
             "--from would write the backup over it. Nothing was changed: nothing was copied, written or taken away.\n"
             "Needs you: which of the two to have is the person's own choice.\n"
             "tell the person 1 of 3: To go on with the mirror that is there: its address and both Gitea accounts are found "
-            "again, and nothing is deleted. Its record of the copies is gone, so each project is copied again from GitHub "
-            "on your go, beside its old copy, which stays under a new name; the disk the copies take doubles. Run: "
+            "again, and nothing is deleted. Its record of the copies is gone, so on your go each copy is found again and "
+            "goes on as its project's copy where nothing in it can be lost (it names that same GitHub project, it is "
+            "private, and every branch and tag in it is in GitHub's list at the same commit); any other is copied "
+            "again from GitHub beside it, and stays under a new name, so the disk that project's copies take "
+            "doubles. Run: "
             f"{setup_again(p, *use, drop=('--from', '--use-this-folder'))}\n"
             + "\n".join(f"tell the person {i} of 3: {x}" for i, x in enumerate(backup_instead(p), 2)))
 
@@ -4862,11 +4865,14 @@ def kept_step(p, e):
         return (f"run setup again: {setup_again(p)}. It gives the '{MIRROR_USER}' account a new key, kept in "
                 "that file, and keeps every copy")
     if e.path == p["state"]:
-        # M157 (G6.24), 0.1.0's road as seen in a stand-in trial (2026-11-26): what follows is said, never a rebuild
+        # M157 (G6.24), 0.1.0's road as seen in a stand-in trial (2026-11-26): what follows is said, never a rebuild;
+        # since M358 (G3.23) a copy that can lose nothing is taken up, and only another is made again beside it
         return (f"{move}, then run setup again: {setup_again(p)}. What follows: setup finds the forge and "
-                "your Gitea accounts from before; the go for the first copy is asked again; each copy is then made "
-                "again from GitHub beside its old one, and the old one, with its kept history, stays on the forge "
-                "under a new name; so the disk the copies take doubles. Nothing is deleted")
+                "your Gitea accounts from before; the go for the first copy is asked again; each copy is then found "
+                "again and goes on as its project's copy where nothing in it can be lost (it names that same GitHub "
+                "project, it is private, and every branch and tag in it is in GitHub's list at the same commit); any "
+                "other is copied again from GitHub beside it, and the old one, with its kept history, stays on the "
+                "forge under a new name, so the disk that project's copies take doubles. Nothing is deleted")
     return f"{move}, then run the same command again"
 
 

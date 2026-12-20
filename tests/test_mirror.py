@@ -11176,8 +11176,9 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
         "Run setup first." and key set "Setup comes first", and setup ended 0 and wrote a new state file over one
         it could not read. Every form, before every command that reads it: never written over, GitHub never asked;
         the stop names the file, where the read stopped and one step, with what follows said plainly. The step
-        taken as printed (0.1.0's road, row M165 for its rebuild): setup, the go again, a sync: every copy kept, each
-        made again beside its old one, nothing deleted."""
+        taken as printed (0.1.0's road, row M165 for its rebuild): setup, the go again, a sync: every copy kept, and
+        since M358 (G3.23) each one that can lose nothing taken up as its project's copy, none made twice, the words
+        saying so; nothing deleted."""
         with World(self) as w:
             for n in ("a", "b"):
                 w.gh.add_repo("someone", n)
@@ -11193,8 +11194,8 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             step = out.split("The one next step: ", 1)[1]
             self.assertIn(f"move that file out of {os.path.dirname(p['state'])}", step)
             self.assertIn(mirror.own_command(p, "setup"), step)
-            for said in ("the go for the first copy is asked again", "beside its old one", "with its kept history",
-                         "doubles", "Nothing is deleted"):
+            for said in ("the go for the first copy is asked again", "found again", "where nothing in it can be lost",
+                         "beside it", "with its kept history", "doubles", "Nothing is deleted"):
                 self.assertIn(said, step)
             kept = os.path.join(w.home.tmp, "kept-by-the-person")
             os.makedirs(kept)
@@ -11202,10 +11203,11 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             rc, out = w.home.setup()
             self.assertEqual(rc, 0, out)
             w.port = int(mirror.ini_value(p["app_ini"], "server", "HTTP_PORT"))
-            self.assertEqual(w.first_sync()[0], 0)
+            rc, out = w.first_sync()
+            self.assertEqual(rc, 0, out)
             after = sorted(r["name"] for r in w.forge_get("/user/repos?limit=50")[1])
-            self.assertTrue(set(before) <= set(after), (before, after))       # nothing deleted
-            self.assertEqual(len(after), 2 * len(before), after)              # each made again beside its old one
+            self.assertEqual(after, before, out)                              # nothing deleted, none made twice
+            self.assertEqual(out.count("it was taken up"), len(before), out)  # each said as found again
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
 
     def test_G6_25_a_record_that_cannot_be_read_is_said_as_that_and_the_way_back_goes_on_from_the_folder(self):
