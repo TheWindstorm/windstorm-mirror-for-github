@@ -5691,6 +5691,60 @@ class G3(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(sorted(r["name"] for r in w.forge_get("/user/repos")[1]), ["someone--alpha", "someone--beta"])
 
+    def test_G3_22_a_kept_go_is_carried_out_by_the_timer_and_status_never_asks_for_it_again(self):
+        """M335 (read in the code of 0.1.0 to 0.1.3, 2026-12-17; the family's rule 37 and rule 71 (b)): go keeps the
+        person's go for a list, and the timer's next sync makes the first copy of exactly that list, as a sync run by
+        hand does. While a kept go waits only for a sync, status, go's last line and the session's line never name go
+        as the step. A list that is no longer the one they gave copies nothing, and status says their go was for
+        another list, with go again as the one step."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.sync("--announce")[0], 0)
+            rc, out = w.go()
+            self.assertEqual(rc, 0, out)
+            last = out.strip().splitlines()[-1]
+            self.assertIn("The timer's next sync makes the first copy", last)
+            self.assertNotIn(" go ", last.replace("Your go is kept", ""), "go's last line names go as a step")
+            status = " ".join(quiet(mirror.main, ["status"])[1].split())
+            self.assertNotIn("waiting for your go", status, "status asks again for a go that is kept")
+            self.assertNotIn(" go (it shows what will be copied", status)
+            self.assertIn("first copy: your go is kept, for 2 repositories; the timer's next sync makes it", status)
+            self.assertNotIn(" go", mirror.session_line(time.time() + 2 * mirror.A_DAY).replace("Mirror for GitHub", ""))
+            rc, out = w.sync("--from-timer")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("waiting for the person's go", out)
+            self.assertEqual(sorted(r["name"] for r in w.forge_get("/user/repos")[1]), ["someone--alpha", "someone--beta"],
+                             "the timer did not carry out the kept go")
+            self.assertTrue(mirror.load_json(w.p["state"], {}).get("go"))
+        with World(self) as w:                                   # the list changed after the go: nothing is copied
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.sync("--announce")[0], 0)
+            self.assertEqual(w.go()[0], 0)
+            w.gh.add_repo("someone", "gamma")
+            w.gh.commit("someone/gamma", {"a": b"1"})
+            rc, out = w.sync("--from-timer")
+            self.assertEqual(rc, 2, out)
+            self.assertEqual(w.forge_get("/user/repos")[1], [], "the timer copied a list the person did not give")
+            self.assertNotIn("go", mirror.load_json(w.p["state"], {}))
+            status = " ".join(quiet(mirror.main, ["status"])[1].split())
+            self.assertIn("first copy: your go was for another list (2 repositories; it is 3 now)", status)
+            self.assertIn(" go (it shows what will be copied", status)
+        with World(self) as w:                                   # no go at all: the timer waits, as before
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.sync("--announce")[0], 0)
+            rc, out = w.sync("--from-timer")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("waiting for the person's go", out)
+            self.assertEqual(w.forge_get("/user/repos")[1], [])
+
     def test_G3_15_nothing_one_project_holds_stops_the_sync(self):
         """M120: bytes that are not UTF-8 in one project (a .gitattributes, a branch's or a tag's name) never end the
         sync: under LANG=en_US.UTF-8 and with no LANG, in a fresh process writing to a pipe, the project is copied or
@@ -19011,7 +19065,7 @@ class G10(unittest.TestCase):
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
         self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
                          "On Windows no part of the mirror works yet: every command says so in one line and makes nothing. "
-                         "Windows is planned for version 0.2.0, due Tuesday 2026-12-22.")
+                         "Windows is planned for version 0.2.0, not before Wednesday 2026-12-30.")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):

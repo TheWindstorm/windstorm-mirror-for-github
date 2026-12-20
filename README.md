@@ -14,7 +14,7 @@ through a chat app (OpenClaw, Hermes or another gateway): install nothing of it 
 for someone else.
 
 On Windows no part of the mirror works yet: every command says so in one line and makes nothing. Windows is planned
-for version 0.2.0, due Tuesday 2026-12-22.
+for version 0.2.0, not before Wednesday 2026-12-30.
 
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
@@ -193,7 +193,10 @@ away; not seen on a Mac.
   file), how big they are, where they go, what is not copied, what happens after a restart, when each key ends,
   and how private the copy is; the copy starts only after you press Enter there. A yes to your agent is not the
   go. Your go covers that list only: if it changes before the copy starts, nothing is copied and you run `go`
-  again.
+  again. Once your go is kept, the timer's next sync makes the first copy (setup sets the timer to sync every 15
+  minutes); to start it at once, run `sync` yourself, or tell your agent. Versions 0.1.0 to 0.1.3 did not: there,
+  after your go, run `sync` once yourself (go's last line gives you the line), and the timer keeps the copies up to
+  date from then on.
 - **Say yes or no to lingering** (see "After a restart"). Setup does not choose for you.
 - **Delete the copies, if you ever want to**, yourself, in a terminal window of your own:
   `uninstall --delete-copies` asks you to type how many copies there are, and refuses an answer from anywhere
@@ -307,10 +310,10 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   with that step, and uninstall took what setup wrote.
   No copy from GitHub has yet been made on a Mac by a person's own account: on GitHub's macOS runners the tests
   make first copies and run restore --check with the real pinned Gitea, against a stand-in for GitHub.
-- **The plugin commands above**, with no GitHub key and no GitHub login: Claude Code 2.1.280 in a Linux account,
-  and 2.1.330, installed from its site, not signed in, on a stock Ubuntu 24.04. The plugin is installed and
-  listed, with the skill in place. The short form (`TheWindstorm/windstorm-mirror-for-github`) worked the same
-  way on 2.1.280. Versions older than 2.1.280: not seen.
+- **The plugin commands above**, with no GitHub key and no GitHub login, on Ubuntu 24.04, not signed in: Claude Code
+  2.1.330, installed from its site, and 2.1.353 (what Claude Code's own program said before the commands). The plugin
+  is installed and listed, with the skill in place. The short form (`TheWindstorm/windstorm-mirror-for-github`)
+  worked the same way on 2.1.353. Versions older than 2.1.330: not seen.
 - **Not seen yet:**
   - on Linux, a systemd older than 255. The skill was seen to run on systemd 255 (Ubuntu 24.04). Before it makes
     anything, setup reads your account's own systemd over its user bus, in the form it later reads each service
@@ -389,6 +392,29 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - when `git lfs` does not answer, a sync makes the copy without its large files and marks it, as if git lfs were not
     installed; the next sync that hears git lfs mends it. Not changed yet: it waits for a report from a person who
     meets it;
+  - where the skill's record of what it made is lost, `setup --use-this-folder` can stop and name the skill's own
+    `sync.lock` as a thing the skill did not make, if a sync starts while setup reads the folders. Leave that file
+    where it is: it is the running sync's. Wait until the sync has ended, then run the same setup line again. Seen
+    once, in a test of the coming Windows version; on the systems this version runs on it is read in the code, not seen.
+    The cure is due in 0.1.5 (row M318);
+  - on Linux, `setup` (and `setup --from`) can end as done, with code 0, while the timer that starts the syncs is not
+    on, so nothing is copied by itself: it takes systemd's code for the switch-on as the answer, and systemd ends with 0
+    for a timer it did not start. A setting of your own on that timer that leaves it no time to run does that. After
+    setup, run `status`: it says "the sync timer is not running". Take that setting off
+    (`systemctl --user cat windstorm-mirror-sync.timer` shows every file the timer is read from), then run
+    `systemctl --user daemon-reload` and `systemctl --user restart windstorm-mirror-sync.timer`. Seen with systemd 255
+    on a timer made for the try, not on a person's computer. The cure is due in 0.1.5, planned for 2027-01-01 (#417);
+  - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
+    problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
+    doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
+    sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5, planned for
+    2027-01-01 (#418);
+  - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
+    would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5 on
+    2027-01-01: on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
+    early (#412); on a disk that fills earlier it can leave the forge stopped without saying so (#413); and run from a
+    copy of the skill in another folder, it leaves the older copy where the syncs run it (#415). So do not run
+    `upgrade-forge` from a copy of this version once a newer one is installed;
   - a backup made before the first copy exists fails with Gitea's own words; nothing is lost, as there is
     nothing to keep yet. Not changed yet: it waits for a report from a person who meets it;
   - in an account with no user service manager (one that was never logged in, entered with `sudo -u`), setup writes
