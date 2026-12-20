@@ -11177,15 +11177,19 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
         it could not read. Every form, before every command that reads it: never written over, GitHub never asked;
         the stop names the file, where the read stopped and one step, with what follows said plainly. The step
         taken as printed (0.1.0's road, row M165 for its rebuild): setup, the go again, a sync: every copy kept, and
-        since M358 (G3.23) each one that can lose nothing taken up as its project's copy, none made twice, the words
-        saying so; nothing deleted."""
+        since M358 (G3.23) both roads the step names, each said: a copy that can lose nothing taken up as its project's
+        copy (a), and one holding a branch GitHub no longer has moved aside whole, with that branch, and made again
+        (b); nothing deleted."""
         with World(self) as w:
             for n in ("a", "b"):
                 w.gh.add_repo("someone", n)
                 w.gh.commit(f"someone/{n}", {"f": b"1"})
+            w.gh.commit("someone/b", {"s": b"2"}, branch="side")            # b: deleted on GitHub while the record is lost
             self.assertEqual(w.key_set()[0], 0)
             self.assertEqual(w.first_sync()[0], 0)
-            p = w.p
+            p, gid_b = w.p, str(w.gh.repos["someone/b"]["id"])
+            held_b = w.forge_refs("someone--b")
+            self.assertIn("refs/heads/side", held_b)
             kept_file_trial(self, w, p["state"], b'{"repos": ["someone/a"]}\n')
             before = sorted(r["name"] for r in w.forge_get("/user/repos?limit=50")[1])
             plant_kept(p["state"], "0 bytes", b"", None)
@@ -11203,11 +11207,16 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             rc, out = w.home.setup()
             self.assertEqual(rc, 0, out)
             w.port = int(mirror.ini_value(p["app_ini"], "server", "HTTP_PORT"))
+            w.gh.git("someone/b", "update-ref", "-d", "refs/heads/side")
             rc, out = w.first_sync()
             self.assertEqual(rc, 0, out)
-            after = sorted(r["name"] for r in w.forge_get("/user/repos?limit=50")[1])
-            self.assertEqual(after, before, out)                              # nothing deleted, none made twice
-            self.assertEqual(out.count("it was taken up"), len(before), out)  # each said as found again
+            after, aside = sorted(r["name"] for r in w.forge_get("/user/repos?limit=50")[1]), f"someone--b--was-{gid_b}"
+            self.assertEqual(after, sorted(before + [aside]), out)           # nothing deleted; b alone made again
+            self.assertEqual(out.count("it was taken up"), 1, out)            # a: found again, and said
+            self.assertIn("someone/a: its copy someone--a was in your forge already", out)
+            self.assertIn(f"someone--b: another copy held this name; it was moved aside to {aside}", out)
+            self.assertEqual(w.forge_refs(aside), held_b, "what only the old copy of b held is gone")
+            self.assertEqual(w.forge_refs("someone--b"), w.gh_refs("someone/b"))
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
 
     def test_G6_25_a_record_that_cannot_be_read_is_said_as_that_and_the_way_back_goes_on_from_the_folder(self):
