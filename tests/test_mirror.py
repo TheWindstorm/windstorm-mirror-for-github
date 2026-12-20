@@ -5542,6 +5542,53 @@ class G3(unittest.TestCase):
                 where = "looked-at-later" if world.startswith("both whole") else extra
                 self.assertEqual((self.in_forge(w)[where], w.forge_refs(where)), (made[extra], held), "the extra copy was touched")
 
+    def test_G3_23_a_copy_is_called_empty_only_when_its_branches_and_tags_were_read_and_there_are_none(self):
+        """M358: "It is empty: you can delete it" is the step to a removal. The forge's own note `empty` is written after a push
+        and is no read of what a copy holds; and what could not be read is never called empty."""
+        from unittest import mock
+        for note, read in (("wrong", "read"), ("wrong", "not read"), ("right", "not read")):
+            for road in ("taken up", "stands in the way"):
+                with self.subTest(note=note, read=read, road=road), World(self) as w:
+                    gid = self.alpha_and(w)
+                    extra, about = f"someone--alpha--was-{gid}", f"Copy of github.com/someone/alpha (GitHub id {gid}), kept by Windstorm Mirror for GitHub"
+                    self.assertEqual(w.sync()[0], 0)
+                    f = mirror.Forge(w.p, mirror.load_state(w.p))
+                    self.assertTrue(f.rename(self.in_forge(w)["someone--alpha"], "someone--alpha", extra))
+                    self.forget(w, gid)
+                    if road == "taken up":
+                        f.create("someone--alpha", about)
+                    else:
+                        self.assertEqual(w.sync()[0], 0)                # a second whole copy; then GitHub goes back
+                        w.gh.git("someone/alpha", "update-ref", "refs/heads/side", "main")
+                        self.forget(w, gid)
+                    made, held = self.in_forge(w), w.forge_refs(extra)
+                    self.assertEqual((sorted(made), len(held)), (["someone--alpha", extra], 3))
+                    call, refs = mirror.Forge.call, mirror.forge_refs_of
+
+                    def noted(self_, method, path, body=None, auth=None):
+                        code, got = call(self_, method, path, body, auth=auth)
+                        if note == "wrong" and isinstance(got, dict) and got.get("name") == extra:
+                            got["empty"] = True
+                        return code, got
+                    with mock.patch.object(mirror.Forge, "call", noted), mock.patch.object(
+                            mirror, "forge_refs_of", lambda forge, name: None if name == extra and read == "not read" else refs(forge, name)):
+                        rc, out = w.sync()
+                    self.assertEqual(rc, 0 if road == "taken up" else 1, out)
+                    line = [x for x in out.splitlines() if "someone/alpha: " in x and extra in x]
+                    self.assertEqual(len(line), 1, out)
+                    step = {("read", "taken up"): "It is not empty, and may hold a branch or a commit that is nowhere else: look at it on its own "
+                            "page in Gitea, and delete it there only if you need nothing in it",
+                            ("read", "stands in the way"): "It is not empty, and may hold a branch or a commit that is nowhere else: look at it on "
+                            "its own page in Gitea, and delete it there only if you need nothing in it, else give it another name; the next sync then goes on",
+                            ("not read", "taken up"): "What it holds could not be read: look at it on its own page in Gitea before you delete anything",
+                            ("not read", "stands in the way"): "What it holds could not be read: look at it on its own page in Gitea before you delete "
+                            "anything, or give it another name; the next sync then goes on"}[read, road]
+                    self.assertTrue(line[0].endswith(step), line[0])
+                    self.assertNotIn("It is empty", out)
+                    if read == "not read":
+                        self.assertNotIn("empty", line[0])
+                    self.assertEqual((self.in_forge(w), w.forge_refs(extra)), (made, held))
+
     def test_G3_23_a_copy_that_did_not_move_aside_stops_a_rename_too(self):
         """M358: where a project was renamed on GitHub and another copy holds its new name, that copy was said to be moved
         aside though the forge had not moved it."""
