@@ -7108,6 +7108,166 @@ class G4(unittest.TestCase):
             with self.subTest(mac=line):
                 self.assertEqual(mirror.skill_run(line, exe), runs)
 
+    def test_G4_19_a_thing_at_the_locks_place_that_is_no_lock_is_never_removed_and_never_ends_a_sync(self):
+        """M321 (seen 2026-12-15 by a run of take_lock: a folder at the lock's place ended every sync in a traceback, and
+        a file of other words there was deleted while the tool said it took over a lock left by a sync that is gone): a
+        folder, a link to a file of the person's and a file of other words at the lock's place each stop sync (a timed
+        one too), backup, uninstall and setup in words, change nothing, and stay byte for byte; status names it as a
+        problem with its one next step; and once it is moved out, a lock of a run that is gone is taken over again."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            lock = os.path.join(p["data"], "sync.lock")
+            mine = os.path.join(w.home.tmp, "my notes.txt")
+            with open(mine, "w") as f:
+                f.write("my own notes\n")
+            out_folder = os.path.join(w.home.tmp, "backups here")
+            os.makedirs(out_folder)
+
+            def plant(kind):
+                if kind == "a folder":
+                    os.makedirs(lock)
+                    with open(os.path.join(lock, "inside.txt"), "w") as f:
+                        f.write("kept")
+                elif kind == "a link":
+                    os.symlink(mine, lock)
+                else:
+                    with open(lock, "w") as f:
+                        f.write("my words, not a number\n")
+
+            def seen():
+                if os.path.islink(lock):
+                    return ("link", os.readlink(lock), fread(mine))
+                if os.path.isdir(lock):
+                    return ("folder", sorted(os.listdir(lock)), fread(os.path.join(lock, "inside.txt")))
+                return ("file", fread(lock))
+
+            def clear():
+                if os.path.isdir(lock) and not os.path.islink(lock):
+                    shutil.rmtree(lock)
+                else:
+                    os.remove(lock)
+            for kind, what in (("a folder", "a folder"), ("a link", "a link"),
+                               ("a file", "a file that is no lock the skill writes")):
+                plant(kind)
+                before, state = seen(), fread_bytes(p["state"])
+                said = f"{lock} is {what}, not the sync's lock, so it was not removed or written over. The one next step: " \
+                       f"move it out of {p['data']}, into a folder of your own to keep it"
+                for argv in (["sync"], ["sync", "--from-timer"], ["backup", out_folder], ["uninstall"], ["setup"],
+                             ["setup", "--dry-run"]):
+                    with self.subTest(thing=kind, command=argv):
+                        rc, out = quiet(mirror.main, argv)
+                        self.assertEqual(rc, 2, out)
+                        self.assertIn(said, out)
+                        self.assertNotIn("Traceback", out)
+                        self.assertNotIn("was taken over", out)
+                        self.assertEqual(seen(), before, "the thing at the lock's place was changed")
+                        self.assertEqual(fread_bytes(p["state"]), state, "the record was changed")
+                        self.assertEqual(os.listdir(out_folder), [], "a backup was made")
+                        self.assertTrue(os.path.exists(p["script"]), "uninstall took something away")
+                with self.subTest(thing=kind, command="status"):
+                    rc, out = quiet(mirror.main, ["status"])
+                    self.assertEqual(rc, 1, out)
+                    line = (f"problem: {lock} is {what}, not the sync's lock, so no sync starts while it is there, and the "
+                            f"skill never removes it. The one next step: move it out of {p['data']}, into a folder of your "
+                            "own to keep it; the next timed sync then starts by itself")
+                    self.assertIn(line, out.splitlines())
+                    print(f"\nG4.19 ({kind}) status said: {line}", flush=True)
+                    self.assertEqual(seen(), before)
+                clear()
+            gone = subprocess.Popen([sys.executable, "-c", "pass"])
+            gone.wait()
+            mirror.write_file(lock, str(gone.pid), 0o600)       # a lock left by a sync that is gone is still taken over
+            rc, out = quiet(mirror.main, ["sync"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"a lock left by a sync that is gone (process {gone.pid}) was taken over", out)
+            # a run cut as it made it; a number and a line end; the zero bytes a power cut can leave in place of a number
+            for left, whose in (("", "unknown"), (f"{gone.pid}\n", gone.pid), ("\0" * 6, "unknown")):
+                with self.subTest(left=left):
+                    mirror.write_file(lock, left, 0o600)
+                    rc, out = quiet(mirror.main, ["status"])
+                    self.assertNotIn("not the sync's lock", out)
+                    rc, out = quiet(mirror.main, ["sync", "--from-timer"])
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn(f"a lock left by a sync that is gone (process {whose}) was taken over", out)
+                    self.assertFalse(os.path.lexists(lock), "the lock stayed after the sync")
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertNotIn("not the sync's lock", out)
+
+    def test_G4_19_upgrade_forge_and_self_update_stop_on_a_thing_at_the_locks_place_and_leave_no_download(self):
+        """M321, the maintainer's ruling of 2026-12-15 ("read in the diff is not enough for a caller that removes a
+        download"): upgrade-forge at both of its places that take the lock (a way back owed, and an upgrade from an
+        older Gitea), and self-update with a newer release from GitHub stood in, each meet a folder, a link to a file
+        of the person's and a file of other words at the lock's place: each ends 2 in its words, the thing stays byte
+        for byte, the record and the forge are as they were, and self-update's download is gone."""
+        with World(self) as w:
+            p = w.p
+            lock = os.path.join(p["data"], "sync.lock")
+            mine = os.path.join(w.home.tmp, "my notes.txt")
+            with open(mine, "w") as f:
+                f.write("my own notes\n")
+            src = fread(SCRIPT)
+            new = src.replace(f'VERSION = "{mirror.VERSION}"', 'VERSION = "0.2.0"').encode()
+            self.assertNotEqual(new, src.encode())
+            w.gh.contents["scripts/mirror.py"] = new
+            w.gh.release = {"tag_name": "v0.2.0", "body": "Notes.\nmirror.py SHA-256 " + hashlib.sha256(new).hexdigest()}
+            target, script = p["script"], fread_bytes(p["script"])
+            st0 = mirror.load_json(p["state"], {})
+            owed = dict(st0, way_back={"from": "28.3.0", "to": "28.4.0", "why": "it was cut off before its end", "at": mirror.now_utc()})
+            older = dict(st0, gitea="28.3.0")
+            forge, asked = w.home.procs[-1], len(w.gh.release_calls)
+
+            def plant(kind):
+                if kind == "a folder":
+                    os.makedirs(lock)
+                    with open(os.path.join(lock, "inside.txt"), "w") as f:
+                        f.write("kept")
+                elif kind == "a link":
+                    os.symlink(mine, lock)
+                else:
+                    with open(lock, "w") as f:
+                        f.write("my words, not a number\n")
+
+            def seen():
+                if os.path.islink(lock):
+                    return ("link", os.readlink(lock), fread(mine))
+                if os.path.isdir(lock):
+                    return ("folder", sorted(os.listdir(lock)), fread(os.path.join(lock, "inside.txt")))
+                return ("file", fread(lock))
+            for kind, what in (("a folder", "a folder"), ("a link", "a link"),
+                               ("a file", "a file that is no lock the skill writes")):
+                plant(kind)
+                before = seen()
+                said = f"{lock} is {what}, not the sync's lock, so it was not removed or written over. The one next step: " \
+                       f"move it out of {p['data']}, into a folder of your own to keep it"
+                for name, record, argv, words in (
+                        ("upgrade-forge, a way back owed", owed, ["upgrade-forge"], f"No upgrade: {said}; then run upgrade-forge again."),
+                        ("upgrade-forge, from an older Gitea", older, ["upgrade-forge"], f"No upgrade: {said}; then run upgrade-forge again."),
+                        ("self-update", st0, ["self-update"], f"No update: {said}; then run self-update again.")):
+                    with self.subTest(thing=kind, command=name):
+                        mirror.save_state(p, record)
+                        state = fread_bytes(p["state"])
+                        rc, out = quiet(mirror.main, argv)
+                        self.assertEqual(rc, 2, out)
+                        self.assertIn(words, out)
+                        self.assertNotIn("Traceback", out)
+                        self.assertEqual(seen(), before, "the thing at the lock's place was changed")
+                        self.assertEqual(fread_bytes(p["state"]), state, "the record was changed")
+                        self.assertEqual((w.home.procs[-1].pid, forge.poll()), (forge.pid, None), "the forge was stopped")
+                        self.assertEqual(fread_bytes(target), script, "the copy of the tool was changed")
+                        self.assertFalse(os.path.lexists(target + ".new"), "self-update's download stayed")
+                        if name == "self-update":           # it got as far as the download, which it read and removed
+                            self.assertGreater(len(w.gh.release_calls), asked, "the release was not read")
+                            asked = len(w.gh.release_calls)
+                if os.path.isdir(lock) and not os.path.islink(lock):
+                    shutil.rmtree(lock)
+                else:
+                    os.remove(lock)
+            mirror.save_state(p, st0)
+
     def test_G4_4_a_sync_spends_few_api_calls_and_stops_above_a_floor(self):
         with World(self) as w:
             w.gh.page_cap = 2
