@@ -135,10 +135,12 @@ away; not seen on a Mac.
   whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
   yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
   out first. What is put deeper, inside a copy's own folders, goes with that copy; inside a cache repository's own
-  folders (under `cache`), it goes with that repository, also at a plain uninstall; and `upgrade-forge` takes the folder
-  `upgrade-rollback` whole. So keep nothing of your own in there. No folder is deleted while another folder or disk is
-  mounted inside it; uninstall names the mounted one, with the command that takes it off. Copies that lie on it are not
-  deleted: uninstall says how many there are, and how you delete them there yourself.
+  folders (under `cache`), it goes with that repository, also at a plain uninstall. So keep nothing of your own in there.
+  `upgrade-forge` looks at the top of the folder `upgrade-rollback` before it takes it: if something there is not what
+  it put there, it names it with its path and keeps it, and the upgrade waits until you move it out. No folder is
+  deleted while another folder or disk is mounted inside it; uninstall names the mounted one, with the command that
+  takes it off. Copies that lie on it are not deleted: uninstall says how many there are, and how you delete them there
+  yourself.
   If that record is lost (it could not be read, or is not there)
   while the folder holds your mirror, setup and uninstall say so and take nothing; setup names the way back,
   `setup --use-this-folder`, which is yours to type. It takes as the skill's what stands under the skill's own names
