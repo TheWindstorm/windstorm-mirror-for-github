@@ -3941,7 +3941,9 @@ class Forge:
         a copy that comes back not private is deleted at once and the whole sync stops."""
         code, body = self.call("POST", "/user/repos", {"name": name, "private": True, "description": about})
         if code != 201:
-            raise RuntimeError(f"the forge refused to create {name} ({code})")
+            raise RuntimeError(f"the forge refused to create {name} ({code})" if code else
+                               f"the forge did not answer when it was asked to make {name}; the next sync looks first "
+                               "whether it is there")
         if body.get("private") is not True:
             dcode, _ = self.call("DELETE", f"/repos/{self.user}/{urllib.parse.quote(name)}")
             raise HardStop(f"the forge made the copy {name} without 'private'"      # M266 (G3.20): as the forge answered
@@ -3951,8 +3953,11 @@ class Forge:
                               "copy yourself, on its own page in Gitea. ")
                            + "Nothing else was copied. Open an issue with this line; the "
                            "timer tries again at its next run, and stops the same way if the forge does the same.")
-        self.call("PATCH", f"/repos/{self.user}/{urllib.parse.quote(name)}", {"has_actions": False})
+        self.no_actions(name)
         return body
+
+    def no_actions(self, name):
+        self.call("PATCH", f"/repos/{self.user}/{urllib.parse.quote(name)}", {"has_actions": False})
 
     def git_env(self):
         hdr = "Authorization: Basic " + base64.b64encode(f"{self.user}:{self.key}".encode()).decode()
@@ -4104,29 +4109,76 @@ def refs_of(cache):
     return {written(r): s for r, s in refs_under(cache, "refs/heads", "refs/tags").items()}
 
 
-def place_copy(forge, rec, full, gid, report):
+def place_copy(forge, rec, full, gid, report, keep=None, listed=None, others=()):
     """Find this GitHub repository's copy by the forge id kept for it, follow a rename, and move aside any other
-    copy that sits under the name it should have. Returns the copy's current forge record."""
+    copy that sits under the name it should have. Returns the copy's current forge record. M358 (G3.23): a copy of this
+    same project that the state has no id for (a sync stopped before it wrote that down) is taken up as its copy, where
+    that can lose nothing (ours_again). `keep` writes the state down the moment the id is known, before any push;
+    `listed` is what GitHub holds now, `others` the forge ids of every other project in the state."""
     want = copy_name(full)
     cur = forge.by_id(rec["forge_id"]) if rec.get("forge_id") else None
     if cur and cur.get("name") != want:
         other = forge.by_name(want)
         if other and other["id"] != cur["id"]:
-            aside = f"{want}--was-{gid_of(other)}"
-            forge.rename(other["id"], other["name"], aside)
-            report.append(f"{want}: another copy held this name; it was moved aside to {aside}")
+            report.append(f"{want}: another copy held this name; it was moved aside to {move_aside(forge, other, want)}")
         if forge.rename(cur["id"], cur["name"], want):
             report.append(f"{full}: renamed on GitHub; its copy {cur['name']} is now {want}")
             cur = forge.by_id(cur["id"])
     if not cur:
         other = forge.by_name(want)
-        if other:
-            aside = f"{want}--was-{gid_of(other)}"
-            forge.rename(other["id"], other["name"], aside)
-            report.append(f"{want}: an older copy held this name; it was moved aside to {aside}")
-        cur = forge.create(want, f"Copy of github.com/{full} (GitHub id {gid}), kept by Windstorm Mirror for GitHub")
+        if other and ours_again(forge, other, gid, listed, others):
+            extra = forge.by_name(f"{want}--was-{gid}")       # what 0.1.3 and earlier left after such a stop
+            cur = other
+            forge.no_actions(want)
+            report.append(f"{full}: its copy {want} was in your forge already, and not in this skill's record (as after a "
+                          "sync that was stopped part-way); it was taken up, and goes on as this project's copy")
+            if extra:
+                report.append(f"{full}: {extra['name']} in your forge is another copy of this project, left by an earlier "
+                              f"sync; this skill does not use it and never deletes it. {look_first(extra)}")
+        else:
+            if other:
+                aside = move_aside(forge, other, want)
+                report.append(f"{want}: another copy held this name; it was moved aside to {aside}")
+            cur = forge.create(want, f"Copy of github.com/{full} (GitHub id {gid}), kept by Windstorm Mirror for GitHub")
         rec["forge_id"] = cur["id"]
+        if keep:
+            keep()
     return cur
+
+
+def ours_again(forge, other, gid, listed, others):
+    """M358: whether the copy under this project's name, which its record does not know, may be taken up. Only where
+    nothing can be lost by it: its own words name this same GitHub id, it is private, no other project's record has it,
+    and it is empty or every branch and tag in it is in GitHub's list at the same commit. Any other is moved aside whole,
+    with what only it holds (a branch GitHub no longer has, an old commit, a kept/ name)."""
+    if gid_of(other) != str(gid) or other.get("private") is not True or other["id"] in others or listed is None:
+        return False
+    held = forge_refs_of(forge, other["name"])
+    if held is None:
+        raise CouldNotRead(f"what the copy {other['name']} holds could not be read from the forge")
+    return all(listed.get(written(r)) == s for r, s in held.items())
+
+
+def look_first(copy):
+    """The step for a copy no project's record uses (M358): what it holds is said before anyone deletes it."""
+    return ("It is empty: you can delete it on its own page in Gitea" if copy.get("empty") is True else
+            "It is not empty, and may hold a branch or a commit that is nowhere else: look at it on its own page in Gitea, "
+            "and delete it there only if you need nothing in it")
+
+
+def move_aside(forge, other, want):
+    """The name a copy that held `want` has now. M358: believed only when the forge is read back; where it did not move,
+    the project's problem line says what stands in the way and the one next step."""
+    aside = f"{want}--was-{gid_of(other)}"
+    forge.rename(other["id"], other["name"], aside)
+    now = forge.by_id(other["id"])
+    if now and now.get("name") == aside:
+        return aside
+    there = forge.by_name(aside)
+    raise RuntimeError(f"another copy holds its name {want} in your forge and was not moved aside" + (
+        "; the next sync tries again" if not there else
+        f", because {aside} is there already. {look_first(there)}" + (
+            "" if there.get("empty") is True else ", else give it another name") + "; the next sync then goes on"))
 
 
 def gid_of(forge_repo):
@@ -4361,8 +4413,9 @@ def push_specs(cache):
     return specs
 
 
-def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
-    """Fetch one repository from GitHub (key in memory only) into its cache, then push it into the forge."""
+def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, keep=None, others=()):
+    """Fetch one repository from GitHub (key in memory only) into its cache, then push it into the forge. `keep` writes
+    the state down as soon as the copy's id in the forge is known (M358)."""
     gid = str(gh["id"])
     full = gh["full_name"]
     cache = os.path.join(p["cache"], gid + ".git")
@@ -4415,7 +4468,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None):
             return LFS_UNREAD
         if said:
             lfs = False
-    cur = place_copy(forge, rec, full, gid, report)
+    cur = place_copy(forge, rec, full, gid, report, keep, seen, others)
     # Read the copy's name by its id again just before the push, and never follow a redirect (contract C7).
     check = forge.by_id(rec["forge_id"])
     if not check or check.get("name") != copy_name(full):
@@ -5395,7 +5448,8 @@ def sync(p, args):
         rec.update(owner=owner, full_name=r["full_name"], gone_since="", copying_since=now_utc())
         save_state(p, st)
         try:
-            why = copy_one(p, forge, key, rec, r, report, limit, s.get("kept_days"))
+            why = copy_one(p, forge, key, rec, r, report, limit, s.get("kept_days"), lambda: save_state(p, st),
+                           {x["forge_id"] for g, x in state.items() if g != gid and x.get("forge_id")})
         except DoorShut:
             rec.pop("copying_since", None)
             save_state(p, st)
