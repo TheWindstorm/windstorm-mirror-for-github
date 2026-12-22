@@ -16863,6 +16863,187 @@ class G9(unittest.TestCase):
             shutil.copy2 = real
         self.assertEqual((fread_bytes(kept), fread_bytes(home)), (b"old", b"back"))
 
+    def upgrade_that_goes_through(self, stack):
+        """way_back_held's world with a new forge that answers as it should, and a hand on each write of the state:
+        x.hit(state) is asked before each one that comes after the upgrade's own stop, x.after(state) right after it,
+        and each may raise."""
+        x = self.way_back_held(stack)
+        x.stop, x.other, x.hit, x.after = "ends", False, lambda st: None, lambda st: None
+        real = mirror.put_whole
+        stack.callback(setattr, mirror, "put_whole", real)
+
+        def put_whole(path, text, *a, **k):
+            if path == x.w.p["state"] and x.stops >= 2:
+                x.hit(json.loads(text))
+                real(path, text, *a, **k)
+                return x.after(json.loads(text))
+            return real(path, text, *a, **k)
+        mirror.put_whole = put_whole
+        x.state = lambda: mirror.load_json(x.w.p["state"], {})
+        return x
+
+    def test_G6_74_each_command_that_ends_while_status_runs_keeps_its_own_record(self):
+        """M377, with the commands themselves: status starts before and ends after a go, the first copy, a sync, an
+        upgrade of the forge and both kinds of uninstall. What each wrote stands as it left it, the next one goes on from
+        there, and after an uninstall that took the copies too status makes neither the state nor its folder again."""
+        real_scan = mirror.key_scan
+
+        def across(p, act, *argv):
+            """(the state as act left it, the state after status): act runs whole in the middle of status."""
+            stood = []
+
+            def scan(*a):
+                mirror.key_scan = real_scan             # upgrade-forge ends in a status of its own
+                rc, out = act()
+                self.assertEqual(rc, 0, out)
+                stood.append(mirror.load_json(p["state"], None))
+                return real_scan(*a)
+            mirror.key_scan = scan
+            try:
+                out = quiet(mirror.main, ["status", "--check-release"])[1]
+            finally:
+                mirror.key_scan = real_scan
+            self.assertEqual(len(stood), 1, out)
+            return stood[0], mirror.load_json(p["state"], None)
+
+        def same(two, word):
+            stood, end = [{k: v for k, v in x.items() if k != "release_check"} for x in two]
+            self.assertIn(word, stood)
+            self.assertEqual(end, stood)
+
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.gh.release = {"tag_name": "v" + mirror.VERSION, "body": ""}
+            w.key_set()
+            p = w.p
+            self.assertEqual(w.sync("--announce")[0], 0)
+            with self.subTest(command="go"):
+                same(across(p, w.go), "person_go")
+            with self.subTest(command="the first copy, by the timer on that go"):
+                same(across(p, lambda: w.sync("--from-timer")), "go")
+            with self.subTest(command="sync"):
+                w.gh.commit("someone/alpha", {"b": b"2"})
+                same(across(p, w.sync), "last_sync")
+            with self.subTest(command="uninstall"):
+                same(across(p, lambda: quiet(mirror.main, ["uninstall"])), "repos")
+            with self.subTest(command="uninstall --delete-copies"):
+                self.assertEqual(w.home.setup()[0], 0)
+
+                def leave():
+                    saved, sys.stdin = sys.stdin, AtTerminal("1\n")
+                    try:
+                        return quiet(mirror.main, ["uninstall", "--delete-copies"])
+                    finally:
+                        sys.stdin = saved
+                self.assertEqual(across(p, leave), (None, None), "status made the state again after the uninstall")
+                self.assertFalse(os.path.lexists(p["data"]), "status made the folder again")
+        with contextlib.ExitStack() as stack, self.subTest(command="upgrade-forge"):
+            x = self.upgrade_that_goes_through(stack)
+            same(across(x.w.p, lambda: quiet(mirror.main, ["upgrade-forge"])), "upgraded")
+            self.assertNotIn("way_back", x.state())
+            self.assertEqual(x.w.sync()[0], 0)
+
+    def test_G6_74_setup_keeps_what_a_sync_wrote_while_it_waited(self):
+        """M377: setup, run again while the timer's sync ends, wrote the state it had read before its wait. The sync's
+        record stands beside setup's own entries. (setup --from saves by the same rule, held by the test below.)"""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            p = w.p
+            self.assertEqual(w.first_sync()[0], 0)
+            real, ran = mirror.install_timer, []
+
+            def timer(*a, **k):
+                got = real(*a, **k)
+                if not ran:
+                    w.gh.commit("someone/alpha", {"n": b"2"})
+                    ran.append(w.sync())
+                    ran.append(mirror.load_json(p["state"], None))
+                return got
+            mirror.install_timer = timer
+            self.addCleanup(setattr, mirror, "install_timer", real)
+            before = mirror.load_json(p["state"], None)
+            self.assertEqual(w.home.setup("--no-linger")[0], 0)
+            self.assertEqual(ran[0][0], 0, ran[0][1])
+            end = mirror.load_json(p["state"], None)
+            for k in ("last_sync", "repos", "github_list"):
+                self.assertNotEqual(ran[1][k], before[k], k)
+                self.assertEqual(end[k], ran[1][k], f"setup wrote back the {k} it had read before the sync")
+            self.assertEqual(end.get("linger_said"), "no")          # and setup's own entry stands
+
+    def test_G6_74_a_save_writes_only_what_the_run_changed(self):
+        """M377, the rule itself: two runs read one record; each saves; every entry either of them changed, added or
+        took away stands as it left it, a second save goes on from there, and the objects a run holds stay its own (a
+        sync keeps one list of its copies through all its saves). A record that is gone is written whole, and one that
+        can no longer be read is not written over."""
+        with Home() as h:
+            p = mirror.paths()
+            os.makedirs(p["data"])
+            mirror.save_state(p, {"repos": {"1": {"n": 1}}, "port": 1, "old": 1, "way_back": None, "x": [1]})
+            a, b = mirror.load_state(p), mirror.load_state(p)
+            held = a["repos"]
+            held["1"]["n"] = 2
+            b["port"], b["new"] = 2, True
+            del b["old"]
+            mirror.save_state(p, b)
+            mirror.save_state(p, a)
+            want = {"repos": {"1": {"n": 2}}, "port": 2, "new": True, "way_back": None, "x": [1]}
+            self.assertEqual(mirror.load_json(p["state"], None), want)
+            held["2"] = {"n": 3}
+            self.assertIs(a["repos"], held)
+            mirror.save_state(p, a)
+            b["x"].append(2)
+            mirror.save_state(p, b)
+            want["repos"]["2"], want["x"] = {"n": 3}, [1, 2]
+            self.assertEqual(mirror.load_json(p["state"], None), want)
+            os.remove(p["state"])
+            mirror.save_state(p, a)
+            self.assertEqual(mirror.load_json(p["state"], None), dict(a))
+            with open(p["state"], "w", encoding="utf-8") as f:
+                f.write("{")
+            self.assertRaises(mirror.KeptUnread, mirror.save_state, p, a)
+            self.assertEqual(fread(p["state"]), "{")
+            self.assertTrue(h.tmp)
+
+    def test_G6_74_every_function_that_writes_the_state_holds_the_lock_or_is_named(self):
+        """M377: the next writer of the state cannot slip in. Read from the tool's own code: each function that saves the
+        state takes the lock itself, or is reached only through functions that do. The ones named here hold it in no
+        more than a part of their run, with the reason, and each works on the state load_state gave it, never on one it
+        read otherwise. The state's file is written in one place."""
+        named_ = {"cmd_setup": "waits for a download and for the forge while the timer runs: save_state's rule holds it",
+                  "setup_from": "a new computer's setup, the same",
+                  "take_made_folders": "uninstall's last step, once the service and the timer are gone"}
+        tree_ = ast.parse(fread(SCRIPT))
+        fns = {f.name: f for f in tree_.body if isinstance(f, ast.FunctionDef)}
+
+        def calls(f):
+            return {n.func.id for n in ast.walk(f) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        uses = {k: calls(f) for k, f in fns.items()}
+        holds = {k for k, u in uses.items() if "take_lock" in u}
+        todo, seen, loose = ["save_state"], set(), []
+        while todo:
+            name = todo.pop()
+            for by in sorted(k for k, u in uses.items() if name in u and k != name and k not in seen):
+                seen.add(by)
+                if by in named_ or by in holds:
+                    continue
+                if not any(by in u for k, u in uses.items() if k != by):
+                    loose.append(f"{by} (through {name})")
+                todo.append(by)
+        self.assertEqual(loose, [], "these save the state, and nothing above them takes the lock")
+        self.assertTrue({"state_kept", "sync", "cmd_sync", "way_back", "status_kept", "cmd_status"} & seen)
+        for k in named_:
+            self.assertIn(k, seen)
+            self.assertIn("load_state", uses[k], k)
+        writes = [n.lineno for n in ast.walk(tree_) if isinstance(n, ast.Call)
+                  and ast.unparse(n.func) in ("write_file", "write_private", "put_whole", "copy_whole", "open", "os.open",
+                                              "os.replace", "os.rename", "shutil.copyfile", "shutil.copy2", "shutil.move")
+                  and any(ast.unparse(a) == "p['state']" for a in n.args)
+                  and not (ast.unparse(n.func).startswith("shutil.copy") and ast.unparse(n.args[0]) == "p['state']")]
+        self.assertEqual(len(writes), 1, f"the state's file is written on lines {writes}")
+
     def test_G9_27_nothing_is_written_in_a_forge_that_is_to_go_back(self):
         """M259 (read in the code, 2026-12-13, while M103 was built): with an upgrade's way back owed, the new forge may
         run on, and a sync would copy into a database the way back then replaces. sync (the timer's too), go, setup

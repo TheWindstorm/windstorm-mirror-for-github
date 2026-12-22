@@ -328,8 +328,18 @@ def load_settings(p):
     return load_kept(p["settings"], settings_wrong)
 
 
+class State(dict):
+    """M377 (G6.74): the state as one run read it, with each entry as it stood then (`was`), so that save_state writes
+    only what this run changed, over the file as it stands at that moment."""
+    was = None
+
+    def noted(self):
+        self.was = {k: json.dumps(v, sort_keys=True) for k, v in self.items()}
+        return self
+
+
 def load_state(p):
-    return load_kept(p["state"], state_wrong)
+    return State(load_kept(p["state"], state_wrong)).noted()
 
 
 def write_private(path, text):
@@ -5094,7 +5104,21 @@ def door_stopped(p, e):
 
 
 def save_state(p, st):
-    write_file(p["state"], json.dumps(st, indent=1) + "\n", 0o600)
+    """The record, whole and in one rename. M377 (G6.74): a run that read it (load_state) writes the entries it changed
+    itself and leaves every other as the file has it now: setup and setup --from hold no lock while they wait for the
+    forge, and a sync that ended in that time had its whole record written over by theirs. A state that is gone by now,
+    or one a run made itself, is written as it is. What the run holds in memory stays the same objects."""
+    whole = st
+    if isinstance(st, State) and os.path.lexists(p["state"]):
+        whole = load_kept(p["state"], state_wrong)
+        for k in set(st) | set(st.was):
+            if k not in st:
+                whole.pop(k, None)
+            elif json.dumps(st[k], sort_keys=True) != st.was.get(k):
+                whole[k] = st[k]
+    write_file(p["state"], json.dumps(whole, indent=1) + "\n", 0o600)
+    if isinstance(st, State):
+        st.noted()
 
 
 def state_kept(p, st):
@@ -5129,6 +5153,8 @@ def status_kept(p, st, was):
     then; where another command holds the lock, or the state is gone, nothing is kept and the question is asked again
     another time. Else only whether the folder takes a file is tried (M283), with one that is taken away at once.
     '' or the one line that says why nothing could be written."""
+    if not os.path.isdir(p["data"]):    # an uninstall took it away meanwhile: it is not made again
+        return ""
     try:
         got = st.get("release_check")
         if got != was and not lock_there(p):
