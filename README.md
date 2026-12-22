@@ -2,7 +2,7 @@
 
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
-Status: 0.1.3 (2026-12-16)
+Status: 0.1.4 (2026-12-25)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -14,7 +14,7 @@ through a chat app (OpenClaw, Hermes or another gateway): install nothing of it 
 for someone else.
 
 On Windows no part of the mirror works yet: every command says so in one line and makes nothing. Windows is planned
-for version 0.2.0, not before Wednesday 2026-12-30.
+for version 0.2.0.
 
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
@@ -32,7 +32,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.3 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.4 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -53,7 +53,7 @@ claude plugin install windstorm-mirror-for-github@windstorm-mirror-for-github
 Then start Claude Code again and say: **set up my GitHub mirror**.
 
 On a Mac, run setup from a session logged in at that Mac's screen: the forge runs as a launch agent, which starts
-only in such a session (over ssh into an account no one is logged in to at the screen, setup says so and starts nothing).
+only in such a session (over ssh into an account no one is logged in to at the screen, setup says so and starts nothing, and the one job file it wrote stays until setup or `uninstall` is run).
 
 ## What to expect
 
@@ -187,7 +187,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.3 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.4 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could, and
   says so there when a key ends sooner than two weeks. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
@@ -285,7 +285,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - Gitea's own backup, put back by hand on a second Linux computer (not by this skill).
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 287 tests in each run. These runs use a stand-in for
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 301 tests in each run. These runs use a stand-in for
   GitHub. A person's setup has not been seen on either.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
@@ -355,7 +355,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     the copies and the record that uninstall keeps. That text is built and tested; an agent following it was not seen
     by us;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.3 prints one line there,
+  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.4 prints one line there,
     in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, in
     that line's earlier words: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
     page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
@@ -407,19 +407,40 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     The cure is due in 0.1.5 (row M318);
   - two runs of `setup --use-this-folder` within the same second: the second sets its unreadable record aside under the
     first one's name, and the first is gone. No copy and no project is touched. Wait a second between two runs. Seen in
-    a test on Linux, not on a person's computer. The cure is due in 0.1.5;
+    a test on Linux, not on a person's computer. The cure is due in 0.1.5 (row M370);
   - on Linux, `setup` (and `setup --from`) can end as done, with code 0, while the timer that starts the syncs is not
     on, so nothing is copied by itself: it takes systemd's code for the switch-on as the answer, and systemd ends with 0
     for a timer it did not start. A setting of your own on that timer that leaves it no time to run does that. After
     setup, run `status`: it says "the sync timer is not running". Take that setting off
     (`systemctl --user cat windstorm-mirror-sync.timer` shows every file the timer is read from), then run
     `systemctl --user daemon-reload` and `systemctl --user restart windstorm-mirror-sync.timer`. Seen with systemd 255
-    on a timer made for the try, not on a person's computer. The cure is due in 0.1.5, planned for 2027-01-01 (#417);
+    on a timer made for the try, not on a person's computer. The cure is due in 0.1.5 (#417);
   - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
     problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
     doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
-    sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5, planned for
-    2027-01-01 (#418);
+    sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5
+    (#418);
+  - for a copy of this skill that no catalog installed, such as a clone, `status` says "no release check" in its version
+    line. That is not true: read the line "newer release" below it, which says whether a newer one is out. The cure is
+    due in 0.1.5 (#419);
+  - on Linux and on a Mac, a program of yours that listens on the forge's port number at another address stops the
+    mirror. If setup says that who holds the forge's port cannot be read, run setup again: it picks a new port. If sync
+    says that another program holds the forge's port, a program of yours may be listening on the same port number at
+    another address (::1 or a network address): stop it, or run setup again. The cure is due in 0.1.5 (row M360);
+  - on Python 3.13 and newer, a backup that cannot be written (a full disk, a file-size limit) can also print a few lines
+    of Python's own, ending "RuntimeError: lost gzip_file". They change nothing: no backup was made, as the backup itself
+    says, and the part it began is removed. The cure is due in 0.1.5 (row M361);
+  - on Linux and on a Mac, a sync cut off in its middle (a power cut, a kill) can leave one of git's own lock files in the
+    skill's cache of a project. From then on each sync and `status` name that project as a problem and its copy is not
+    refreshed; the other projects go on. The line ends in one of two ways, by the git you have: `Unable to create
+    '.../refs/heads/main.lock': File exists.` or `fetching ref refs/heads/main failed: reference already exists` (with
+    your branch's name for main). Run `sync` yourself; if it says that another sync is running, wait until that one has
+    ended and run it again. Once it ends and names the project in one of these two ways, take away the lock files that
+    nothing has touched for ten minutes (the line below prints each and touches nothing else), and run `sync` again.
+    If you set WSM_HOME or XDG_DATA_HOME, the cache is in the folder they name; put that path in the line. On Linux:
+    `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
+    On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
+    The cure is due in 0.2.0 (row M372);
   - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
     proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
     every owner's list is read before any project, so no project is refreshed in that sync. `status` (where it asks
@@ -429,11 +450,11 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     comes to any other question of a command's to your forge ends that command in a traceback too: `sync` at its
     first question, `status`, `restore`, `go`, `setup`. Your copies are kept as they were. What to do: run the same
     command again; if it stops the same way each time, report it. Seen with stand-ins for GitHub and for the forge
-    that break their answers off; not seen from GitHub or a real forge. The cure is due in 0.1.5, planned for
-    2027-01-01 (#421);
+    that break their answers off; not seen from GitHub or a real forge. The cure is due in 0.1.5
+    (#421);
   - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
-    would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5 on
-    2027-01-01: on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
+    would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5:
+    on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
     early (#412); on a disk that fills earlier it can leave the forge stopped without saying so (#413); and run from a
     copy of the skill in another folder, it leaves the older copy where the syncs run it (#415). So do not run
     `upgrade-forge` from a copy of this version once a newer one is installed;
@@ -568,7 +589,7 @@ If setup has not run, on Linux or a Mac, in the folder you downloaded the skill 
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.3`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.4`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).
