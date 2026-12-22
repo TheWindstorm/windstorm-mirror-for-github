@@ -17091,6 +17091,41 @@ class G9(unittest.TestCase):
             self.assertEqual(fread(p["state"]), '{"port": ')
             self.assertFalse(os.path.lexists(os.path.join(p["data"], "sync.lock")))
 
+    def test_G6_75_a_chmod_or_chown_the_tool_prints_ends_its_line(self):
+        """M378 (a Mac's own shells, 2026-12-22): the tool printed "chmod u+rwx FOLDER, then run the same command again:
+        python3 -I .../mirror.py uninstall". Typed or pasted whole, a Mac's chmod took each word as one more name: the
+        folder kept its mode and the tool's own file got the bits. Here the lines are typed into a real shell as they are
+        printed: the folder has its mode back and the tool's file the mode it had. And in the tool's code no chmod or
+        chown that ends a step is joined to more words but by step_then or behind a sign that ends the command."""
+        with Home() as h:
+            p, d, tool = mirror.paths(), os.path.join(h.tmp, "a b"), os.path.join(h.tmp, "mirror.py")
+            os.mkdir(d)
+            with open(tool, "w") as f:
+                f.write("raise SystemExit(0)\n")
+            why = f"give it back its mode: chmod u+rwx {shlex.quote(d)}"
+            for join in (", then ", ". Then "):
+                os.chmod(d, 0o500)
+                os.chmod(tool, 0o600)
+                text = mirror.step_then(why, f"run the same command again: python3 -I {shlex.quote(tool)} uninstall", join)
+                self.assertEqual(len(text.split("\n")), 2)
+                subprocess.run(["bash"], input=text[text.index("chmod"):] + "\n", capture_output=True, encoding="utf-8",
+                               timeout=30, env=dict(os.environ, HOME=h.tmp))
+                self.assertEqual([stat.S_IMODE(os.stat(x).st_mode) for x in (d, tool)], [0o700, 0o600], text)
+            self.assertEqual(mirror.step_then("wait", "go on"), "wait, then go on")
+            self.assertEqual(mirror.step_then("wait", "go on", ". Then "), "wait. Then go on")
+            for owner in ("chown -R me /x", "sudo chown -R me /x", "chmod 700 /x"):
+                self.assertEqual(mirror.step_then(f"do: {owner}", "go on"), f"do: {owner}\nThen go on")
+            self.assertTrue(p["data"])
+        # every caller of the function that gives such a step: what stands behind {step} in its own words
+        loose = []
+        for f in ast.walk(ast.parse(fread(SCRIPT))):
+            if isinstance(f, ast.FunctionDef) and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") in (
+                    "refusal_words", "folder_words") for c in ast.walk(f)):
+                text = re.sub(r'"\s*(?:\+\s*)?f?"', "", ast.get_source_segment(fread(SCRIPT), f))
+                loose += [f"{f.name}: {m}" for m in re.findall(r"\{step\}[^\n]{0,40}", text)
+                          if re.match(r"\{step\}(, | then|\. [A-Z])", m)]
+        self.assertEqual(loose, [], "a chmod with words behind it")
+
     def test_G6_74_every_function_that_writes_the_state_holds_the_lock_or_is_named(self):
         """M377: the next writer of the state cannot slip in. Read from the tool's own code: each function that saves the
         state takes the lock itself, or is reached only through functions that do. The ones named here hold it in no
@@ -17378,7 +17413,8 @@ class G9(unittest.TestCase):
                               out, world)
                 self.assertIn(why + "So the forge was not stopped and nothing was upgraded. "
                               + (old if world not in ("a file", "unread") else "") + "The one next step: ", out, world)
-                self.assertTrue(out.rstrip().endswith(f". Then run upgrade-forge again: {again}"), (world, out))
+                typed = f"chmod u+rwx {shlex.quote(x.kept)}\n" if world == "mode" else ". "
+                self.assertTrue(out.rstrip().endswith(f"{typed}Then run upgrade-forge again: {again}"), (world, out))
                 self.assertNotIn("First, a backup", out, world)
                 self.assertEqual((fread_bytes(w.p["state"]) == before, w.home.procs[-1].pid, w.home.procs[-1].poll()),
                                  (True, pid, None), world)
@@ -19262,7 +19298,7 @@ class G9(unittest.TestCase):
                     undo()
                 self.assertEqual(rc, 1, out)
                 self.assertTrue(os.path.exists(p["data"]))
-                last = out.rstrip("\n").split("\n")[-1]
+                last = "\n".join(out.rstrip("\n").split("\n")[-2 if world == "A" else -1:])      # M378: chmod ends its line
                 self.assertTrue(last.startswith(f"Not deleted: the folder of copies is still at {p['data']}. Its "
                                                 f"removal stopped at "), out)
                 gone = re.search(r"(\d) of the 2 copies on the disk (?:was|were) deleted before it stopped; the rest of the "
@@ -19271,12 +19307,12 @@ class G9(unittest.TestCase):
                 self.assertEqual(int(gone.group(1)), 2 - mirror.copies_on_disk(p), out)
                 again = mirror.own_command(p, "uninstall", "--delete-copies")
                 # the number only where it is asked again: in D the forge's folder is gone, so none is
-                self.assertTrue(last.endswith(f"then run the same command again{'' if world == 'D' else ' and type 2'}: "
+                self.assertTrue(last.endswith(f"hen run the same command again{'' if world == 'D' else ' and type 2'}: "
                                               f"{again}"), out)
                 if world == "A":
                     self.assertIn(f"Its removal stopped at {where}: it is yours, and its mode does not let you "
                                   "(PermissionError). ", last)
-                    self.assertIn(f"The one next step: give it back its mode: chmod u+rwx {shlex.quote(where)}, then "
+                    self.assertIn(f"The one next step: give it back its mode: chmod u+rwx {shlex.quote(where)}\nThen "
                                   "run the same command again", last)
                 elif world == "C":
                     self.assertIn(f"Its removal stopped at {where}: something put files into it while it was being "

@@ -8638,7 +8638,8 @@ def old_copy_stays(p):
         at, why, step = refusal_words(p, e)
     return (f"The folder an earlier upgrade kept its copy in could not be {did}: {shown_as_is(d)}. Why: "
             f"{shown_as_is(at)}: {why}. So the forge was not stopped and nothing was upgraded. "
-            f"{rest}The one next step: {step}. Then run upgrade-forge again: {own_command(p, 'upgrade-forge')}")
+            f"{rest}The one next step: "
+            + step_then(step, f"run upgrade-forge again: {own_command(p, 'upgrade-forge')}", ". Then "))
 
 
 def cmd_upgrade_forge(args):
@@ -9260,6 +9261,13 @@ def stuck_lines(p, stuck, flags=()):
     return lines
 
 
+def step_then(step, then, join=", then "):
+    """M378 (G6.75): a step and what follows it. chmod and chown take every word behind them as one more name, so a step
+    that ends in one of them ends its line, and what follows stands on a line of its own; pasted whole on a Mac, the
+    line had changed the mode of the tool's own file, and not of the folder."""
+    return f"{step}\nThen {then}" if re.search(r": (sudo )?ch(mod|own) ", step) else f"{step}{join}{then}"
+
+
 def refusal_words(p, e):
     """M179 and M263: for a removal the system refused: (the place, why, the one next step)."""
     at = os.path.abspath(e.filename) if isinstance(e.filename, str) else p["data"]
@@ -9792,8 +9800,9 @@ def not_deleted_line(p, e, before, n):
             "before it stopped")
     return (f"Not deleted: the folder of copies is still at {p['data']}. Its removal stopped at {shown}{changed}: "
             f"{why}. {went[0].upper() + went[1:]}; the rest of the folder is still there, with the record of what the "
-            f"skill did here. The one next step: {step}, then run the same command again"
-            + (f" and type {n}" if asked else "") + ": " + own_command(p, "uninstall", "--delete-copies"))
+            "skill did here. The one next step: "
+            + step_then(step, "run the same command again" + (f" and type {n}" if asked else "") + ": "
+                        + own_command(p, "uninstall", "--delete-copies")))
 
 
 def take_service_file(p, f, removed, left, refused):
