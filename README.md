@@ -130,7 +130,7 @@ away; not seen on a Mac.
   setting of yours.
 - **Only what it made.** The skill keeps a record of every file and folder it writes in its folders. Uninstall
   takes only what that record holds, a folder only once it is empty. Anything else it finds in its folders when it
-  runs stays where it is: uninstall names it as yours, with each folder that stayed because of it, and still goes
+  runs stays where it is: uninstall names it, with each folder that stayed because of it, and still goes
   to its end for everything that is the skill's. The forge's own folder is another thing: `--delete-copies` deletes it
   whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
   yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
@@ -368,7 +368,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
   - a write of the skill's cut short (a kill, a power cut) can leave beside one of its files a temporary file named
     like `state.json.k3x9a2.tmp` (the file's own name, a dot, random letters, `.tmp`); nothing takes it away yet.
-    `setup` stops on it among the things the skill did not make, and `uninstall` leaves it as not the skill's. One
+    `setup` stops on it among the things the skill did not make, and `uninstall` leaves it where it is. One
     beside a key file may hold that key: delete it as you delete any file of yours. Not changed yet: it waits for a
     report from a person who meets it (row M168);
   - on a Mac, a project is not copied or refreshed while GitHub holds in it a branch or tag whose name is not UTF-8

@@ -11287,7 +11287,7 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
                 self.assertIn(f"Not taken: {made} {said}", out)
                 for k in (os.path.join(p["keys"], "someone.key"), p["mirror_key"], p["password"]):
                     self.assertIn(f"({k})", out.split("kept because that record cannot show them")[1].split("\n")[0])
-                self.assertNotIn("Not the skill's", out)
+                self.assertNotIn("Left where they are", out)
                 self.assertNotIn("not as the skill wrote it", out)
                 self.assertNotIn("goes on from it", out)
                 self.assertEqual([x for x in out.strip().split("\n") if x.strip()][-1], mirror.USE_FOLDER_STEP + step)
@@ -12170,7 +12170,7 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             finally:
                 sys.stdin = saved
             self.assertEqual(rc, 0, out)
-            kept = out.split("Not the skill's, so left where they are", 1)[1]
+            kept = out.split("Left where they are (nothing here shows that the skill made them)", 1)[1]
             for x, data in mine.items():
                 self.assertEqual(fread_bytes(x), data)
                 self.assertIn(f"  {x}\n", kept)
@@ -15435,11 +15435,11 @@ class G9(unittest.TestCase):
             self.assertFalse(os.path.exists(w.p["bin"]), "the forge's binary goes")
             self.assertFalse(os.path.exists(os.path.join(root, "config", "keys", "someone.key")), "the skill's key goes")
             kept(root, later)
-            self.assertIn("Not the skill's, so left where they are", out)
-            theirs = out.split("Not the skill's, so left where they are")[1]
+            self.assertIn("Left where they are (nothing here shows that the skill made them)", out)
+            theirs = out.split("Left where they are (nothing here shows that the skill made them)")[1]
             for rel in later:
                 self.assertIn(os.path.join(root, rel), theirs)
-                self.assertNotIn(os.path.join(root, rel), out.split("Not the skill's")[0])
+                self.assertNotIn(os.path.join(root, rel), out.split("Left where they are")[0])
             self.assertIn("Folders of the skill's that stayed because they hold those:", out)
             self.assertIn(f"  {os.path.join(root, 'config', 'keys')}: holds ssh-note.txt", out)
             self.assertIn(f"  {os.path.join(root, 'data', 'bin')}: holds tool.sh", out)
@@ -17576,7 +17576,7 @@ class G9(unittest.TestCase):
                 for line in out.splitlines():
                     if line.startswith("Gone now:"):
                         now = "gone"
-                    elif line.startswith("Not the skill's, so left where they are"):
+                    elif line.startswith("Left where they are (nothing here shows that the skill made them)"):
                         now = "left"
                     elif line.startswith("  ") and now:
                         lists[now].append(line.strip().split(": ")[0])
@@ -19022,7 +19022,7 @@ class G9(unittest.TestCase):
                                         f"stays at {p['data']}, because it holds what is not the skill's; in it now: "
                                         f"{stays[world]}.", CLOSING], out)
                 self.assertNotIn(f"{p['data']}: the folder of copies", out)        # never said as gone
-                theirs = out.split("Not the skill's, so left where they are")[1].split("\n\n")[0].split("Folders of")[0]
+                theirs = out.split("Left where they are (nothing here shows that the skill made them)")[1].split("\n\n")[0].split("Folders of")[0]
                 self.assertNotIn(os.path.join(p["data"], mirror.MADE_RECORD), theirs, out)
                 self.assertNotIn(f"  {p['forge']}\n", theirs, out)
                 if world == "K3":                # the census shows the name as the new line does, and says so once
@@ -19120,7 +19120,8 @@ class G9(unittest.TestCase):
                                                        "data/theirs.txt"], out)
                 said = f"{d} (another account owns it, account {other}); {f} (another account owns it, account {other})"
                 first = out.split("type the number of copies it holds")[0]
-                self.assertIn(f"Not the skill's, so it stays where it is, with the folders above it: {said}.", first)
+                self.assertIn("Left where they are, with the folders above them (nothing here shows that the skill made them): "
+                              f"{said}.", first)
                 for x in (f, d):
                     self.assertIn(f"  {x}: another account owns it, account {other}\n", out)
                 self.assertNotIn(os.path.join(d, "g"), out, "inside another account's folder nothing is read")
@@ -19185,16 +19186,16 @@ class G9(unittest.TestCase):
                     self.assertFalse(os.path.exists(p["data"]), out)
                     self.assertIn(f"  {p['data']}: the folder of copies (2 copies) and the record of what the skill "
                                   "did here, each thing the skill made in it by name\n", out)
-                    self.assertNotIn("Not the skill's", out)
+                    self.assertNotIn("Left where they are", out)
                 elif world == "top":
                     self.assertTrue(os.path.isfile(top), out)
                     self.assertIn(f"  {top}\n", out)
                     self.assertNotIn("another account owns it", out)
-                    self.assertNotIn("Not the skill's, so it stays where it is, with the folders above it", out)
+                    self.assertNotIn("Left where they are, with the folders above them", out)
                 else:
                     self.assertTrue(os.path.isfile(u), out)
-                    self.assertIn(f"Not the skill's, so it stays where it is, with the folders above it: {u} (whose it "
-                                  "is could not be read (PermissionError)).", out)
+                    self.assertIn("Left where they are, with the folders above them (nothing here shows that the skill made "
+                                  f"them): {u} (whose it is could not be read (PermissionError)).", out)
                     self.assertIn(f"  {u}: whose it is could not be read (PermissionError)\n", out)
                     self.assertTrue(out.rstrip("\n").split("\n")[-2].startswith("The copies are deleted"), out)
 
@@ -20324,6 +20325,66 @@ class G6Words(unittest.TestCase):
                                          "systemd_not_now", "<in_it>"},
                          set(),
                          "a stop line is built from something this test does not check")
+
+    def test_G6_71_what_a_second_way_back_does_not_take_on_is_not_called_the_persons(self):
+        """M370 (G6.71; seen 2026-12-22 in a test): setup --use-this-folder sets the record it could not read aside under a
+        name of its own. With the new record lost as well, a second one listed that file under "they stay where they are, as
+        yours", and the skill had made it. A name is no proof of who made a file, so it is still not taken on: it is
+        listed, whole, with what the record can show and no word on whose it is. Nor is it written over by one that is set
+        aside in the same second."""
+        from unittest import mock
+        with World(self) as w:
+            p, h = w.p, w.home
+            made = os.path.join(p["data"], mirror.MADE_RECORD)
+            aside = lambda: sorted(x for x in os.listdir(p["data"]) if x.startswith(mirror.MADE_RECORD + "."))
+            with open(made, "wb") as f:
+                f.write(b"{cut")
+            rc, out = h.setup("--use-this-folder")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("\nNot taken (0): none.\n", out)
+            first, = aside()
+            with open(made, "wb") as f:
+                f.write(b"{cut again")
+            at, stamp = first.rsplit("-", 1)[1], time.strftime      # in the same second as the first
+            with mock.patch.object(mirror.time, "strftime", lambda form, *t: at if form == "%Y%m%dT%H%M%SZ" else stamp(form, *t)):
+                rc, out = h.setup("--use-this-folder")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(aside(), [first, first + "-2"])
+            self.assertEqual(fread_bytes(os.path.join(p["data"], first + "-2")), b"{cut again")
+            self.assertIn("\nNot taken (1): they stay where they are (nothing here shows that the skill made them):\n"
+                          f"  {os.path.join(p['data'], first)}\n", out)
+            self.assertNotIn("as yours", out)
+            self.assertEqual(fread_bytes(os.path.join(p["data"], first)), b"{cut")
+            self.assertNotIn(os.path.join(p["data"], first), mirror.read_made(p)[0])
+            # a backup is named by the second too: a second one in that second is refused, and says to wait (one project is
+            # copied first: a backup of a mirror that never held one ends in an error in this release, row M97)
+            w.gh.add_repo("someone", "a")
+            w.gh.commit("someone/a", {"f": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            bk = tempfile.mkdtemp(prefix="wsm-bk-")
+            TEMPS.append(bk)
+            with mock.patch.object(mirror.time, "strftime", lambda form, *t: at if form == "%Y%m%dT%H%M%SZ" else stamp(form, *t)):
+                self.assertEqual(quiet(mirror.main, ["backup", bk])[0], 0)
+                one, = os.listdir(bk)
+                was = fread_bytes(os.path.join(bk, one))
+                rc, out = quiet(mirror.main, ["backup", bk])
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"\nNo backup was made: {bk} holds one made in this same second, and none is written over. Wait a "
+                          "second, then run backup again. Keep every older backup.\n", out)
+            self.assertEqual((os.listdir(bk), fread_bytes(os.path.join(bk, one))), ([one], was))
+            rc, out = quiet(mirror.main, ["backup", os.path.join(bk, one)])       # a file at the folder's place is not that
+            self.assertEqual(rc, 1, out)
+            self.assertIn("could not be written to: the system said: File exists.", out)
+            # uninstall, by the record as it stands now, says the same of it, and no more
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn("\nLeft where they are (nothing here shows that the skill made them):\n"
+                          f"  {os.path.join(p['data'], first)}", out)
+            self.assertNotIn("(yours", out)
+            self.assertEqual(fread_bytes(os.path.join(p["data"], first)), b"{cut")
+
+
 
 class Invariants(unittest.TestCase):
     def test_INV6_standard_library_only_and_no_other_network(self):

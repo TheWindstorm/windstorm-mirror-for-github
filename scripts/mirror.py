@@ -613,7 +613,11 @@ def take_folder_on(p, lost, rec):
     with made_lock(p):
         aside = None
         if os.path.lexists(f):
-            aside = f + ".could-not-be-read-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            name = aside = f + ".could-not-be-read-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            n = 1
+            while os.path.lexists(aside):           # M370: two runs in one second, one after the other (made_lock)
+                n += 1
+                aside = f"{name}-{n}"
             os.rename(f, aside)
             rec[aside] = "set-aside record"
         _made_start["use"] = True
@@ -628,7 +632,8 @@ def take_folder_on(p, lost, rec):
     for k in took:
         say(f"  {k}" + (" (the forge's own folder, with the copies)" if rec[k] == "tree:forge" else
                         " (a cache of one copy)" if rec[k] == "tree:git" else ""))
-    say(f"Not taken ({len(left)}): " + ("none." if not left else "they stay where they are, as yours:"))
+    say(f"Not taken ({len(left)}): " + ("none." if not left else "they stay where they are (nothing here "
+                                                               "shows that the skill made them):"))
     for k in left:
         say(f"  {k}")
 
@@ -7723,6 +7728,9 @@ def make_backup(p, st, folder):
 def not_written(e, folder, need=0):
     """M282: what a backup that could not be written says: why, the room it needs where that is known, the step."""
     shown, note = shown_one(folder)
+    if e.errno == errno.EEXIST and os.path.dirname(e.filename or "") == folder:      # M370: a backup's name goes by the second
+        return (f"No backup was made: {shown}{note} holds one made in this same second, and none is written over. Wait a "
+                "second, then run backup again. Keep every older backup.")
     if e.errno in (errno.ENOSPC, errno.EDQUOT):
         why = disk_full_why(e)
         step = (f"Make at least {need // 1048576 + 1} MB free there, then run backup again." if need else
@@ -9047,7 +9055,7 @@ def cmd_uninstall(args):
         owners.update(theirs)
         if theirs:
             names, changed = named_ten(theirs)
-            say(f"Not the skill's, so it stays where it is, with the folders above it: {names}"
+            say(f"Left where they are, with the folders above them (nothing here shows that the skill made them): {names}"
                 + (f"; {SHOWN_CHANGED}." if changed else "."))
         made = upgrade_backups(p)
         say((f"To delete the folder of copies ({n} copies, {p['data']}), type the number of copies it holds. Every copy "
@@ -9943,7 +9951,7 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
     # read as not the skill's before the removal and is not there now is not said to be left where it is
     foreign = [x for x in foreign if os.path.lexists(x)]
     if foreign:
-        say("Not the skill's, so left where they are (yours, or put there since setup):")
+        say("Left where they are (nothing here shows that the skill made them):")
         owners = owners or {}              # M180: whose, from the read made before the removal; never read here
         for x in foreign[:10]:             # M179: a name somebody else chose, through the tool's own name display
             say(f"  {shown_as_is(x)}" + (f": {whose_words(owners[x])}" if x in owners else ""))

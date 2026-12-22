@@ -5035,6 +5035,23 @@
    "seen": "2026-12-20, in the suite's own run on a busy computer: setup's own first check was handed a port that another program of the same account (an Android emulator) held at ::1, and stopped with 'who holds the forge's port 127.0.0.1:<port> cannot be read on this computer (a listener of setup's own was not named as its own) ... Setup made nothing.', words for a computer that can never give that read. Read in the code of 0.1.0 to 0.1.4: on Linux and on a Mac, setup's first check, and the read of who holds the forge's port that every command makes before it sends anything to the forge, count every listener on the port number, whatever its address; so a program of the person's own at ::1 or at a network address on the forge's port number makes sync, status and restore say that another program holds the forge's port, and send nothing. On Windows (not released) the read is the same, read in its code. It fails closed: nothing is sent to the wrong place. By the maintainer's word of 2026-12-20 it does not hold 0.1.4; its cure is due within 7 days of 0.1.4's tag, by 2027-01-01: in 0.1.4.1, or in 0.1.5 if that is tagged first; 0.1.4's release page names it, with what to do.",
    "promise": "Setup's own first check, and the read every command makes of who holds the forge's port, count only the listeners that may take the connections the skill makes to 127.0.0.1:<port>: one at that address or at 0.0.0.0, and an IPv6 one at the wildcard or at ::ffff:127.0.0.1, counted whatever its V6ONLY, which this computer's tables do not show. A program listening on the same port number at another address (::1, a network address) neither stops setup in the words of a computer that can never be read, nor makes the forge read as held by another program, and is sent nothing.",
    "proof_owed": "setup and sync on a real computer beside a program of the person's own at ::1 on the forge's port number"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G6_71_what_a_second_way_back_does_not_take_on_is_not_called_the_persons",
+   "stand_in": "the service manager (the suite's stand-in); Gitea is the real pinned program",
+   "moved_why": "",
+   "id": "M370",
+   "codon": "G6.71",
+   "seen": "2026-12-22, in a run of the suite's harness on Linux: with the record of what the skill made lost a second time, setup --use-this-folder listed the record it had itself set aside the first time under \"Not taken (1): they stay where they are, as yours\". The skill had made that file. The released 0.1.3 has the same line. Two such runs within one second gave the second record the first one's name, and it took its place: the first was gone. Uninstall's list said \"yours, or put there since setup\" of such a file. Its other list began \"Not the skill's, so it stays where it is\", also for a file whose owner could not be read. A second backup within one second was refused with \"a file of that name is there already\", and no word on what to do (seen the same day in a whole run of the suite). Two runs at the very same moment are kept apart by the lock on the record, held from the choice of the name to the end of the write.",
+   "promise": "In what setup --use-this-folder does not take on, and in what uninstall leaves where it is, nothing is called the person's: each list says that nothing there shows that the skill made it. A record that an earlier setup --use-this-folder set aside is listed so too, and stays as it is; it is never taken on by its name, nor written over by a record set aside in the same second. A backup made in the same second as another is refused, and says to wait a second and run it again.",
+   "proof_owed": "on a real computer, on a mirror whose record was lost twice: setup --use-this-folder twice, then uninstall"
   }
  ],
  "declined": []
