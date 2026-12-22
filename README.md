@@ -376,7 +376,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     2026-11-27, with a stand-in for GitHub and the tool of 0.1.0's branch that day, on a disk made to ignore upper and
     lower case: the project with the case pair was named and its copy was not moved. On a Mac it is not seen by us: before
     this guard, the case pair gave a copy there called whole that held Feature at feature's commit and no feature
-    (2026-11-24, macOS 27.2.1, with a stand-in for GitHub). Not seen with GitHub itself.
+    (2026-11-24, macOS 27.2.1, on a Mac that carries Apple's developer tools, in the test account above that is not an
+    administrator, with a stand-in for GitHub). Not seen with GitHub itself.
     Not changed yet: it waits for a report from a person who meets it;
   - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first sync
     after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with exit 1
