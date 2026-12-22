@@ -5072,7 +5072,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "Seen 2026-12-22 on a Mac (macOS 27.2.1, arm64, Python 3.9.6), the code at b3b00bb70c2e23f88bb3fe345d8cd97972e7d6f4 (mirror.py sha256 b5ed8c9be4b698cb): both steps as the tool's own functions print them for a real refusal, fed whole, from chmod on, to an interactive zsh and to an interactive bash 3.2. In all four the folder went from mode 500 to 700, the tool's own file kept 600, and the shell answered the line that follows with \"command not found: Then\" and ran nothing. The words of 0.1.4, in the same run, left the folder at 500 and gave the tool's file 700, four of four (log sha256 d827ccacb8aac4c3). Not typed into Terminal's own line editor.",
+   "proven": "Seen 2026-12-22 on a Mac (macOS 27.2.1, arm64, Python 3.9.6), the code at b3b00bb70c2e23f88bb3fe345d8cd97972e7d6f4 (mirror.py sha256 b5ed8c9be4b698cb): both steps as the tool's own functions print them for a real refusal, fed whole, from chmod on, to an interactive zsh and to an interactive bash 3.2. In all four the folder went from mode 500 to 700, the tool's own file kept 600, and the line that follows ran nothing (zsh: \"command not found: Then\"; bash: \"Then: command not found\"). The words of 0.1.4, in the same run, left the folder at 500 and gave the tool's file 700, four of four (log sha256 d827ccacb8aac4c3). Not typed into Terminal's own line editor.",
    "moved_by_person": "",
    "exception": "",
    "issue": "",
