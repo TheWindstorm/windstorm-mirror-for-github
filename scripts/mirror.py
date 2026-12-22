@@ -199,6 +199,15 @@ def load_json(path, default):
         return default
 
 
+class Unsaved(OSError):
+    """M377 (G6.74): the state was not saved: the file there could not be read (it is never written over then), or another
+    command of the mirror held the record for the whole wait. `path` and `said` as KeptUnread has them."""
+
+    def __init__(self, path, said, held=False):
+        super().__init__(f"{path} {said}")
+        self.path, self.said, self.held = path, said, held
+
+
 class KeptUnread(Exception):
     """A file the tool keeps that is there and could not be read (its third answer): the command stops before it
     changes anything, naming the file, where the read stopped, and one step a person can take."""
@@ -681,6 +690,20 @@ def write_made(p, rec):
 
 
 _made_held = [0]
+RECORD_WAIT = 60        # seconds a command waits for another's write of the record: a write takes thousandths of one
+
+
+def flock_within(fd, p, seconds):
+    """Three answers: held; Unsaved once the wait is over; or the system's own refusal (a disk that knows no locks)."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                raise Unsaved(p["data"], f"is where another command of the mirror has been writing its record for {seconds} "
+                                         "seconds", held=True) from None
+        time.sleep(0.01)
 
 
 @contextlib.contextmanager
@@ -707,7 +730,7 @@ def made_lock(p, make=True):
         yield
         return
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        flock_within(fd, p, RECORD_WAIT)
         _made_held[0] = 1
         try:
             yield
@@ -5106,19 +5129,28 @@ def door_stopped(p, e):
 def save_state(p, st):
     """The record, whole and in one rename. M377 (G6.74): a run that read it (load_state) writes the entries it changed
     itself and leaves every other as the file has it now: setup and setup --from hold no lock while they wait for the
-    forge, and a sync that ended in that time had its whole record written over by theirs. A state that is gone by now,
-    or one a run made itself, is written as it is. What the run holds in memory stays the same objects."""
-    whole = st
-    if isinstance(st, State) and os.path.lexists(p["state"]):
-        whole = load_kept(p["state"], state_wrong)
-        for k in set(st) | set(st.was):
-            if k not in st:
-                whole.pop(k, None)
-            elif json.dumps(st[k], sort_keys=True) != st.was.get(k):
-                whole[k] = st[k]
-    write_file(p["state"], json.dumps(whole, indent=1) + "\n", 0o600)
-    if isinstance(st, State):
-        st.noted()
+    forge, and a sync that ended in that time had its whole record written over by theirs. The read, the join and the
+    rename are one step under the record's own short lock (made_lock). A state that is gone by now, or one a run made
+    itself, is written as it is; one that can no longer be read is left alone (Unsaved). What the run holds in memory
+    stays the same objects."""
+    mine = {k: json.dumps(v, sort_keys=True) for k, v in st.items()} if isinstance(st, State) else None
+    with made_lock(p):
+        whole = st
+        if os.path.lexists(p["state"]):
+            try:
+                there = load_kept(p["state"], state_wrong)
+            except KeptUnread as e:
+                raise Unsaved(e.path, e.said) from None
+            if mine is not None:
+                whole = there
+                for k in set(mine) | set(st.was):
+                    if k not in mine:
+                        whole.pop(k, None)
+                    elif mine[k] != st.was.get(k):
+                        whole[k] = st[k]
+        write_file(p["state"], json.dumps(whole, indent=1) + "\n", 0o600)
+    if mine is not None:
+        st.was = mine
 
 
 def state_kept(p, st):
@@ -5133,6 +5165,8 @@ def state_kept(p, st):
 
 def unsaved_words(p, e):
     """M283: the one line for a write in the skill's data folder that the system refused."""
+    if isinstance(e, Unsaved):
+        return f"what this command read or did was not written: {e.path} {e.said}. The one next step: {unsaved_step(p, e)}"
     shown, note = shown_one(p["data"])
     if e.errno in (errno.ENOSPC, errno.EDQUOT):
         return (f"{disk_full_why(e)}, so nothing could be written in {shown}{note}: until there is room, no sync and "
@@ -5142,37 +5176,34 @@ def unsaved_words(p, e):
             "one next step: make that folder one this account can write to, then run status again")
 
 
-def lock_there(p):
-    return os.path.lexists(os.path.join(p["data"], "sync.lock"))
+def unsaved_step(p, e):
+    return ("wait a minute, then run the same command again; if it says so again, status names a sync that runs"
+            if e.held else kept_step(p, e))
 
 
 def status_kept(p, st, was):
     """M377 (G6.74; seen 2026-12-22: a status that ran while a sync ended wrote back the state it had read at its start,
     and the sync's own record was gone). status keeps one thing of its own, what it asked about a newer release, and
-    only when it asked (`was`: what stood there before). It is written under the sync's lock, into the state read again
-    then; where another command holds the lock, or the state is gone, nothing is kept and the question is asked again
-    another time. Else only whether the folder takes a file is tried (M283), with one that is taken away at once.
+    only when it asked (`was`: what stood there before), in the state as it stands then; where that is gone, nothing is
+    kept. Else only whether the folder takes a file is tried (M283), with one that is taken away at once. Both under
+    the record's own short lock, which an uninstall holds while it takes the folder away: it is not made again.
     '' or the one line that says why nothing could be written."""
-    if not os.path.isdir(p["data"]):    # an uninstall took it away meanwhile: it is not made again
-        return ""
+    probe = f"{p['state']}.{os.getpid()}.tmp"
     try:
-        got = st.get("release_check")
-        if got != was and not lock_there(p):
-            ok, _ = take_lock(p)
-            if ok:
-                try:
-                    now = load_state(p)
-                    if now:
-                        save_state(p, dict(now, release_check=got))
-                        return ""
-                finally:
-                    drop_lock(p)
-        probe = f"{p['state']}.{os.getpid()}.tmp"
-        try:
-            put_whole(probe, "\n", 0o600)
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(probe)
+        with made_lock(p, make=False):
+            if not os.path.lexists(p["state"]):
+                return ""
+            got = st.get("release_check")
+            if got != was:
+                now = load_state(p)
+                now["release_check"] = got
+                save_state(p, now)
+                return ""
+            try:
+                put_whole(probe, "\n", 0o600)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(probe)
         return ""
     except KeptUnread:                  # changed since this command read it: said by the next one
         return ""
@@ -6484,18 +6515,14 @@ def gh_public(path, accept="application/vnd.github+json"):
         return 0, b""
 
 
-def release_check(st, force=False, busy=False):
-    """G6.6: once a day, one call with no key for this skill's latest release. Returns lines to show. `busy` (M377): the
-    sync's lock is there, so the answer could not be kept, and is not asked for."""
+def release_check(st, force=False):
+    """G6.6: once a day, one call with no key for this skill's latest release. Returns lines to show."""
     rc = st.get("release_check") or {}
     due = force or time.time() - epoch_of(rc.get("at")) >= 86400
     if due and not force and epoch_of(st.get("github_wait_until")) > time.time():
         # G4.8 (M25): while GitHub's allowance waits for its reset, nothing at all is asked of GitHub, not even this
         # read with no key (a real machine saw status make it during the wait).
         return ["newer release: not asked while the sync waits for GitHub's reset; it is asked after it"]
-    if due and busy and not force:
-        return ["newer release: not asked while the sync's lock is there (a sync or another command of the mirror runs); "
-                "it is asked after it"]
     if due:
         try:
             code, raw = gh_public(f"/repos/{SKILL_REPO}/releases/latest")
@@ -7288,7 +7315,7 @@ def cmd_status(args):
         problems.append(f"something shaped like a key, or a key itself, is in {f}")
     phase("key scan")
     asked = st.get("release_check")
-    rel = release_check(st, force=getattr(args, "check_release", False), busy=lock_there(p))
+    rel = release_check(st, force=getattr(args, "check_release", False))
     phase("release asked")
     unsaved = status_kept(p, st, asked)                     # M283: what status read is said all the same
     if unsaved:
@@ -9824,7 +9851,9 @@ def remove_made(p, targets, removed, failed=None, keep=()):
             continue
         try:
             if kind == "file" and (os.path.isfile(k) or os.path.islink(k)):
-                os.remove(k)
+                # M377: a status that is just writing its own line in the state ends first, and never makes it again
+                with made_lock(p, make=False) if k == os.path.abspath(p["state"]) else contextlib.nullcontext():
+                    os.remove(k)
                 removed.append(k)
             elif kind.startswith("tree:") and os.path.isdir(k) and not os.path.islink(k):
                 allowed = FORGE_NAMES if kind == "tree:forge" else GIT_NAMES if kind == "tree:git" else None
@@ -10282,6 +10311,10 @@ def main(argv=None):
         return a.fn(a)
     except DoorShut as e:
         say(str(e))
+        return 1
+    except Unsaved as e:             # M377: in the middle of a command, so never "nothing was changed"
+        say(f"Stopped: {e.path} {e.said}, so {a.cmd} did not go to its end, and what it had done by then is not in the "
+            f"skill's record. That file was left as it is. The one next step: {unsaved_step(paths(), e)}.")
         return 1
     except OSError as e:             # M283: a full disk, wherever a command met it, ends in words, not in a raw error
         if e.errno not in (errno.ENOSPC, errno.EDQUOT):

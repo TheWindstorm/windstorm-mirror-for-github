@@ -10602,7 +10602,7 @@ class G6(unittest.TestCase):
         read at its start back over the one the sync had just written, so the sync's record was gone. Here another
         command writes the state in the middle of status, and all of it stands afterwards: a sync's record, a go given
         meanwhile, the end of an upgrade's mark, and a state an uninstall took away stays away. What status asked
-        about a newer release is kept beside it; while the lock is there GitHub is not asked, and the lock stays."""
+        about a newer release is kept beside it, also while a sync holds its lock, which status never takes."""
         from unittest import mock
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
@@ -10652,21 +10652,13 @@ class G6(unittest.TestCase):
                         self.assertEqual(was is None, due)
                         self.assertFalse(os.path.lexists(lock))
                         write(gitea=kept.get("gitea"))
-            with self.subTest(world="another command holds the lock from the middle of status on"):
+            with self.subTest(world="another command holds the sync's lock from the middle of status on"):
                 write(release_check=None)
-
-                def hold():
-                    mirror.write_file(lock, str(os.getppid()))
-                asked = len(w.gh.log)
-                out, stood, end = status(hold)
-                self.assertEqual(end, stood)
-                self.assertIn("newer release: not asked while the sync's lock is there", out)
-                self.assertEqual(len(w.gh.log), asked, "GitHub was asked for an answer that could not be kept")
-                self.assertTrue(os.path.lexists(lock), "status took another command's lock away")
-                out, stood, end = status(lambda: None, "--check-release")
+                out, stood, end = status(lambda: mirror.write_file(lock, str(os.getppid())))
                 self.assertIn("newer release: none", out)
+                self.assertTrue(end.pop("release_check"), out)
                 self.assertEqual(end, stood)
-                self.assertTrue(os.path.lexists(lock))
+                self.assertTrue(os.path.lexists(lock), "status took another command's lock away")
                 os.remove(lock)
             with self.subTest(world="the state went away meanwhile"):
                 kept = fread_bytes(p["state"])
@@ -17003,9 +16995,88 @@ class G9(unittest.TestCase):
             self.assertEqual(mirror.load_json(p["state"], None), dict(a))
             with open(p["state"], "w", encoding="utf-8") as f:
                 f.write("{")
-            self.assertRaises(mirror.KeptUnread, mirror.save_state, p, a)
+            self.assertRaises(mirror.Unsaved, mirror.save_state, p, a)
             self.assertEqual(fread(p["state"]), "{")
             self.assertTrue(h.tmp)
+
+    def test_G6_74_two_commands_that_save_at_once_lose_nothing_and_a_wait_has_its_end(self):
+        """M377: the read, the join and the rename of a save are one step. Two processes save the same record at once, 150
+        times each, one of them without the sync's lock, and every entry of both stands at the end. A command that
+        holds the record and never lets go is waited for up to the limit; then the save says so and writes nothing."""
+        with Home() as h:
+            p = mirror.paths()
+            os.makedirs(p["data"])
+            mirror.save_state(p, {"port": 1})
+            code = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('m', sys.argv[1]); "
+                    "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); p = m.paths(); print('up', flush=True); "
+                    "sys.stdin.readline()\nfor i in range(150):\n    st = m.load_state(p); st[sys.argv[2] + str(i)] = i; m.save_state(p, st)")
+            runs = [subprocess.Popen([sys.executable, "-c", code, SCRIPT, x], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                    for x in "ab"]
+            try:
+                for r in runs:
+                    self.assertEqual(r.stdout.readline().strip(), b"up")
+                for r in runs:
+                    r.stdin.write(b"\n")
+                    r.stdin.flush()
+                self.assertEqual([r.wait(timeout=90) for r in runs], [0, 0])
+            finally:
+                for r in runs:
+                    r.kill()
+                    r.wait()
+                    r.stdin.close()
+                    r.stdout.close()
+            st = mirror.load_state(p)
+            self.assertEqual(len([k for k in st if k[0] in "ab"]), 300)
+            wait, mirror.RECORD_WAIT = mirror.RECORD_WAIT, 0.3
+            self.addCleanup(setattr, mirror, "RECORD_WAIT", wait)
+            hold = ("import fcntl, os, sys; fcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX); "
+                    "print('held', flush=True); sys.stdin.readline()")
+            r = subprocess.Popen([sys.executable, "-c", hold, p["data"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            try:
+                self.assertEqual(r.stdout.readline().strip(), b"held")
+                was, st["port"] = fread(p["state"]), 2
+                with self.assertRaises(mirror.Unsaved) as got:
+                    mirror.save_state(p, st)
+                self.assertTrue(got.exception.held)
+                self.assertIn("another command of the mirror has been writing its record for 0.3 seconds", mirror.state_kept(p, st))
+                self.assertEqual(fread(p["state"]), was)
+            finally:
+                r.stdin.close()
+                r.wait(timeout=20)
+                r.stdout.close()
+            mirror.save_state(p, st)
+            self.assertEqual(mirror.load_state(p)["port"], 2)
+            self.assertTrue(h.tmp)
+
+    def test_G6_74_a_record_damaged_in_the_middle_of_a_command_is_left_alone_and_named(self):
+        """M377: the state is damaged in the middle of a sync, after a copy was made. No traceback; the damaged file stays
+        as it is; the words name it and the one step, and never say that nothing was changed."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit("someone/" + n, {"a": b"1"})
+            w.key_set()
+            p, real, seen = w.p, mirror.copy_one, []
+            self.addCleanup(setattr, mirror, "copy_one", real)
+            self.assertEqual(w.sync("--announce")[0], 0)
+            self.assertEqual(w.go()[0], 0)
+
+            def copy_one(*a, **k):
+                got = real(*a, **k)
+                if not seen:
+                    seen.append(got)
+                    with open(p["state"], "w", encoding="utf-8") as f:
+                        f.write('{"port": ')
+                return got
+            mirror.copy_one = copy_one
+            rc, out = w.sync()
+            self.assertEqual((len(seen), rc), (1, 1), out)
+            self.assertIn(f"Stopped: {p['state']} could not be read", out)
+            self.assertIn("so sync did not go to its end, and what it had done by then is not in the skill's record. That "
+                          "file was left as it is. The one next step: move that file out of", out)
+            self.assertNotIn("nothing was copied", out)
+            self.assertEqual(fread(p["state"]), '{"port": ')
+            self.assertFalse(os.path.lexists(os.path.join(p["data"], "sync.lock")))
 
     def test_G6_74_every_function_that_writes_the_state_holds_the_lock_or_is_named(self):
         """M377: the next writer of the state cannot slip in. Read from the tool's own code: each function that saves the
