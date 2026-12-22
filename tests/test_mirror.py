@@ -16970,6 +16970,9 @@ class G9(unittest.TestCase):
             mirror.install_timer = timer
             self.addCleanup(setattr, mirror, "install_timer", real)
             before = mirror.load_json(p["state"], None)
+            for k in ("last_sync", "github_list"):          # else the two syncs can fall into one second and read the same
+                before[k]["at"] = "2026-12-01T00:00:00Z"
+            mirror.write_file(p["state"], json.dumps(before), 0o600)
             self.assertEqual(w.home.setup("--no-linger")[0], 0)
             self.assertEqual(ran[0][0], 0, ran[0][1])
             end = mirror.load_json(p["state"], None)
@@ -20627,7 +20630,7 @@ class G6Words(unittest.TestCase):
                     built |= mine
                     if mine & {"git_missing_sentence", "check_key", "LINGER_CHOICE", "linger_choice", "<far>",
                                "HardStop", "<other>", "<over>", "<cut>", "set_up_first", "<away>", "not_written",
-                               "full_stop_words",
+                               "full_stop_words", "unsaved_step",
                                "door_line", "<bus>", "<old_copy>", "systemd_not_now", "<in_it>"}:
                         continue                              # checked below, where the words are built
                     if not self.NEXT.search(words(arg)):
@@ -20643,6 +20646,10 @@ class G6Words(unittest.TestCase):
         self.assertTrue(self.NEXT.search(mirror.LINGER_CHOICE))
         with Home():                                    # M246: the question with its two lines, as setup says it
             self.assertTrue(self.NEXT.search(mirror.linger_choice(mirror.paths())))
+        with Home():                                    # M377: the record another command holds, and one that is damaged
+            p = mirror.paths()
+            for held in (True, False):
+                self.assertTrue(self.NEXT.search(mirror.unsaved_step(p, mirror.Unsaved(p["state"], "could not be read", held))))
         with Home():                                    # M280: no mark; then the file there, gone, and not kept
             p = mirror.paths()
             for mark in (None, {"path": os.path.abspath(__file__)}, {"path": os.path.abspath(__file__) + ".gone"}, {}):
@@ -20699,7 +20706,7 @@ class G6Words(unittest.TestCase):
                 "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
-        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
+        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "<in_it>"},
