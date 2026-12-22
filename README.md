@@ -280,7 +280,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - a cut road, a stopped forge and a slowed road, with nothing changed;
   - a rename on GitHub and back, and a deleted branch kept under `kept/`;
   - one small git lfs object, copied whole once git lfs was installed (larger ones not seen);
-  - a restore onto a second computer.
+  - `setup --from`, from a backup file, into a second account or a second folder of the same computer; onto a second
+    computer: not seen by us;
+  - Gitea's own backup, put back by hand on a second Linux computer (not by this skill).
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
   3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 287 tests in each run. These runs use a stand-in for
@@ -377,10 +379,11 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     text, two branches or two tags whose names differ only in upper and lower case (Feature and feature), or two that
     differ only in how an accented letter is written. A Mac's disk keeps each such pair as one file, or cannot keep
     the name at all. Each sync and `status` name that project as a problem, with the names that differ or with git's
-    own words; its copy stays as it was; the other projects are copied. Seen with a stand-in for GitHub on macOS
-    27.2.1, on a Mac that carries Apple's developer tools (its git 2.54.0), in the test account above that is not an
-    administrator and is logged in at that Mac's screen, here reached over ssh (before this release's guard, the case
-    pair gave a copy called whole that held Feature at feature's commit and no feature); not seen with GitHub itself.
+    own words; its copy stays as it was; the other projects are copied. Seen on Linux on
+    2026-11-27, with a stand-in for GitHub and the tool of 0.1.0's branch that day, on a disk made to ignore upper and
+    lower case: the project with the case pair was named and its copy was not moved. On a Mac it is not seen by us: before
+    this guard, the case pair gave a copy there called whole that held Feature at feature's commit and no feature
+    (2026-11-24, macOS 27.2.1, with a stand-in for GitHub). Not seen with GitHub itself.
     Not changed yet: it waits for a report from a person who meets it;
   - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first sync
     after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with exit 1
