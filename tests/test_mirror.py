@@ -1235,10 +1235,21 @@ class Home:
             f.write("made by tests/test_mirror.py for one test\n")
         mirror.run = self.fake_run
         self.saved_wait, mirror.SETUP_WAIT = mirror.SETUP_WAIT, 0     # no forge follows a stand-in service start
+        real = self.saved_fetch = mirror.fetch_forge
+
+        def fetch_forge(p, base=None, *a, **k):
+            # 2026-12-22: setup again after an uninstall fetched Gitea's own 120 MB file from its site, in a suite: green on
+            # a fast line, minutes long on a slow one. In a home of a test's own the forge is placed, or a site stood in.
+            there = os.path.exists(p["bin"]) and mirror.sha256_of(p["bin"]) == mirror.pin_for_this_system()[1]
+            if base is None and not there and p["bin"].startswith(self.tmp + os.sep):
+                raise AssertionError("this test would fetch the real Gitea from its own site: place_gitea() goes first")
+            return real(p, base, *a, **k)
+        mirror.fetch_forge = fetch_forge
         return self
 
     def __exit__(self, *a):
         mirror.SETUP_WAIT = self.saved_wait
+        mirror.fetch_forge = self.saved_fetch
         for pr in self.procs:
             if pr.poll() is None:
                 pr.terminate()
@@ -16921,6 +16932,7 @@ class G9(unittest.TestCase):
             with self.subTest(command="uninstall"):
                 same(across(p, lambda: quiet(mirror.main, ["uninstall"])), "repos")
             with self.subTest(command="uninstall --delete-copies"):
+                w.home.place_gitea()                    # the uninstall above took it
                 self.assertEqual(w.home.setup()[0], 0)
 
                 def leave():
