@@ -14,7 +14,7 @@ through a chat app (OpenClaw, Hermes or another gateway): install nothing of it 
 for someone else.
 
 On Windows no part of the mirror works yet: every command says so in one line and makes nothing. Windows is planned
-for version 0.2.0, due Tuesday 2026-12-22.
+for version 0.2.0, not before Wednesday 2026-12-30.
 
 First, git: the words below have Claude Code copy this skill with git, and the plugin lines further down need it too.
 If this computer has no git, install it before anything else; that install is your own. On Windows: Git for Windows,
