@@ -5104,13 +5104,54 @@ def state_kept(p, st):
         save_state(p, st)
         return ""
     except OSError as e:
-        shown, note = shown_one(p["data"])
-        if e.errno in (errno.ENOSPC, errno.EDQUOT):
-            return (f"{disk_full_why(e)}, so nothing could be written in {shown}{note}: until there is room, no sync and "
-                    "no backup can run there, and the forge may not answer. The one next step: make room on that disk, "
-                    "then run status again")
-        return (f"what this command read could not be written in {shown}{note}: the system said: {e.strerror or e}. The "
-                "one next step: make that folder one this account can write to, then run status again")
+        return unsaved_words(p, e)
+
+
+def unsaved_words(p, e):
+    """M283: the one line for a write in the skill's data folder that the system refused."""
+    shown, note = shown_one(p["data"])
+    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        return (f"{disk_full_why(e)}, so nothing could be written in {shown}{note}: until there is room, no sync and "
+                "no backup can run there, and the forge may not answer. The one next step: make room on that disk, "
+                "then run status again")
+    return (f"what this command read could not be written in {shown}{note}: the system said: {e.strerror or e}. The "
+            "one next step: make that folder one this account can write to, then run status again")
+
+
+def lock_there(p):
+    return os.path.lexists(os.path.join(p["data"], "sync.lock"))
+
+
+def status_kept(p, st, was):
+    """M377 (G6.74; seen 2026-12-22: a status that ran while a sync ended wrote back the state it had read at its start,
+    and the sync's own record was gone). status keeps one thing of its own, what it asked about a newer release, and
+    only when it asked (`was`: what stood there before). It is written under the sync's lock, into the state read again
+    then; where another command holds the lock, or the state is gone, nothing is kept and the question is asked again
+    another time. Else only whether the folder takes a file is tried (M283), with one that is taken away at once.
+    '' or the one line that says why nothing could be written."""
+    try:
+        got = st.get("release_check")
+        if got != was and not lock_there(p):
+            ok, _ = take_lock(p)
+            if ok:
+                try:
+                    now = load_state(p)
+                    if now:
+                        save_state(p, dict(now, release_check=got))
+                        return ""
+                finally:
+                    drop_lock(p)
+        probe = f"{p['state']}.{os.getpid()}.tmp"
+        try:
+            put_whole(probe, "\n", 0o600)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(probe)
+        return ""
+    except KeptUnread:                  # changed since this command read it: said by the next one
+        return ""
+    except OSError as e:
+        return unsaved_words(p, e)
 
 
 def say_unsaved(line):
@@ -6417,14 +6458,18 @@ def gh_public(path, accept="application/vnd.github+json"):
         return 0, b""
 
 
-def release_check(st, force=False):
-    """G6.6: once a day, one call with no key for this skill's latest release. Returns lines to show."""
+def release_check(st, force=False, busy=False):
+    """G6.6: once a day, one call with no key for this skill's latest release. Returns lines to show. `busy` (M377): the
+    sync's lock is there, so the answer could not be kept, and is not asked for."""
     rc = st.get("release_check") or {}
     due = force or time.time() - epoch_of(rc.get("at")) >= 86400
     if due and not force and epoch_of(st.get("github_wait_until")) > time.time():
         # G4.8 (M25): while GitHub's allowance waits for its reset, nothing at all is asked of GitHub, not even this
         # read with no key (a real machine saw status make it during the wait).
         return ["newer release: not asked while the sync waits for GitHub's reset; it is asked after it"]
+    if due and busy and not force:
+        return ["newer release: not asked while the sync's lock is there (a sync or another command of the mirror runs); "
+                "it is asked after it"]
     if due:
         try:
             code, raw = gh_public(f"/repos/{SKILL_REPO}/releases/latest")
@@ -7216,9 +7261,10 @@ def cmd_status(args):
     for f in found:
         problems.append(f"something shaped like a key, or a key itself, is in {f}")
     phase("key scan")
-    rel = release_check(st, force=getattr(args, "check_release", False))
+    asked = st.get("release_check")
+    rel = release_check(st, force=getattr(args, "check_release", False), busy=lock_there(p))
     phase("release asked")
-    unsaved = state_kept(p, st)                     # M283: what status read is said all the same
+    unsaved = status_kept(p, st, asked)                     # M283: what status read is said all the same
     if unsaved:
         problems.insert(0, unsaved)
     if epoch_of(st.get("github_wait_until")) > time.time():

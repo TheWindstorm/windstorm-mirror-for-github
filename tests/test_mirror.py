@@ -10597,6 +10597,85 @@ class G6(unittest.TestCase):
             self.assertEqual((rc, len(lines)), (0, 1), lines)
             self.assertTrue(lines[0].startswith(f"{n}{mine}: the catalog could not be read at "), lines)
 
+    def test_G6_74_status_writes_back_nothing_it_did_not_ask_for_itself(self):
+        """M377 (seen 2026-12-22, a status that ran while the timer's sync ended): status wrote the whole state it had
+        read at its start back over the one the sync had just written, so the sync's record was gone. Here another
+        command writes the state in the middle of status, and all of it stands afterwards: a sync's record, a go given
+        meanwhile, the end of an upgrade's mark, and a state an uninstall took away stays away. What status asked
+        about a newer release is kept beside it; while the lock is there GitHub is not asked, and the lock stays."""
+        from unittest import mock
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p, scan = w.p, mirror.key_scan
+            w.gh.release = {"tag_name": "v" + mirror.VERSION, "body": ""}
+            lock = os.path.join(p["data"], "sync.lock")
+
+            def now():
+                return mirror.load_json(p["state"], None)
+
+            def status(meanwhile, *argv):
+                """status, with meanwhile() run in its middle; the state as it stood right after that, and at the end."""
+                stood = []
+
+                def scan_(*a):
+                    meanwhile()
+                    stood.append(now())
+                    return scan(*a)
+                with mock.patch.object(mirror, "key_scan", scan_):
+                    out = quiet(mirror.main, ["status", *argv])[1]
+                self.assertEqual(len(stood), 1, out)
+                return out, stood[0], now()
+
+            def sync():
+                w.gh.commit("someone/alpha", {"n": str(time.time()).encode()})
+                self.assertEqual(w.sync()[0], 0)
+
+            def write(**change):
+                st = {**now(), **change}
+                mirror.save_state(p, {k: v for k, v in st.items() if v is not None})
+            for due in (False, True):
+                for world, act in (("a sync ends", sync),
+                                   ("a go is given", lambda: write(person_go={"at": mirror.now_utc(), "list": ["someone/alpha"]})),
+                                   ("an upgrade ends", lambda: write(way_back=None, gitea="28.9.9"))):
+                    with self.subTest(world=world, release_check_due=due):
+                        kept = now()
+                        write(way_back=None, gitea=mirror.GITEA_VERSION, person_go=None,
+                              release_check=None if due else {"at": mirror.now_utc(), "tag": "v" + mirror.VERSION})
+                        out, stood, end = status(act)
+                        got = end.pop("release_check", None)
+                        was = stood.pop("release_check", None)
+                        self.assertEqual(end, stood, "status wrote back what it had read at its start")
+                        self.assertIsNotNone(got, out)
+                        self.assertEqual(was is None, due)
+                        self.assertFalse(os.path.lexists(lock))
+                        write(gitea=kept.get("gitea"))
+            with self.subTest(world="another command holds the lock from the middle of status on"):
+                write(release_check=None)
+
+                def hold():
+                    mirror.write_file(lock, str(os.getppid()))
+                asked = len(w.gh.log)
+                out, stood, end = status(hold)
+                self.assertEqual(end, stood)
+                self.assertIn("newer release: not asked while the sync's lock is there", out)
+                self.assertEqual(len(w.gh.log), asked, "GitHub was asked for an answer that could not be kept")
+                self.assertTrue(os.path.lexists(lock), "status took another command's lock away")
+                out, stood, end = status(lambda: None, "--check-release")
+                self.assertIn("newer release: none", out)
+                self.assertEqual(end, stood)
+                self.assertTrue(os.path.lexists(lock))
+                os.remove(lock)
+            with self.subTest(world="the state went away meanwhile"):
+                kept = fread_bytes(p["state"])
+                out, stood, end = status(lambda: os.remove(p["state"]), "--check-release")
+                self.assertFalse(os.path.lexists(p["state"]), "status made a state again that another command had taken away")
+                with open(p["state"], "wb") as f:
+                    f.write(kept)
+            self.assertEqual([x for x in os.listdir(p["data"]) if x.endswith(".tmp")], [])
+
     def test_G6_48_one_line_at_a_sessions_start_for_what_stands_wrong(self):
         """M272: what goes wrong in the background reaches a person who runs nothing: at most one line when a session
         starts, shown to the person and never handed to the model, from the files on this computer alone. The hook

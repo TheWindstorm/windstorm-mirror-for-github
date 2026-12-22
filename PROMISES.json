@@ -5052,6 +5052,23 @@
    "seen": "2026-12-22, in a run of the suite's harness on Linux: with the record of what the skill made lost a second time, setup --use-this-folder listed the record it had itself set aside the first time under \"Not taken (1): they stay where they are, as yours\". The skill had made that file. The released 0.1.3 has the same line. Two such runs within one second gave the second record the first one's name, and it took its place: the first was gone. Uninstall's list said \"yours, or put there since setup\" of such a file. Its other list began \"Not the skill's, so it stays where it is\", also for a file whose owner could not be read. A second backup within one second was refused with \"a file of that name is there already\", and no word on what to do (seen the same day in a whole run of the suite). Two runs at the very same moment are kept apart by the lock on the record, held from the choice of the name to the end of the write.",
    "promise": "In what setup --use-this-folder does not take on, and in what uninstall leaves where it is, nothing is called the person's: each list says that nothing there shows that the skill made it. A record that an earlier setup --use-this-folder set aside is listed so too, and stays as it is; it is never taken on by its name, nor written over by a record set aside in the same second. A backup made in the same second as another is refused, and says to wait a second and run it again.",
    "proof_owed": "on a real computer, on a mirror whose record was lost twice: setup --use-this-folder twice, then uninstall"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G6_74_status_writes_back_nothing_it_did_not_ask_for_itself",
+   "stand_in": "GitHub; the other command is run in the middle of status by the test",
+   "moved_why": "",
+   "id": "M377",
+   "codon": "G6.74",
+   "seen": "2026-12-22, once, on a computer in a long run (Linux, 0.1.4's line before its tag): status ran while the timer's sync ended. The sync's own log said it had ended well; the state file still named the sync before it as the last one, and status went on naming that one until the next sync. By the code: status read the whole state at its start and wrote all of it back near its end, at every run, without the lock every other command holds; so what any command wrote in between was gone: a go given meanwhile, the records of new copies, the end of an upgrade, or an uninstall's removal of the file. Only the sync's record was seen lost.",
+   "promise": "status writes nothing back that it did not ask for itself: only its daily answer about a newer release, only when it asked, under the lock every other command holds and into the state as it stands then. While that lock is there it asks GitHub nothing and says so. A state another command took away stays away.",
+   "proof_owed": "on a real computer: a status that runs while a sync by the timer ends, and the sync's own time stands in the state afterwards"
   }
  ],
  "declined": []
