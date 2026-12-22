@@ -1463,6 +1463,41 @@ class ServeFile:
         self.srv.server_close()
 
 
+@contextlib.contextmanager
+def cached_site():
+    """A local download site that gives the pinned Gitea the suite holds already, whole, for a home of its own whose
+    setup fetches it (from Gitea's own site that was minutes of the suite, on the road of the day). The checksum pin
+    is read as ever."""
+    g = real_gitea()
+    if not g:
+        yield
+        return
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            with open(g, "rb") as f:
+                self.send_response(200)
+                self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                self.end_headers()
+                shutil.copyfileobj(f, self.wfile)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    was = os.environ.get("WSM_GITEA_BASE")
+    os.environ["WSM_GITEA_BASE"] = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        yield
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        os.environ.pop("WSM_GITEA_BASE", None)
+        if was is not None:
+            os.environ["WSM_GITEA_BASE"] = was
+
+
 class SlowSite:
     """A local download site that sends its answer slowly (row M242): the headers at once, with the whole length
     (or none, when `length` is None), then one byte every `every` seconds, `count` bytes in all, so a download with
@@ -13278,9 +13313,13 @@ class G7(unittest.TestCase):
             self.assertEqual(argv(told[1]), ["uninstall"])
             rc, out = quiet(mirror.main, argv(told[1]))
             self.assertEqual((rc, read()), (0, was), out)
-            os.environ["WSM_HOME"] = os.path.join(w.home.tmp, "of its own")
+            os.environ["WSM_HOME"] = own = os.path.join(w.home.tmp, "of its own")
+            os.mkdir(own, 0o700)
+            with open(os.path.join(own, mirror.SUITE_MARKER), "w") as f:       # without it the site's address is not read
+                f.write("a home of the test suite's\n")
             try:
-                rc, out = restore_with_the_forge_answering(w.home, backup, argv(told[2]))
+                with cached_site():
+                    rc, out = restore_with_the_forge_answering(w.home, backup, argv(told[2]))
                 self.assertEqual(rc, 0, out)
                 self.assertIn("1 copies are back", out)
             finally:
