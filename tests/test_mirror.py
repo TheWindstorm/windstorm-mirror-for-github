@@ -18090,6 +18090,46 @@ class G9(unittest.TestCase):
             rc, out = delete("2\n")
             self.assertEqual((rc, os.path.exists(p["data"]), os.listdir(kept)), (0, False, ["letter"]), out)
 
+    def test_G9_37_what_lies_at_the_two_tops_stays_while_the_copies_go_and_the_readme_says_so(self):
+        """M301's other half (seen 2026-12-14 on a stock Ubuntu 24.04 guest): a folder of the person's at the top of the
+        forge's own folder, or at the top of the folder of copies, does not stop uninstall --delete-copies. The copies go
+        once their number is typed; that folder is kept and named. The README said "it changes nothing" for every place.
+        A file and a folder, in both places; then the README's words, in the three places that speak of it."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            p = w.p
+            mine = []
+            for top in (p["forge"], p["data"]):
+                os.makedirs(os.path.join(top, "my things"))
+                mine += [(os.path.join(top, "my things"), os.path.join(top, "my things", "letter")),
+                         (os.path.join(top, "letter.txt"),) * 2]
+            for _, f in mine:
+                with open(f, "w") as out:
+                    out.write("mine")
+            self.assertEqual(mirror.copies_on_disk(p), 2)
+            saved, sys.stdin = sys.stdin, AtTerminal("2\n")
+            try:
+                rc, out = quiet(mirror.main, ["uninstall", "--delete-copies"])
+            finally:
+                sys.stdin = saved
+            self.assertEqual((rc, mirror.copies_on_disk(p)), (0, 0), out)
+            self.assertIn("The copies are deleted: the 2 on the disk are gone.", out)
+            named = out.split("Not the skill's, so left where they are", 1)[1].split("\nFolders of the skill's", 1)[0]
+            for x, f in mine:
+                self.assertEqual(fread(f), "mine")
+                self.assertIn(f"\n  {x}", named)
+        flat = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        goes = "is the exception: it is kept and named, and the copies still go once you have typed their number."
+        for words in (f"A file or folder at the top of the forge's own folder {goes}",
+                      "A file or folder at the top of that folder, or at the top of the forge's own folder in it (`forge`), " + goes,
+                      "with a folder put at the top of the forge's own folder, or at the top of the folder of copies, the copies "
+                      "went once their number was typed, and that folder was kept and named (row M301;"):
+            self.assertEqual(flat.count(words), 1, words)
+
     def test_G9_34_uninstall_never_ends_in_a_traceback_on_a_folder_it_cannot_read(self):
         """M268 (seen 2026-12-13 in 0.1.1, with real folder modes: a traceback, once the service files were gone): one
         project's folder in the cache, which a program of the skill's wrote, is named with why while the leave goes on

@@ -134,8 +134,9 @@ away; not seen on a Mac.
   to its end for everything that is the skill's. The forge's own folder is another thing: `--delete-copies` deletes it
   whole. So it first looks there for what the mirror did not make, as far as it knows: a project you made in the forge
   yourself, or a file put there by hand. If it finds one, it changes nothing and names it with its path, and you move it
-  out first. What is put deeper, inside a copy's own folders, goes with that copy; inside a cache repository's own
-  folders (under `cache`), it goes with that repository, also at a plain uninstall. So keep nothing of your own in there.
+  out first. A file or folder at the top of the forge's own folder is the exception: it is kept and named, and the copies
+  still go once you have typed their number. What is put deeper, inside a copy's own folders, goes with that
+  copy; inside a cache repository's own folders (under `cache`), it goes with that repository, also at a plain uninstall. So keep nothing of your own in there.
   `upgrade-forge` looks at the top of the folder `upgrade-rollback` before it takes it: if something there is not what
   it put there, it names it with its path and keeps it, and the upgrade waits until you move it out. No folder is
   deleted while another folder or disk is mounted inside it; uninstall names the mounted one, with the command that
@@ -262,8 +263,9 @@ a copy, inside the forge's data folder, as the folder the copies lie in, and ins
 stopped, named the mounted folder and the command that takes it off, and the person's files were all there; run again
 once it was off, it went to its end (row M300; log sha256 1a6972bbd6eec2a7). With projects the person had made in the
 forge, and folders put there by hand: `uninstall --delete-copies` changed nothing and named each, and after the way out
-it gives the person's files were all there (row M301; logs sha256 0b8739d114a6031a and 0ff17108e8e1705c). `self-update`
-from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
+it gives the person's files were all there; with a folder put at the top of the forge's own folder, or at the top of the
+folder of copies, the copies went once their number was typed, and that folder was kept and named (row M301; logs sha256
+0b8739d114a6031a and 0ff17108e8e1705c). `self-update` from 0.1.1 to 0.1.2 was seen there the same day (log sha256 912ee35745cdef81).
 On 2026-12-16, there, with the tool of 0.1.3's line that day: where the forge's service could not start, setup said so in the service manager's own words, named what it left and the one next step, and ended 1, and so did the run after it (row M329; log sha256 a2143e0ec3240a1e). On a Mac this is read in the code, not yet seen (2026-12-16).
 Seen only in the test suite, on this computer and on GitHub's runners below: where git fails as a sync reads a project's
 names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
@@ -484,8 +486,9 @@ nothing more.
 after you type how many copies it holds. Every copy goes, with everything inside it, and the forge's own database with
 whatever was written in the forge, such as issues and notes, and what you added to a copy in the forge yourself. While a
 project you made in the forge is in there, or a file put there by hand, this command changes nothing and names it: move
-it out of that folder first. To open a project's folder, clone it with git into a new folder, and check that your files
-are in it.
+it out of that folder first. A file or folder at the top of that folder, or at the top of the forge's own folder in it
+(`forge`), is the exception: it is kept and named, and the copies still go once you have typed their number.
+To open a project's folder, clone it with git into a new folder, and check that your files are in it.
 
 The forge's own data stays in the folder of copies too, and uninstall names it in its kept line, with the folder's
 size: its database (`forge/data/gitea.db`), its settings file with Gitea's own secrets (`forge/custom/conf/app.ini`),
