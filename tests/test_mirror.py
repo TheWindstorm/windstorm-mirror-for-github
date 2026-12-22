@@ -18211,10 +18211,11 @@ class G9(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 named = [x for x in out.splitlines() if x.startswith(f"  {p['cache']}")]
                 found, _ = self.not_removed(out)
-                if flags:                   # where the delete of the copies stopped is said on the last line
+                if flags:                   # where the delete of the copies stopped is said on the last line but one; M378: what follows its command, on its own
                     self.assertEqual((named, found), ([], {}), out)
                     self.assertIn(f"Its removal stopped at {p['cache']}: it is yours, and its mode does not let you "
-                                  "(PermissionError). ", out.splitlines()[-1])
+                                  "(PermissionError). ", out.splitlines()[-2])
+                    self.assertTrue(out.splitlines()[-1].startswith("Then run the same command again: "), out)
                 else:
                     self.assertEqual((len(named), list(found)), (1, [p["cache"]]), out)
                     self.assertIn("it is yours, and its mode does not let you (PermissionError). The one next step: give it "
@@ -18641,7 +18642,8 @@ class G9(unittest.TestCase):
                 why = f"{repo}: it is yours, and its mode does not let you (PermissionError). "
                 self.assertEqual(rc, 1, out)
                 if flags:
-                    self.assertIn(f"Its removal stopped at {why}", out.splitlines()[-1])
+                    self.assertIn(f"Its removal stopped at {why}", out.splitlines()[-2])
+                    self.assertTrue(out.splitlines()[-1].startswith("Then run the same command again: "), out)       # M378
                 else:
                     self.assertEqual(self.not_removed(out)[0], {repo: f"Why: {why}The one next step: give it back its mode: "
                                                                       f"chmod u+rwx {shlex.quote(repo)}."}, out)
