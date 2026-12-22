@@ -5101,6 +5101,23 @@
    "seen": "2026-12-22, once, on a computer in a long run (Linux, 0.1.4's line before its tag): status ran while the timer's sync ended. The sync's own log said it had ended well; the state file still named the sync before it as the last one, and status went on naming that one until the next sync. By the code: status read the whole state at its start and wrote all of it back near its end, at every run, without the lock every other command holds; so what any command wrote in between was gone: a go given meanwhile, the records of new copies, the end of an upgrade, or an uninstall's removal of the file. Only the sync's record was seen lost. It put itself right about 15 minutes later, with the next sync. No copy was touched. Released versions up to 0.1.3 do the same. Read then in the code, not seen: setup and setup --from do it too, since both keep the state in memory while they wait for the forge, with the timer already on.",
    "promise": "status writes nothing back that it did not ask for itself: only its daily answer about a newer release, only when it asked, under the lock every other command holds and into the state as it stands then. While that lock is there it asks GitHub nothing and says so. A state another command took away stays away, and its folder too. Every other command saves only the entries it changed itself and leaves the rest as the file has them at that moment, so setup keeps what a sync wrote while it waited.",
    "proof_owed": "on a real computer: a status that runs while a sync by the timer ends, and the sync's own time stands in the state afterwards"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "none",
+   "moved_why": "",
+   "id": "M378",
+   "codon": "G6.75",
+   "seen": "2026-12-22, on a Mac (macOS 27.2.1, its own zsh and bash), with two printed steps typed whole against a folder and a file made for it: \"chmod u+rwx FOLDER, then run the same command again: python3 -I .../mirror.py uninstall\". The words behind the folder are more names for chmod, so the tool's own file went from mode 600 to 700, and the folder, whose name had a comma behind it, kept its mode. On Linux the same line ends with \"invalid option -- 'I'\" and changes nothing. The bits are the person's own, on their own file; no other account was let in, and nothing was lost. Released versions up to 0.1.4 print it at two places: a delete of the copies that a folder's mode stopped, and an upgrade that could not take its old kept copy away.",
+   "promise": "A step that ends in a chmod or chown ends its line there, and what to do next stands on a line of its own, so the line typed or pasted whole changes the mode of that one folder and of nothing else.",
+   "proof_owed": "on a Mac: the two lines as they are printed now, typed whole; the folder has its mode back and the tool's own file keeps its mode"
   }
  ],
  "declined": []

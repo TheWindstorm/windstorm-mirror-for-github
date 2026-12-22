@@ -448,6 +448,14 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     by a sync you run (both, and `status`, say that your go is waited for); after an `uninstall` that ends while
     `status` runs, one file, state.json, stands in the skill's folder again, and you may delete it; and `setup`, run
     again while a sync ends, does to that sync's record what `status` does. The cure is due in 0.1.5 (row M377);
+  - on a Mac, where the mode of a folder stops `uninstall --delete-copies` or `upgrade-forge`, the step is printed on
+    one line, "chmod u+rwx FOLDER, then run the same command again: python3 ..." (`upgrade-forge`: "chmod u+rwx FOLDER.
+    Then run upgrade-forge again: python3 ..."). Do not paste that line whole: the folder keeps its mode, and the
+    skill's own file, mirror.py, gets the new one in its place (your account may do more with it, no other account
+    is let in, and nothing is deleted). Type the chmod with the folder alone, without the comma or full stop behind it, press
+    Return, then type the second command, from python3 on; a step that begins with "sudo chown" the same way. Seen on
+    macOS 27.2.1, with the chmod line typed against a folder and a file made for it; on Linux that line pasted whole
+    ends with an error and changes nothing. Since 0.1.0. The cure is due in 0.1.5 (row M378);
   - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
     proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
     every owner's list is read before any project, so no project is refreshed in that sync. `status` (where it asks
