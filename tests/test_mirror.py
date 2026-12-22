@@ -17313,8 +17313,19 @@ class G9(unittest.TestCase):
         real_service, real_call, real_wait = mirror.service, mirror.Forge.call, mirror.wait_stopped
         waits, x.real_wait = real_wait.__defaults__, real_wait
 
+        def between_writes():
+            """This world's forge is stopped while it writes nothing. Seen 2026-12-22: told to stop within a second of its
+            start, a real Gitea ended in the middle of a write and left gitea.db-journal, and upgrade-forge then rightly
+            stops before the upgrade (M261, G9.29), which these tests are not about."""
+            still, until = 0, time.monotonic() + 20
+            while still < 5 and time.monotonic() < until:
+                still = 0 if any(os.path.lexists(x.db + e) for e in ("-journal", "-wal", "-shm")) else still + 1
+                time.sleep(0.1)
+
         def service(p, verb):                       # stops 1 and 2: the backup's and the upgrade's; 3: the way back's
             x.stops += verb == "stop"
+            if verb == "stop" and w.home.forge_follows:
+                between_writes()
             if verb == "stop" and x.stops == 3 and x.stop == "held":
                 w.home.forge_follows, x.held = False, w.home.procs[-1]
                 x.held.send_signal(signal.SIGSTOP)
