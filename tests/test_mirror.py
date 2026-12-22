@@ -10864,6 +10864,7 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
             self.assertTrue(4 < took < 20, f"{took:.1f} s")
 
             # what a timed sync dates: the first time it sees it, kept while it stands, gone when it is mended
+            os.remove(p["state"])       # M377: a save never writes over a record that cannot be read
             mirror.save_state(p, dict(clean, last_sync={}))
             seen = {"follow": ("held", {"version": "9.9.9", "step": "setup"}), "linger": ("off", None)}
             with mock.patch.object(mirror, "follow_after_sync", lambda p_: None), \
