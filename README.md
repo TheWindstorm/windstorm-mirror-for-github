@@ -441,6 +441,13 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
     On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
     The cure is due in 0.2.0 (row M372);
+  - `status` writes the record it read at its start back at its end (0.1.3 does too). If `status` runs at the moment a
+    sync ends, it can go on naming the sync before; the copies are not touched, and the next sync puts it right. Seen
+    once; the cause is read in the code, and so is the rest here, which was not seen on a person's computer: a `go` you
+    give while `status` runs can be lost, and until you give it once more nothing is copied, not by the timer and not
+    by a sync you run (both, and `status`, say that your go is waited for); after an `uninstall` that ends while
+    `status` runs, one file, state.json, stands in the skill's folder again, and you may delete it; and `setup`, run
+    again while a sync ends, does to that sync's record what `status` does. The cure is due in 0.1.5 (row M377);
   - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
     proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
     every owner's list is read before any project, so no project is refreshed in that sync. `status` (where it asks

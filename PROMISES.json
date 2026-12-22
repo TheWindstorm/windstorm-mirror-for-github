@@ -5084,6 +5084,23 @@
    "codon": "G4.23",
    "seen": "2026-12-22, in a test bed on Linux, by hand: a sync ended in its middle (a power cut, a kill) can leave one of git's own lock files in the skill's cache of a project; every later sync then stops at that project, and it is never refreshed until somebody removes the file. git 2.43 names the file in the problem's line; git 2.53 says only that a reference already exists. No released version takes it away.",
    "promise": "On Linux and macOS too, a lock file of git's that a cut sync left in one of the skill's caches never stops a project for good: a sync, while it holds its own lock, takes away one that nothing has touched for ten minutes, then fetches as ever. A younger one is left, the project is named with git's words, and the next sync comes again."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "GitHub; the other command (go, sync, uninstall, upgrade-forge) is run whole in the middle of status or of setup by the test",
+   "moved_why": "",
+   "id": "M377",
+   "codon": "G6.74",
+   "seen": "2026-12-22, once, on a computer in a long run (Linux, 0.1.4's line before its tag): status ran while the timer's sync ended. The sync's own log said it had ended well; the state file still named the sync before it as the last one, and status went on naming that one until the next sync. By the code: status read the whole state at its start and wrote all of it back near its end, at every run, without the lock every other command holds; so what any command wrote in between was gone: a go given meanwhile, the records of new copies, the end of an upgrade, or an uninstall's removal of the file. Only the sync's record was seen lost. It put itself right about 15 minutes later, with the next sync. No copy was touched. Released versions up to 0.1.3 do the same. Read then in the code, not seen: setup and setup --from do it too, since both keep the state in memory while they wait for the forge, with the timer already on.",
+   "promise": "status writes nothing back that it did not ask for itself: only its daily answer about a newer release, only when it asked, under the lock every other command holds and into the state as it stands then. While that lock is there it asks GitHub nothing and says so. A state another command took away stays away, and its folder too. Every other command saves only the entries it changed itself and leaves the rest as the file has them at that moment, so setup keeps what a sync wrote while it waited.",
+   "proof_owed": "on a real computer: a status that runs while a sync by the timer ends, and the sync's own time stands in the state afterwards"
   }
  ],
  "declined": []
