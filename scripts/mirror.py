@@ -8931,10 +8931,10 @@ def cmd_uninstall(args):
             say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
                 "and nothing was removed. Run uninstall again once it has ended.")
             return 3
-    if args.delete_copies and not lost:
-        # M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
+    if args.delete_copies:
+        # M380, M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
         # cannot be moved
-        in_it = mount_stop(p, st) or not_the_mirrors_stop(p, st, False)
+        in_it = link_stop(p, st) or ("" if lost else mount_stop(p, st) or not_the_mirrors_stop(p, st, False))
         if in_it:
             if os.path.exists(p["data"]):
                 drop_lock(p)
@@ -9641,6 +9641,48 @@ def mount_stop(p, st):
             + ("" if found is None else "If you made that folder yourself, move it out of the mirror's folder then, with "
                "what is in it. ")
             + "After that, run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
+
+
+def copies_link(p):
+    """M380 (G9.53): the first link on the way to the copies, from the forge's folder to the folder of the copies, and where
+    it leads; None when there is none, or when a folder before it could not be read (the reads after this one say that)."""
+    x = p["forge"]
+    for below in ("data", "gitea-repositories", MIRROR_USER, None):
+        try:
+            if os.path.islink(x):
+                return x, os.path.join(os.path.dirname(x), os.readlink(x))
+        except OSError:
+            return x, ""
+        x = os.path.join(x, below or "")
+    return None
+
+
+def link_stop(p, st):
+    """M380 (G9.53): the words that stop a delete of the copies before the number is asked, when a link stands on the way to
+    them (a person who moved them to a bigger disk): the delete never goes through one, so it can only say what is true, that
+    they still lie there. "" when there is none."""
+    link = copies_link(p)
+    if not link:
+        return ""
+    x, to = link
+    here, first = copies_read(p, st)[0], ""
+    try:
+        os.stat(to or x)
+        n = len(here or []) or copies_on_disk(p) or 0       # the second: the state could not be read, so it counts none
+        lies = ("what is there could not be read" if here is None else
+                f"{copies_word(n)} of your projects {'lies' if n == 1 else 'lie'} there"
+                + (f" ({named_folders(p, here)})" if here else "") if n else
+                "no copy of the mirror's was found there")
+    except (FileNotFoundError, NotADirectoryError):
+        lies, first = "nothing is there now (the disk it was on may be off)", "put that disk back, if there is one; then "
+    except OSError as e:
+        lies = f"what is there could not be read ({e.strerror or type(e).__name__})"
+    return (f"Not deleted: {shown_as_is(x)} is a link" + (f", and it leads to {shown_as_is(to)}" if to else "") + f"; {lies}. "
+            "This command deletes nothing through a link, so it stopped before it began, and nothing was changed.\n"
+            f"The one next step: {first}look in {shown_as_is(to or x)} yourself, delete the mirror's copies there as any folder of yours, "
+            "and take the link away; the rest then goes with the same command again: "
+            + own_command(p, "uninstall", "--delete-copies") + "\nTo take the mirror off and keep the copies where they are: "
+            + own_command(p, "uninstall"))
 
 
 BACKUP_NAME = re.compile(r"windstorm-mirror-backup-\d{8}T\d{6}Z\.tar\.gz(\.part)?")     # make_backup's own names

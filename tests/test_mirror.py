@@ -18448,6 +18448,87 @@ class G9(unittest.TestCase):
                     self.assertIn("what is in there is not the skill's to delete",
                                   mirror.mount_stop(w.p, mirror.load_json(w.p["state"], {})))
 
+    def test_G9_53_a_link_on_the_way_to_the_copies_stops_their_delete_before_the_number(self):
+        """M380 (2026-12-22): a person moved the copies to a bigger disk and left a link in their place. `uninstall
+        --delete-copies` then said that the copies were gone, or that none was there, while they lay behind the link, and
+        took the record of them away. Now a link at the forge's folder, at one of the two folders on the way to the copies or
+        at the folder of the copies stops the delete before the number is asked: the link and where it leads are named, with
+        one next step, and nothing is changed, the copies and the state least of all. The same for a link that leads nowhere
+        now, and for one whose other end cannot be read. With no link the delete goes as ever."""
+        ways = {"forge": "", "data": "data", "top": "data/gitea-repositories", "ours": "data/gitea-repositories/mirror"}
+
+        def copies(at):
+            """Every file of every copy below a folder, whole; the forge's own files change while it runs."""
+            return {os.path.join(r, f): fread_bytes(os.path.join(r, f)) for r, _, fs in os.walk(at) for f in fs if ".git" + os.sep in r + os.sep}
+        for way in ways:
+            w, top, _, _ = self.lies_on_a_disk("read")
+            p = w.p
+            x = os.path.join(p["forge"], ways[way]) if ways[way] else p["forge"]
+            disk = tempfile.mkdtemp(prefix="wsm-disk-")
+            TEMPS.append(disk)
+            shut = os.path.join(disk, "shut")
+            os.mkdir(shut)
+            there, off = os.path.join(shut, "copies"), os.path.join(shut, "the disk is off")
+            os.rename(x, there)
+            os.symlink(there, x)
+            state, here = fread_bytes(p["state"]), sorted(os.listdir(p["data"]))
+            for end in ("there", "not read", "nowhere"):
+                if end == "not read" and not os.getuid():
+                    continue                                # root reads every folder
+                with self.subTest(link=way, its_end=end):
+                    if end == "nowhere":
+                        os.rename(there, off)
+                    before = copies(shut)
+                    self.assertGreater(len(before), 10)
+                    if end == "not read":
+                        os.chmod(shut, 0)
+                    try:
+                        rc, out = self.leaves_with_two("--delete-copies")
+                    finally:
+                        os.chmod(shut, 0o700)
+                    self.assertEqual(copies(shut), before, "something behind the link was taken")
+                    self.assertTrue(os.path.islink(x))
+                    self.assertEqual((fread_bytes(p["state"]), sorted(os.listdir(p["data"]))), (state, here))
+                    said = " ".join(out.split())
+                    self.assertEqual(said.count("The one next step: "), 1, out)
+                    for untrue in ("No copy was on the disk", "are gone", "Gone now", "type the number", "not made by the mirror"):
+                        self.assertNotIn(untrue, said)
+                    if (way, end) == ("forge", "not read"):         # an earlier stop: this account cannot enter the skill's folder
+                        self.assertEqual(rc, 2, out)
+                        self.assertIn("changes nothing: nothing was copied, written or taken away", said)
+                        continue
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn(f"Not deleted: {x} is a link, and it leads to {there}; ", said)
+                    self.assertIn({"there": "; 2 copies of your projects lie there (mirror/someone--alpha.git, mirror/someone--beta.git). ",
+                                   "nowhere": "; nothing is there now (the disk it was on may be off). ",
+                                   "not read": "; what is there could not be read (Permission denied). "}[end], said)
+            if way == "forge":
+                os.rename(off, there)
+                for lost in (os.path.join(p["data"], mirror.MADE_RECORD), p["state"]):
+                    with self.subTest(link=way, cut_short=os.path.basename(lost)):
+                        was = fread_bytes(lost)
+                        with open(lost, "wb") as f:
+                            f.write(b"{cu")
+                        before = copies(shut)
+                        rc, out = self.leaves_with_two("--delete-copies")
+                        self.assertEqual((rc, fread_bytes(lost)), (1, b"{cu"), out)
+                        self.assertEqual(copies(shut), before)
+                        self.assertIn(f"Not deleted: {x} is a link, and it leads to {there}; 2 copies of your projects lie there", out)
+                        with open(lost, "wb") as f:
+                            f.write(was)
+                os.rename(there, off)
+            with self.subTest(link=way, then="its one next step"):
+                shutil.rmtree(off)
+                os.remove(x)
+                rc, out = self.leaves_with_two("--delete-copies")
+                self.assertEqual((rc, os.path.lexists(p["data"])), (0, False), out)
+                self.assertNotIn("(2 copies", out.split("Gone now:", 1)[1])
+        with self.subTest("no link: as ever"):
+            w, top, _, _ = self.lies_on_a_disk("read")
+            rc, out = self.leaves_with_two("--delete-copies")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.lexists(w.p["data"]), out)
+
     def test_G9_39_copies_not_found_on_the_disk_are_never_said_to_be_gone(self):
         """M303 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): once the person had unmounted the disk the copies lay on,
         as told, the same command said "Gone now: the folder of copies (2 copies)" and "Kept: nothing", while both copies
