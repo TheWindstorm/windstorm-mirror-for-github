@@ -405,6 +405,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     where it is: it is the running sync's. Wait until the sync has ended, then run the same setup line again. Seen
     once, in a test of the coming Windows version; on the systems this version runs on it is read in the code, not seen.
     The cure is due in 0.1.5 (row M318);
+  - two runs of `setup --use-this-folder` within the same second: the second sets its unreadable record aside under the
+    first one's name, and the first is gone. No copy and no project is touched. Wait a second between two runs. Seen in
+    a test on Linux, not on a person's computer. The cure is due in 0.1.5;
   - on Linux, `setup` (and `setup --from`) can end as done, with code 0, while the timer that starts the syncs is not
     on, so nothing is copied by itself: it takes systemd's code for the switch-on as the answer, and systemd ends with 0
     for a timer it did not start. A setting of your own on that timer that leaves it no time to run does that. After
