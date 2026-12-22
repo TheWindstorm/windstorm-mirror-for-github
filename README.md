@@ -301,8 +301,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   background domain (user/510), each saying LimitLoadToSessionType Background, which the skill's own job does not;
   the skill itself reads the screen session's domain (gui/UID), and that read has not been seen yet.
 - **macOS 27.2.1 on Apple Silicon: a test account that is not an administrator, on a Mac that carries Apple's
-  developer tools** (its python3 3.9.6), logged in at the Mac's screen, with no GitHub key. Seen with 0.1.0's own
-  tool (2026-11-24), and before it with an earlier version (2026-11-23): the skill's dry run, setup (the pinned
+  developer tools** (its python3 3.9.6), logged in at the Mac's screen, with no GitHub key. Seen with the tool
+  of 0.1.0's branch on 2026-11-24, ten days before its release, and with an earlier one on 2026-11-23: the skill's dry run, setup (the pinned
   Gitea for that Mac, run as the account's own launch agent on this computer's own address), status and uninstall;
   the account's top-level folder and its `~/Library/LaunchAgents` were the same before and after. The dry run and
   setup said the copy stands still after a restart until the person logs in, because that Mac does not log anyone
