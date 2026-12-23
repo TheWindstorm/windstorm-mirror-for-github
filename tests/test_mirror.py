@@ -5723,6 +5723,42 @@ class G3(unittest.TestCase):
                                       "your own, run ", status)
                     self.assertIn(" go (it shows what will be copied and waits for your Enter)", status)
 
+    def test_G3_32_an_include_list_that_matches_nothing_is_a_problem_while_it_stops_the_syncs(self):
+        """M489: a name typed wrong, or changed on GitHub, and every sync stops. With each project left out by that list, no
+        copy was called behind any more (M391), so status ended well while nothing was refreshed. It is a problem, with the
+        day it began; a hold file and the session line say it too; a list set right takes it away at once."""
+        with World(self) as w:
+            for n in ("alpha", "beta"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            words = "problem: your include list matches none of the projects GitHub shows your keys, so every sync since "
+            self.assertEqual(quiet(mirror.main, ["config", "include", "someone/alhpa"])[0], 0)
+            self.assertNotIn(words, quiet(mirror.main, ["status"])[1])      # no sync has met this list yet: not known here
+            for n in range(2):
+                self.assertEqual(w.sync("--from-timer")[0], 2)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, words in out), (1, True), out)
+                st = mirror.load_state(w.p)
+                self.assertEqual(st["none_chosen"]["include"], ["someone/alhpa"])
+                if not n:                                                   # the day it began stays, whatever comes after
+                    st["none_chosen"]["since"] = "2026-11-20T10:00:00Z"
+                    mirror.save_state(w.p, st)
+            self.assertEqual(st["none_chosen"]["since"], "2026-11-20T10:00:00Z")
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual(rc, 1, out)
+            line = next(x for x in out.splitlines() if x.startswith(words))
+            self.assertIn(mirror.local_time("2026-11-20T10:00:00Z"), line)
+            self.assertTrue(line.endswith(": " + mirror.own_command(w.p, "config", "include")), line)
+            self.assertEqual(mirror.wrong_for_a_day(w.p, st, time.time())[0], "your include list matches none of your projects since "
+                             + mirror.local_time("2026-11-20T10:00:00Z") + ", so no copy is refreshed")
+            self.assertEqual(quiet(mirror.main, ["config", "include", "someone/alpha", "someone/beta"])[0], 0)
+            self.assertNotIn(words, quiet(mirror.main, ["status"])[1])
+            self.assertEqual(w.sync("--from-timer")[0], 0)
+            self.assertNotIn("none_chosen", mirror.load_state(w.p))
+            self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
+
     def test_G3_5_what_is_left_out_is_chosen_and_listed(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")

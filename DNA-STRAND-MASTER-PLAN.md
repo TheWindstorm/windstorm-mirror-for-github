@@ -213,6 +213,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G3.25 | A project left out by the include list or an exclude pattern after it was copied keeps its copy, and `status` counts it in a note, never as a problem (M391). | `test_G3_25_a_copy_left_out_later_is_kept_and_is_no_problem` |
 | G3.30 | `config include` or `config exclude` with no pattern shows that list and changes nothing; only `--clear` empties it. A new list takes the place of the one before, and the command says so with the old one (M451). | `test_G3_30_config_with_no_names_shows_the_list_and_changes_nothing` |
 | G3.31 | Where the include list or an exclude pattern, changed since the person's go, leaves out a project that go was for, status says that the go was for another list, how many are left out, and go again as the step; it never says that the timer's next sync makes that first copy (M488). | `test_G3_31_status_never_calls_a_go_kept_whose_projects_are_left_out_since` |
+| G3.32 | While the include list matches no project GitHub shows, so that every sync stops, status calls that a problem and says since when; after a day the line at a session's start says it too; a list set right ends it at once (M489). | `test_G3_32_an_include_list_that_matches_nothing_is_a_problem_while_it_stops_the_syncs` |
 
 ### G4 Stay current
 

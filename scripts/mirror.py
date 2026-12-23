@@ -5800,7 +5800,12 @@ def sync(p, args):
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "
             "include --clear.")
+        # M489 (G3.32): kept, so status says why nothing moves: left out by such a list, no copy is called behind (M391)
+        if len(complete) == len(owners) and (st.get("none_chosen") or {}).get("include") != s["include"]:
+            st["none_chosen"] = {"include": s["include"], "since": now_utc()}
+            save_state(p, st)
         return 2
+    st.pop("none_chosen", None)
     if args.announce or person_go:
         # G3.7: the announcement never copies, the first time or any time after. G3.13: neither does `go`; it keeps
         # the person's go for exactly this list, and the copy is made by a sync.
@@ -7433,6 +7438,13 @@ def nobody_there():
             or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"))
 
 
+def none_chosen_since(st, settings):
+    """M489: since when each sync stops because the include list matches no project GitHub shows, or "". Another list than the
+    one a sync met is not judged here: the next sync does that."""
+    was = st.get("none_chosen") or {}
+    return was.get("since", "") if settings.get("include") and was.get("include") == settings["include"] else ""
+
+
 def wrong_for_a_day(p, st, now):
     """What of the mirror has been wrong for a day or more, each as a few words, from the files on this computer alone:
     no program is started, nothing is asked of GitHub or the forge, and nothing is written."""
@@ -7446,7 +7458,10 @@ def wrong_for_a_day(p, st, now):
         mono, then = time.monotonic(), last.get("awake")
         awake = mono - then if isinstance(then, (int, float)) and 0 <= then <= mono else mono
         # a computer that was off or asleep owes no sync: only time it was awake since the last one counts
-        if since and now - since >= long_ago and awake >= max(3600, 3 * every):
+        none = none_chosen_since(st, s)
+        if none and now - epoch_of(none) >= long_ago:           # M489: the syncs run, and each one stops at the list
+            out.append(f"your include list matches none of your projects since {local_time(none)}, so no copy is refreshed")
+        elif since and now - since >= long_ago and awake >= max(3600, 3 * every):
             out.append(f"no sync has run since {local_time(stamp_of(since))}")
         elif since and now - since < long_ago:
             dates = [copy_seen(r, last) or epoch_of(r.get("found_at")) or epoch_of(st["go"])
@@ -7633,6 +7648,11 @@ def cmd_status(args):
         if rec.get("lfs_missing"):
             no_lfs += 1
             problems.append(f"{name}: {LFS_NOT_IN_COPY}")
+    none = none_chosen_since(st, s)
+    if none:                                        # M489
+        problems.append(f"your include list matches none of the projects GitHub shows your keys, so every sync since "
+                        f"{local_time(none)} stopped, and no copy is made or refreshed. A name may be typed wrong, or have "
+                        f"changed on GitHub. To see the list, and how to set or empty it: {own_command(p, 'config', 'include')}")
     if left:                                        # a count: the names come only when they are asked for (M47)
         notes.append(f"note: {copies_word(left)} of what your include list or exclude patterns leave out now {'is' if left == 1 else 'are'} "
                      f"kept as {'it was' if left == 1 else 'they were'} at {'its' if left == 1 else 'their'} last sync, and not "
