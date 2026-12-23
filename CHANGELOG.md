@@ -32,7 +32,7 @@
     `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -ok rm {} \;`
     (Row M372, due in 0.2.0; in every version so far).
   - Three faults of `upgrade-forge`, which has nothing to do in this release (#412, #413, #415).
-- Updating from 0.1.3: Claude Code's own plugin update, then `setup` once. [self-update: seen or not seen by us, at the raise]
+- Updating from 0.1.3: Claude Code's own plugin update, then `setup` once. `self-update` from 0.1.3 to 0.1.4 was not seen by us at this release's tag.
 
 ## 0.1.3 (2026-12-16)
 

@@ -362,8 +362,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     reach by us for that session. This release's own code: on GitHub's Windows runner, as above. Not seen: Windows 11
     Home, and the plugin installed by Claude Code on Windows. On Windows, 0.1.0 and 0.1.1 end with Python's own error
     instead (no module named fcntl);
-  - updating from 0.1.2 with `self-update`: not seen by us at this release's tag (from 0.1.1 to 0.1.2 it was seen,
-    above). The road that always works: Claude Code's own plugin update, then `setup`;
+  - updating from 0.1.3 with `self-update`: not seen by us at this release's tag, nor was 0.1.2 to 0.1.3 (from 0.1.1
+    to 0.1.2 it was seen, above). The road that always works: Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
