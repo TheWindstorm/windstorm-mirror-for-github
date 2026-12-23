@@ -9518,7 +9518,7 @@ class G6(unittest.TestCase):
                 with open(lock, "w") as f:          # the backup of this test is this very process: at the lock stands one of its own
                     f.write(str(other.pid))
                 try:
-                    with mock.patch.object(mirror, "SETUP_LOCK_WAIT", 1):
+                    with mock.patch.object(mirror, "SETUP_LOCK_WAIT", 1, create=True):
                         seen.append((*w.home.setup(), mirror.own_forge_running(w.p)))
                 finally:
                     with open(lock, "w") as f:
@@ -9577,7 +9577,7 @@ class G6(unittest.TestCase):
                             ends.start()
                         with mock.patch.object(mirror, "sync", lambda p, a: ran.append(1) or 0), \
                                 mock.patch.object(mirror, "after_timed_sync", lambda p: None), \
-                                mock.patch.object(mirror, "leave_holds", lambda *a, **k: None), \
+                                mock.patch.object(mirror, "leave_holds", lambda *a, **k: None, create=True), \
                                 mock.patch.object(mirror, "claim", lambda *a, **k: None):
                             t = time.monotonic()
                             rc, out = quiet(mirror.cmd_sync, types.SimpleNamespace(from_timer=bool(args)))
