@@ -380,6 +380,10 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     administrator and is logged in at that Mac's screen, here reached over ssh (before this release's guard, the case
     pair gave a copy called whole that held Feature at feature's commit and no feature); not seen with GitHub itself.
     Not changed yet: it waits for a report from a person who meets it;
+  - if a project's default branch is renamed on GitHub to a name that cannot stand beside the old one (feature to
+    feature/x, or, on a disk that takes upper and lower case for one, Master to master), the copy keeps the old branch
+    as it was, deletes nothing, and does not bring the new one; the project's other branches go on. The sync and
+    `status` say so and end 1 until the branch has another name on GitHub;
   - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first sync
     after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with exit 1
     and leaves its copy as it was; its line says so in plain words, and that the way to have it refreshed again is to
@@ -387,7 +391,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `restore --to` brings the project back without them, names them, gives one git line for each that brings it over
     from the copy's own folder in your forge (run each as it is printed), and exits 1. A name holding a backtick, a
     dollar-parenthesis or a character no one can see gets no such line, only a line that lists them, so that no line
-    this tool prints runs anything when passed on through a shell. Seen with a stand-in for GitHub. Not changed yet:
+    this tool prints runs anything when passed on through a shell. Seen with a stand-in for GitHub. A branch named
+    `kept` itself stops its project in the same way, once there is an old commit to keep. Not changed yet:
     it waits for a report from a person who meets it;
   - `restore --check` counts a clone from the forge that failed as a difference in the copy, where it should say
     the copy could not be read. Not changed yet: it waits for a report from a person who meets it;
