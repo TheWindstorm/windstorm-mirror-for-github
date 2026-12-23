@@ -22077,11 +22077,12 @@ class Promises(unittest.TestCase):
 
 # T15 (the maintainer's ruling, 2026-12-11): a row whose fault opens only with a newer Gitea pin, and the pin it holds
 # while it is not built. Row M103: upgrade-forge's way back is reached only once a release pins a newer Gitea.
-PIN_HELD_BY = {"M103": "28.4.0"}
+PIN_HELD_BY = {k: "28.4.0" for k in ("M103", "M259", "M260", "M261", "M267")}
 
 
 def pin_held_wrong(rows, pin):
-    """Each row of PIN_HELD_BY that is not built while the pinned Gitea is not the one it holds. Returns [why]."""
+    """Each row of PIN_HELD_BY that is not built, still owes part, or was not yet seen on a real machine (a real forge
+    of the older version, upgraded), while the pinned Gitea is not the one it holds. Returns [why]."""
     out, by_id = [], {r["id"]: r for r in rows}
     for k, held in PIN_HELD_BY.items():
         r = by_id.get(k)
@@ -22093,6 +22094,9 @@ def pin_held_wrong(rows, pin):
         elif r.get("proof_owed") and pin != held:
             out.append(f"{k} still owes part ({r['proof_owed']}) and the pinned Gitea is {pin}, not {held}. Settle that "
                        f"first, or pin {held} again.")
+        elif not_proven_why(r) and pin != held:
+            out.append(f"{k}: {not_proven_why(r)}, and the pinned Gitea is {pin}, not {held}: walk it on a real forge of "
+                       f"the older version that is upgraded, or pin {held} again.")
     return out
 
 
@@ -22225,18 +22229,27 @@ class Strand(unittest.TestCase):
         self.assertEqual(named - real - to_build, set(), "the plan names tests that do not exist")
         self.assertEqual(codon_tests - named, set(), "tests with no codon in the plan")
 
-    @plants(2)
+    @plants(7)
     def test_T15_the_gitea_pin_stays_while_the_way_back_is_unbuilt(self):
         """The maintainer's ruling, 2026-12-11 (row M103): no road reaches upgrade-forge's way back while setup
         installs exactly the pinned Gitea 28.4.0, so the row moved on that condition, and the condition is held
-        here: while M103 is not built, the pin stays 28.4.0. Seen red first on a planted newer pin, every run."""
+        here: while M103 is not built, the pin stays 28.4.0. Seen red first on a planted newer pin, every run.
+        The maintainer's ruling, 2026-12-23: M103, M259, M260, M261 and M267 are built, and no version moves the pin
+        while one of the five has no sighting on a real machine; the check is seen to refuse each of the five."""
         rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
         unbuilt = [dict(r, test="") if r["id"] == "M103" else r for r in rows]
-        built = [dict(r, test="test_x") if r["id"] == "M103" else r for r in rows]
+        seen = [dict(r, proven="2026-12-12, a real forge upgraded", proof_owed="") if r["id"] in PIN_HELD_BY else r
+                for r in rows]
+        built = [dict(r, test="test_x") if r["id"] == "M103" else r for r in seen]
         planted_refused("a newer Gitea pin while row M103 is not built", pin_held_wrong(unbuilt, "28.5.0"))
         self.assertEqual(pin_held_wrong(unbuilt, "28.4.0"), [])
-        self.assertEqual(pin_held_wrong([{k: x for k, x in r.items() if k != "proof_owed"} for r in built], "28.5.0"), [],
-                         "a built M103 that owes nothing holds no pin")
+        self.assertEqual(pin_held_wrong(built, "28.5.0"), [], "five built rows that owe nothing and were seen hold no pin")
+        for k in PIN_HELD_BY:
+            unseen = [dict(r, proven="") if r["id"] == k else r for r in built]
+            wrong = planted_refused(f"a newer Gitea pin while row {k} was not seen on a real machine",
+                                    pin_held_wrong(unseen, "28.5.0"))
+            self.assertTrue(len(wrong) == 1 and wrong[0].startswith(k + ":"), wrong)
+            self.assertEqual(pin_held_wrong(unseen, "28.4.0"), [])
         owes = [dict(r, proof_owed="the way back on a full disk") if r["id"] == "M103" else r for r in built]
         planted_refused("a newer Gitea pin while row M103 still owes part", pin_held_wrong(owes, "28.5.0"))
         self.assertEqual(pin_held_wrong(owes, "28.4.0"), [])
