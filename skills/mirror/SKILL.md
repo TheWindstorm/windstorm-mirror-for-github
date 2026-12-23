@@ -139,7 +139,8 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - A key expires or is refused: the person makes a new one (same page) and runs `key set <owner>` again, in a
   terminal window of their own, as in step 4.
 - `M backup <folder>`: the forge's own backup in one file only the person's account and the computer's administrators can read. It holds the forge's secrets;
-  say so. On a new computer: `M setup --from <that file>`, then new keys.
+  say so. With many or large copies it takes long, and the forge is off until it is done: give it no short time limit.
+  On a new computer: `M setup --from <that file>`, then new keys.
 - Setup and backup never run beside each other: setup says what runs, waits up to a minute and then ends with 3, and a backup
   asked for while setup runs ends with 3 too. Run it again when that has ended; nothing is wrong.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put

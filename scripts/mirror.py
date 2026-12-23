@@ -8211,6 +8211,68 @@ def cmd_backup(args):
         drop_lock(p)
 
 
+_ended, _signals = [], {}       # M448: the signal that ended a backup from outside; the handlers that stood before
+
+
+@contextlib.contextmanager
+def ended_in_order():
+    """M448 (G7.24): while the forge is off for a backup, a window that closes (SIGHUP), a program that tells this one to
+    end (SIGTERM: an agent's own limit) and Ctrl+C all go one road: what must be done at the end is done, so the dump is
+    ended, the forge is started again and read, and the lock goes last. A second signal cuts none of it. main() then ends by
+    that same signal. A kill by force and a power cut run nothing."""
+    def stop(sig, frame):
+        if _ended:
+            return
+        _ended.append(sig)
+        if sig == signal.SIGHUP:                    # nobody reads any more, and a line to a closed window raises
+            sys.stdout = sys.stderr = open(os.devnull, "w")
+        raise KeyboardInterrupt
+    if os.name == "posix" and threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            if signal.getsignal(sig) in (signal.SIG_DFL, signal.default_int_handler):        # nohup's own word stands
+                _signals[sig] = signal.signal(sig, stop)
+    try:
+        yield
+    finally:
+        if not _ended:
+            signals_back()
+
+
+def signals_back():
+    while _signals:
+        signal.signal(*_signals.popitem())
+
+
+def end_by_signal(cmd):
+    """M448: main()'s last step after ended_in_order: the words, where somebody still reads them, then the same signal."""
+    sig = _ended[0]
+    with contextlib.suppress(OSError):
+        say(f"{cmd} was ended from outside before its own end. A backup that it finished is named above; without such a line it "
+            "made none. Run it again, and let it take the time it needs.")
+        sys.stdout.flush()
+    signals_back()
+    _ended.clear()
+    signal.signal(sig, signal.SIG_DFL)
+    os.kill(os.getpid(), sig)
+
+
+def started_again(p, port):
+    """The forge's start after a backup's dump, whatever the end of it is. Where the backup was cut (M448), the first cut may
+    come right here, so the start is told once more then; and since nobody reads the forge after that, it is read now."""
+    cut, here = sys.exc_info()[1], None
+    try:
+        started = service(p, "start")
+    except KeyboardInterrupt as e:
+        cut = here = e
+        started = service(p, "start")
+    if isinstance(cut, KeyboardInterrupt):
+        with contextlib.suppress(OSError):
+            say(forge_not_back(p, port, started) or "The forge was started again, and it answers.")
+    if here:
+        raise here
+    return started
+
+
 PART = ".part"                                     # M282: the end of a backup's name until the file is whole
 
 
@@ -8228,7 +8290,8 @@ def make_backup(p, st, folder):
         except OSError as e:                       # M282: a full disk, a limit, a folder that cannot be written
             say(not_written(e, at))
             return 1
-        return backup_by_way_of(p, st, folder, work)
+        with ended_in_order():
+            return backup_by_way_of(p, st, folder, work)
     finally:
         left = None
         try:
@@ -8367,10 +8430,12 @@ def backup_by_way_of(p, st, folder, work):
             else:
                 dumped = True
     finally:
-        if not dumped:                             # M281: before the forge starts: on a full disk it needs that room
-            with contextlib.suppress(OSError):
-                drop_scratch(p, work)
-        started = service(p, "start")
+        try:
+            if not dumped:                         # M281: before the forge starts: on a full disk it needs that room
+                with contextlib.suppress(OSError):
+                    drop_scratch(p, work)
+        finally:
+            started = started_again(p, st["port"])
     if none_made:
         say(none_made)
         away = forge_not_back(p, st["port"], started)
@@ -10845,6 +10910,8 @@ def main(argv=None):
         if _setup_held[0]:
             _setup_held[0] = False
             drop_lock(paths())
+        if _ended:
+            end_by_signal(a.cmd)
 
 
 if __name__ == "__main__":

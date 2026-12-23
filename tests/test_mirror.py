@@ -7334,8 +7334,9 @@ class G4(unittest.TestCase):
         # on Windows no call of the tool's is os.kill, whose 0 is Ctrl+C there; elsewhere it stands in one place
         kills = [n for n in ast.walk(ast.parse(fread(SCRIPT))) if isinstance(n, ast.Call)
                  and ast.unparse(n.func) in ("os.kill", "os.killpg", "signal.raise_signal")]
-        # (the second is end-sync's, M276: no command gets that far on Windows, G1.28)
-        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(pid, 0)", "os.kill(pid, s)"])
+        # (the last is end-sync's, M276: no command gets that far on Windows, G1.28; the first ends the tool itself after
+        # a backup cut from outside, M448: ended_in_order takes no signal on Windows)
+        self.assertEqual([ast.unparse(n) for n in kills], ["os.kill(os.getpid(), sig)", "os.kill(pid, 0)", "os.kill(pid, s)"])
         saved, saved_windows, saved_kill = sys.platform, mirror.windows_process, os.kill
 
         def never(*a):
@@ -14036,6 +14037,67 @@ class G7(unittest.TestCase):
             self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, 4), out)
             self.assertIn("could not be read, so these lines take them along", out)
             self.assertEqual(w.gh.writes(), [])
+
+    def test_G7_24_a_backup_ended_from_outside_starts_the_forge_again(self):
+        """M448 (2026-12-23, found by two readers of the code): a backup stops the forge, and its start stood in a `finally` alone. A
+        window that closed, an ssh line that dropped or an agent's own limit ended the command past it: the forge stayed off, and
+        every sync after it ended with "the forge does not answer" until somebody ran setup. Here the signal comes in the middle of
+        the dump, and once more just before the forge starts; the process's own end by that signal is only written down."""
+        from unittest import mock
+        with World(self) as w:
+            self.world_with_copies(w)
+            into = os.path.join(w.home.tmp, "backups")
+            kill, me = os.kill, os.getpid()
+            for sig, before in ((signal.SIGTERM, signal.SIG_DFL), (signal.SIGHUP, signal.SIG_DFL), (signal.SIGINT, signal.default_int_handler)):
+                with self.subTest(signal=sig.name):
+                    ends, seen, real = [], [], mirror.service
+                    note = os.path.join(w.home.tmp, f"dump-{sig.name}")
+
+                    def dump(p, *a, **k):               # a real program in the dump's place, cut while it runs
+                        seen.append(mirror.Forge(w.p, mirror.load_state(w.p)).call("GET", "/version")[0])
+                        t = threading.Timer(1.5, kill, (me, sig))
+                        t.start()
+                        try:
+                            return mirror.run(["sh", "-c", 'echo $$ > "$0"; exec sleep 40', note])
+                        finally:
+                            t.cancel()
+
+                    def service(p, verb):
+                        if verb == "start":              # a second one, just before the start
+                            for _ in range(30):          # killed; Python leaves it unread for a moment (Z)
+                                stat = subprocess.run(["ps", "-o", "stat=", "-p", fread(note).strip()], capture_output=True,
+                                                      encoding="utf-8").stdout.strip()
+                                if stat[:1] in ("", "Z"):
+                                    break
+                                time.sleep(0.1)
+                            seen.append("gone" if stat[:1] in ("", "Z") else "the dump still runs")
+                            kill(me, sig)
+                        return real(p, verb)
+                    was = signal.signal(sig, before)
+                    out = io.StringIO()
+                    try:
+                        with mock.patch.object(sys, "stderr", io.StringIO()), mock.patch.object(mirror, "gitea", dump),                                 mock.patch.object(mirror, "service", service),                                 mock.patch.object(mirror.os, "kill", lambda pid, s: ends.append(s) if pid == me and s else kill(pid, s)):
+                            with contextlib.redirect_stdout(out), self.assertRaises(KeyboardInterrupt):
+                                mirror.main(["backup", into])
+                        self.assertEqual(signal.getsignal(sig), signal.SIG_DFL, "the process ends by the signal it was given")
+                    finally:
+                        signal.signal(sig, was)
+                    self.assertEqual(seen, [0, "gone"], "the premises: the forge was off, and the dump's own process ended first")
+                    self.assertEqual(ends, [sig])
+                    self.assertEqual(mirror.Forge(w.p, mirror.load_state(w.p)).call("GET", "/version")[0], 200)
+                    self.assertEqual(os.listdir(into), [])
+                    self.assertEqual(mirror.backup_left(w.p), [])
+                    self.assertFalse(os.path.exists(os.path.join(w.p["data"], "sync.lock")))
+                    said = out.getvalue()
+                    if sig == signal.SIGHUP:             # nobody reads a closed window
+                        self.assertNotIn("was ended from outside", said)
+                    else:
+                        self.assertLess(said.index("The forge was started again, and it answers."),
+                                        said.index("backup was ended from outside before its own end."), said)
+                    self.assertEqual(w.sync()[0], 0)
+                    self.assertEqual(quiet(mirror.main, ["backup", into])[0], 0)
+                    for f in os.listdir(into):
+                        os.unlink(os.path.join(into, f))
 
     def test_G7_8_the_line_to_put_a_copy_back_on_github_runs_as_printed(self):
         """M132 (a reviewer's read, 2026-11-25): restore --to refuses GitHub and said how to do it yourself with a
