@@ -7417,8 +7417,10 @@ class G4(unittest.TestCase):
                         pid = names(run_of_the_skill(w.home.tmp, *argv))
                         ours = pid
                         rc, out = quiet(mirror.main, ["sync"])
-                        self.assertEqual((rc, out.strip().splitlines()[-1]), (3, f"another sync is running (process {pid}); this one did not start. It ends by "
-                                                                "itself; wait for it, or run sync again when it has ended."))
+                        said = "another sync is running" if argv[0] == "sync" else f"{argv[0]} is running"         # M423: which command
+                        self.assertEqual((rc, re.sub(r" since [^(]+ \(", " (", out.strip().splitlines()[-1])),
+                                         (3, f"{said} (process {pid}); this one did not start. It ends by itself; wait for it, or run sync "
+                                             "again when it has ended."))
                         self.assertEqual(fread(lock), str(pid))
                 # the number is this very run's own, left by a sync that is gone: no other sync, and the lock goes
                 # (exec keeps the number, so the run that reads the lock is the process it names)
@@ -9675,6 +9677,14 @@ class G6(unittest.TestCase):
             self.assertIn("So no backup was made: a backup of a running forge can be torn. Run backup again, and start neither the "
                           "forge nor setup until it has ended.", out)
             self.assertTrue(mirror.own_forge_running(w.p), out)
+            looks, dumped, look = [], [], mirror.own_forge_running     # each look after the dump fails: refused, never "made"
+            blind = lambda p: look(p) if not dumped else looks.append(1) or None
+            with mock.patch.object(mirror, "gitea", dump_with(after=lambda: dumped.append(1))), mock.patch.object(mirror, "own_forge_running", blind), \
+                    mock.patch.object(mirror, "forge_not_back", lambda *a: ""):
+                rc, out = quiet(mirror.main, ["backup", folder])
+            self.assertEqual((rc, len(looks), len(os.listdir(folder))), (1, 3, 1), out)
+            self.assertIn("This mirror's forge runs, or whether it does could not be read, right after its dump was made", out)
+            self.assertNotIn("backup: ", out)
 
     def test_G6_84_setup_reads_every_stop_again_after_it_waited(self):
         """M423: what setup waited for may have changed what it read before. Behind an uninstall that kept the copies it goes on
@@ -9796,6 +9806,21 @@ class G6(unittest.TestCase):
                     finally:
                         other.kill()
                         other.wait()
+            with self.subTest("setup goes on for longer than the sync waits"):
+                other = run_of_the_skill(h.tmp, "setup")
+                try:
+                    with open(lock, "w") as f:
+                        f.write(str(other.pid))
+                    with mock.patch.object(mirror, "SETUP_WAIT", 1), mock.patch.object(mirror, "SETUP_LOCK_WAIT", 1), \
+                            mock.patch.object(mirror, "sync", lambda p, a: ran.append("a sync beside setup")):
+                        ran.clear()
+                        rc, out = quiet(mirror.cmd_sync, types.SimpleNamespace(from_timer=True))
+                    self.assertEqual((rc, ran, fread(lock)), (3, [], str(other.pid)), out)
+                    self.assertRegex(out, rf"^setup is running since [^()]+ \(process {other.pid}\); this one did not start\. It ends by itself; "
+                                          r"wait for it, or run sync again when it has ended\.\n$")
+                finally:
+                    other.kill()
+                    other.wait()
 
     def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
         """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
@@ -21841,7 +21866,7 @@ class G6Words(unittest.TestCase):
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
         self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
-                                         "lock_run_said", "HardStop",
+                                         "lock_run", "lock_run_said", "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "<in_it>"},
                          set(),

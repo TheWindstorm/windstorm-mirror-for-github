@@ -648,7 +648,8 @@ def take_folder_on(p, lost, rec):
         + "A new record holds what setup can show by its place and its form to be the skill's own here. Nothing was "
         "deleted or written over.")
     took = sorted(k for k, v in rec.items() if v != "dir" and v != "set-aside record")
-    left = not_ours(p, rec)
+    mine = os.path.join(os.path.abspath(p["data"]), "sync.lock") if _setup_held[0] else ""      # M423: this setup's own lock
+    left = [x for x in not_ours(p, rec) if x != mine]
     say(f"Taken on as the skill's ({len(took)}), each named here, and each goes with uninstall as the skill's own:")
     for k in took:
         say(f"  {k}" + (" (the forge's own folder, with the copies)" if rec[k] == "tree:forge" else
