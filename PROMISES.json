@@ -5185,6 +5185,23 @@
    "codon": "G4.28",
    "seen": "2026-12-22, in a trial on a real Windows 11 with a stand-in for GitHub: the daily full pass, which fetches every project, counted as done only when no project had a problem. With one project that could not be copied, the next sync was a full pass again, and so was every one after it: a person with one such project fetches all of their projects from GitHub every 15 minutes. Every such sync also called itself a first copy (\"first copy: 3 of 11 done\"). In every release so far.",
    "promise": "A full pass is done once every project GitHub shows was tried. A project that could not be copied is tried again at every sync by itself; the others are fetched when they changed, and once a day. Where a list of projects could not be read, the full pass is made again. The words of a first copy are said by the first full pass alone, and status says that there is no good sync yet since each one so far met a problem."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "GitHub, the service manager, a forge read as running or as unread, and a full disk; the setup, the forge, the copies, the lock and the process that holds it are real",
+   "moved_why": "",
+   "id": "M411",
+   "codon": "G9.57",
+   "seen": "2026-12-22, found by reading the code, then tried on a Linux computer with a real setup and the real forge, not seen on a person's computer: uninstall --delete-copies takes the mirror off, lets go of the sync's lock and asks for the number of the copies. A setup in another window while it waited, the person's agent putting the mirror back say, made a new forge on the same copies and ended 0; the number typed after that deleted every copy under the new forge, and uninstall ended 0 too. On every system, in every release so far.",
+   "promise": "Between the question of uninstall --delete-copies and the delete, nothing that came meanwhile is deleted under a mirror that runs: once the number is typed, uninstall takes the sync's lock again and reads that no other command of the mirror runs, that no forge of this mirror's runs, and that setup put nothing back. Where one of these is so, or could not be read, no copy goes, it ends 1, and says what it found and the one next step. Setup itself is unchanged: it deletes nothing here, and its words are as before.",
+   "proof_owed": "the released version, two windows on a real computer: setup in the second while the first asks for the number"
   }
  ],
  "declined": []
