@@ -5109,15 +5109,14 @@ def drop_lock(p):
 
 def command_of(pid):
     """The command of the skill's run with this number, read from its own command line; "" when it is gone, is no run of
-    the skill or is this one, and None when it is there and could not be read. A `go` is the first sync."""
+    the skill or is this one, and None when it is there and could not be read."""
     if pid == "unknown" or pid == os.getpid():
         return ""
     try:
         _uid, exe, args = mac_proc(pid) if system()[0] == "darwin" else linux_proc(pid)
     except (OSError, DoorUnread):
         return "" if process_state(pid)[0] == "gone" else None
-    run_ = (skill_run(args, exe) or [""])[0] if args else ""
-    return "sync" if run_ == "go" else run_
+    return (skill_run(args, exe) or [""])[0] if args else ""
 
 
 def lock_run(p):
@@ -5131,6 +5130,9 @@ def lock_run_said(p):
     what, since = lock_run(p), ""
     with contextlib.suppress(OSError):
         since = " since " + local_time(stamp_of(os.stat(os.path.join(p["data"], "sync.lock")).st_mtime))
+    if what == "go":                                # M449 (G6.86): it copies nothing; it ends with the person's answer
+        return (f"the command go is open{since} in a terminal window of the person's, and ends with their answer there or when "
+                f"that window is closed (process {lock_holder(p)})")
     what = {"": "another command of the mirror", "sync": "a sync"}.get(what, what)
     return f"{what} is running{since} (process {lock_holder(p)})"
 
@@ -5152,7 +5154,8 @@ def cmd_sync(args):
         say(f"Not now: {note}; then run sync again.")
         return 3
     if not ok:
-        say(f"{note}. It ends by itself; wait for it, or run sync again when it has ended.")
+        say(f"{note}. " + ("Run sync again when that has ended." if lock_run(p) == "go" else
+                           "It ends by itself; wait for it, or run sync again when it has ended."))
         return 3
     try:
         if note:

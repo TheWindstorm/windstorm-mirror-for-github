@@ -9891,14 +9891,14 @@ class G6(unittest.TestCase):
                     try:
                         with open(lock, "w") as f:
                             f.write(str(other.pid))
-                        self.assertEqual(mirror.lock_run(w.p), "sync" if what == "go" else what)
+                        self.assertEqual(mirror.lock_run(w.p), what)
                         with mock.patch.object(mirror.time, "sleep", writes_and_ends):
                             rc, out = quiet(mirror.main, ["uninstall"])
                     finally:
                         other.kill()
                         other.wait()
                     self.assertEqual(rc, 0, out)
-                    self.assertIn(f"Waiting: {'setup is running since' if what == 'setup' else 'a sync is running'}", out)
+                    self.assertIn(f"Waiting: {'setup is running since' if what == 'setup' else 'the command go is open since'}", out)
                     self.assertEqual(sorted(mirror.load_state(w.p).get("repos") or []), sorted(whole["repos"]), out)
                     self.assertNotIn("0 copies", out)
                     with mock.patch.object(mirror, "fetch_forge", lambda p, *a, **k: bool(os.path.exists(p["bin"]) or w.home.place_gitea())):
@@ -9945,6 +9945,35 @@ class G6(unittest.TestCase):
             rc, out = typed(["uninstall", "--delete-copies"], b"2\n")
             self.assertEqual(rc, 0, out)
             self.assertFalse(os.path.exists(w.p["data"]), out)
+
+    def test_G6_86_while_go_waits_for_the_persons_answer_no_command_says_that_a_sync_runs(self):
+        """M449 (2026-12-23, found by a reader of the code): `go` holds the sync's lock while its question stands in the person's
+        window. Setup said "a sync is running ... a first copy can take hours, and goes on by itself", uninstall and sync said a
+        sync too: an agent could wait for hours for a sync that is none. Now each says that go is open, and what ends it. At the
+        lock stands a process of the skill's name that only sleeps."""
+        from unittest import mock
+        with World(self) as w:
+            w.key_set()
+            lock = os.path.join(w.p["data"], "sync.lock")
+            other = run_of_the_skill(w.home.tmp, "go")
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+                with mock.patch.object(mirror, "SETUP_LOCK_WAIT", 1), mock.patch.object(mirror, "UNINSTALL_WAIT", 1), \
+                        mock.patch.object(mirror, "fetch_forge", lambda p, *a, **k: bool(os.path.exists(p["bin"]) or w.home.place_gitea())):
+                    said = {"sync": w.sync(), "setup": w.home.setup(), "uninstall": quiet(mirror.main, ["uninstall"])}
+                self.assertEqual(fread(lock), str(other.pid))
+            finally:
+                other.kill()
+                other.wait()
+            for cmd, (rc, out) in said.items():
+                with self.subTest(command=cmd):
+                    self.assertEqual(rc, 3, out)
+                    self.assertRegex(out, r"[Tt]he command go is open since [^\n]+ in a terminal window of the person's, and ends with "
+                                          rf"their answer there or when that window is closed \(process {other.pid}\)")
+                    self.assertNotRegex(out, "sync is (still )?running|by itself")
+            self.assertIn("Nothing was changed.", said["setup"][1])
+            self.assertIn("nothing was removed", said["uninstall"][1])
 
     def test_G6_84_a_timed_sync_waits_for_setup_and_only_for_it(self):
         """M423: setup switches the syncs' timer on while it still holds the lock, so a sync the timer starts then waits for
