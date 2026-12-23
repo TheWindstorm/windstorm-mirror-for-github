@@ -10949,11 +10949,33 @@ exec {shlex.quote(sys.executable)} -I -c "import sys; sys.version_info = (3, 8, 
                 self.assertIn("no next run", problem)
                 h.timer_next, h.timer_mono = "Mon 2026-11-23 01:07:28 UTC", ""
                 self.assertEqual(mirror.next_sync(), ("Mon 2026-11-23 01:07:28 UTC", ""))
-                h.timer_next, h.timer_mono = "", "not a time span"
-                self.assertIn("no next run", mirror.next_sync()[1])
+                h.timer_next, h.timer_mono = "", "not a time span"      # M390: words this release does not know are no "none"
+                self.assertEqual(mirror.next_sync(), ("not a time span after this computer's start (as systemd gives it)", ""))
         finally:
             mirror.system = saved
 
+    def test_G6_78_the_next_run_of_a_computer_that_is_up_for_months_is_read(self):
+        """M390 (2026-12-22, systemd 255 on a computer up for 30 days and 21 hours): systemd gives the timer's next run as a
+        span from the start of the computer, and after 30.4 days that span has a month in it. status did not know the word
+        and called a timer that ran well a problem, on every run. The spans and their seconds here are systemd's own
+        (`systemd-analyze timespan`, 255)."""
+        for span, seconds in (("1month 10h 44min 35.324444s", 2668475.324444), ("1y 2month 3w 4d 5h 6min 7s", 38995567),
+                              ("1month", 2629800), ("2w 5d 1h 3min 23.1s", 1645403.1), ("7min 35.596695s", 455.596695),
+                              ("1y", 31557600), ("15ms", 0.015)):
+            self.assertAlmostEqual(mirror.span_seconds(span), seconds, 5, span)
+        for span in ("", "0", "n/a", "infinity", "1month 3moons", "months"):
+            self.assertIsNone(mirror.span_seconds(span), span)
+        saved = mirror.system
+        mirror.system = lambda: ("linux", "x86_64")
+        try:
+            with Home() as h:
+                h.timer_next, h.timer_mono = "", "1month 10h 44min 35.324444s"
+                when, problem = mirror.next_sync()
+                due = time.time() + 2668475.324444 - time.monotonic()
+                self.assertEqual(problem, "")
+                self.assertAlmostEqual(time.mktime(time.strptime(when[4:23], "%Y-%m-%d %H:%M:%S")), due, delta=5)
+        finally:
+            mirror.system = saved
 
     def test_G6_21_a_kept_json_file_has_three_answers_and_never_a_value_in_its_words(self):
         """M154 (G6.21; seen 2026-11-26 in a stand-in trial in a made home): a settings or state file whose top was a

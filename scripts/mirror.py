@@ -2373,21 +2373,27 @@ def next_sync():
     if nxt and nxt not in ("n/a", "0"):
         return nxt, ""
     # Seen on a stock Ubuntu 24.04: a next run kept on the boot clock has an empty wall-clock field.
-    mono = span_seconds(vals.get("NextElapseUSecMonotonic", ""))
+    boot = vals.get("NextElapseUSecMonotonic", "").strip()
+    mono = span_seconds(boot)
     if mono is not None:
         return time.strftime("%a %Y-%m-%d %H:%M:%S %Z", time.localtime(time.time() + mono - time.monotonic())), ""
+    if boot and boot not in SPAN_NONE:                  # M390: a next run in words this release does not know is one
+        return f"{shown_as_is(boot)} after this computer's start (as systemd gives it)", ""
     return "", "the sync timer is on but has no next run (after a restart, check it with: systemctl --user list-timers)"
 
 
-SPAN_UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400, "w": 604800}
+# M390 (G6.78): systemd counts a month as 30.4375 days and a year as 365.25 (systemd's own time-util.h); a computer that
+# has been up for longer than a month gives its next run as "1month 10h 44min 35.32s"
+SPAN_UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400, "w": 604800, "month": 2629800, "y": 31557600}
+SPAN_NONE = ("infinity", "0", "n/a")
 
 
 def span_seconds(text):
     """systemd's time span ('7min 35.596695s', '2h', '0') in seconds; None for empty, 'infinity' or unreadable."""
     text = (text or "").strip()
-    if not text or text in ("infinity", "0", "n/a"):
+    if not text or text in SPAN_NONE:
         return None
-    parts = re.findall(r"([0-9.]+)\s*(us|ms|min|s|h|d|w)\b", text)
+    parts = re.findall(r"([0-9.]+)\s*(us|ms|month|min|s|h|d|w|y)\b", text)
     if not parts or "".join(a + b for a, b in parts) != text.replace(" ", ""):
         return None
     return sum(float(a) * SPAN_UNITS[b] for a, b in parts)
