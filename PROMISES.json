@@ -5345,6 +5345,22 @@
    "stand_in": "GitHub and the service manager; the timer's sync is run as its service runs it (sync --from-timer), and the days are written into the record. The forge is real",
    "seen": "2026-12-23, found while M488 was looked at, and run in the suite's own home on the code of the next version (afed6b3c1736d78c6774df51a3de6f8c09f1f441): after a first copy, config include with a name that matches none, then the timer's sync four times. Each ended 2, and status ended 0: 0 behind, and a note that two copies are not refreshed. 0.1.4 says the same for half an hour and then calls each copy too old. In no release: M391 took that away. Kind: RUNS. Not seen on a person's computer.",
    "promise": "While the include list matches no project GitHub shows, so that every sync stops, status calls that a problem, says since when, and names the step. After three times without a copy the hold file says it, where a version writes hold files, and after a day the line at a session's start. A list set right ends it at once."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "moved_why": "",
+   "id": "M490",
+   "codon": "G9.82",
+   "test": "test_G9_82_a_delete_of_the_copies_with_the_state_or_the_forge_missing_deletes_nothing",
+   "stand_in": "GitHub and the service manager, and a folder that is moved away in the place of a disk that is not connected; the forge, the copies and the folders are real",
+   "seen": "2026-12-23, found by a reader, then run with 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and 0.1.3 (d4f0d0dae24b3bc7e5eabee9866262e07e1a13b9), GitHub and systemd as stand-ins, the real Gitea (logs sha256 2243854e2763b763 and bc3acc1cbfeee09d): the mirror's state.json was lost and the disk of the forge was away. uninstall --delete-copies asked for no number, deleted the skill's own git history of every project on this computer, that of one that was gone from GitHub with them, and the settings and the keys, the forge's password and its key among them, said \"Kept: nothing\" and ended 0. The copies and the forge's database, on the disk that was away, stayed byte for byte, also the copy of the project that was gone from GitHub: its last history is lost only where that disk does not come back, or where a commit stood in the skill's own git history alone. In a second run state.json was lost, the forge was there, and the copy of the project gone from GitHub was not in it: it called the mirror's own copy of the other project a thing the mirror did not make, and gave the step to move it out; after that it asked for the number 0, and took the skill's git histories, the only one of the gone project with them. Kind: LOSES. Not seen on a person's computer.",
+   "promise": "uninstall --delete-copies asks for the number, and deletes a git history, a copy, the settings or the forge's password and key, only where the mirror's record of its copies and the forge's database are there and were read. Where one is not, while anything of a mirror is here, all of those stay: it names which one is missing, says that a disk that is not connected looks the same, and ends 1. It never calls a project in the forge another's where the record that counts the copies was not read."
   }
  ],
  "declined": []

@@ -9525,7 +9525,7 @@ def cmd_uninstall(args):
     if args.delete_copies:
         # M380, M300 and M301: before the forge is stopped and before the number is asked; a mount first, since what is mounted
         # cannot be moved
-        in_it = link_stop(p, st) or ("" if lost else mount_stop(p, st) or not_the_mirrors_stop(p, st, False))
+        in_it = link_stop(p, st) or ("" if lost else mount_stop(p, st) or not_whole_stop(p, record) or not_the_mirrors_stop(p, st, False))
         if in_it:
             if os.path.exists(p["data"]):
                 drop_lock(p)
@@ -10279,7 +10279,7 @@ def link_stop(p, st):
             "This command deletes nothing through a link, so it stopped before it began, and nothing was changed.\n"
             f"The one next step: {first}look in {shown_as_is(to or x)} yourself, delete " + ("those files" if large else "the mirror's copies")
             + " there as any folder of yours, "
-            "and take the link away; the rest then goes with the same command again: "
+            "and take the link away; then the same command again takes the rest, or names what is left for you: "
             + own_command(p, "uninstall", "--delete-copies") + "\nTo take the mirror off and keep the copies where they are: "
             + own_command(p, "uninstall"))
 
@@ -10296,6 +10296,31 @@ def upgrade_backups(p):
             (read_made(p)[0] or {}).get(d) == "tree:other") else 0
     except OSError:
         return 0
+
+
+def not_whole_stop(p, record):
+    """M490 (G9.82): the words that stop --delete-copies before anything goes, where the state, which counts the copies, or the forge's
+    database was not read. "" also where no git history, no password or key of the forge and no copy is here (after a plain uninstall), and
+    where a delete that stopped part-way (M179) took the forge's folder: it is off the record then."""
+    db = os.path.join(p["forge"], "data", "gitea.db")
+    lacks = ([] if record == "read" else [f"the mirror's record of its copies, {shown_as_is(p['state'])}, "
+                                          + ("is not there" if record == "none" else "could not be read")]) + (
+        [] if entry_there(db) is True else [f"the forge's database, {shown_as_is(db)}, is not there or could not be read"])
+    try:
+        cache = bool(os.listdir(p["cache"]))
+    except OSError as e:
+        cache = not isinstance(e, FileNotFoundError)
+    said, top = " and ".join(lacks), os.path.abspath(p["forge"])
+    here = cache or any(entry_there(p[k]) is not False for k in ("password", "mirror_key")) or record != "read" and copies_on_disk(p) != 0
+    went = top not in (read_made(p)[0] or {top}) and not os.path.lexists(top)
+    if not said or not here or went:
+        return ""
+    return (f"Nothing was changed. {said[0].upper()}{said[1:]}, so which copies and git histories are here, and "
+            "which is the last one of its project, is not known. A disk that is not connected looks the same. The one next step: connect it, "
+            f"then run the same command again: {own_command(p, 'uninstall', '--delete-copies')}\n"
+            f"If that is gone for good: copy what you want to keep out of {shown_as_is(p['data'])} first"
+            + (f", with the skill's own git history of each project in {shown_as_is(p['cache'])}" if cache else "")
+            + f". Then take the mirror off: {own_command(p, 'uninstall')}\nWhat is in {shown_as_is(p['data'])} after that is yours to delete.")
 
 
 def not_the_mirrors(p, st):

@@ -20073,6 +20073,14 @@ class G9(unittest.TestCase):
                 shutil.rmtree(off)
                 os.remove(x)
                 rc, out = self.leaves_with_two("--delete-copies")
+                if way in ("forge", "data"):        # M490: the database lay behind the link too, so what is left is the person's
+                    self.assertEqual((rc, os.path.lexists(p["state"])), (1, True), out)
+                    self.assertIn("Nothing was changed. The forge's database, ", out)
+                    self.assertIn(f"What is in {p['data']} after that is yours to delete.", out)
+                    self.assertNotIn("type the number", out)
+                    rc, out = self.leaves_with_two()        # the way out it prints
+                    self.assertEqual((rc, os.path.lexists(p["script"])), (0, False), out)
+                    continue
                 self.assertEqual((rc, os.path.lexists(p["data"])), (0, False), out)
                 self.assertNotIn("(2 copies", out.split("Gone now:", 1)[1])
         with self.subTest("the folder of the copies' large files is a link"):
@@ -20138,6 +20146,10 @@ class G9(unittest.TestCase):
                 os.rename(at, os.path.join(away, "disk"))          # what unmounting does: the files are elsewhere, and the
                 os.mkdir(at)                                       # folder it stood on is empty
                 rc, out = self.leaves_with_two(*([] if case == "kept" else ["--delete-copies"]))
+                if case == "the forge's folder":                   # M490: its database is away with it: no number is asked, nothing goes
+                    self.assertEqual((rc, os.path.exists(p["state"]), os.path.exists(p["settings"])), (1, True, True), out)
+                    self.assertIn("Nothing was changed. The forge's database, ", out)
+                    continue
                 self.assertEqual(rc, 0, out)
                 self.assertNotIn("Kept: nothing", out)
                 self.assertNotIn("(2 copies", out)
@@ -20166,6 +20178,48 @@ class G9(unittest.TestCase):
             finally:
                 os.chmod(os.path.join(top, "mirror"), 0o700)
         self.assertEqual(mirror.away_line(p, [], None), "")
+
+    def test_G9_82_a_delete_of_the_copies_with_the_state_or_the_forge_missing_deletes_nothing(self):
+        """M490: with state.json lost or damaged, or a new one that counts no copy, and the forge's disk away, uninstall --delete-copies asked
+        for no number and took the skill's own git histories, the settings and the forge's password and key (the copies stayed, on that
+        disk); with the forge there it called the mirror's own copies another's."""
+        w = self.lies_on_a_disk("read")[0]
+        p, disk, state = w.p, os.path.join(w.home.tmp, "disk"), fread(w.p["state"])
+        none = json.dumps({**json.loads(state), "repos": {}}, indent=1) + "\n"
+        whole = lambda: {f: fread_bytes(f) for top in (p["data"], p["conf"], disk) for at, _, fs in os.walk(top) for f in (
+            os.path.join(at, x) for x in fs) if not f.startswith(os.path.join(p["forge"], "log")) and os.path.isfile(f)}
+        stop_forge(w.home)
+        for said, away in ((None, True), ("{ cut", True), (none, True), (state, True), (None, False), ("{ cut", False)):
+            with self.subTest(state=(said or "not there")[:9], away=away):
+                if said is None:
+                    os.remove(p["state"])
+                else:
+                    mirror.write_file(p["state"], said)
+                if away:
+                    os.rename(p["forge"], disk)
+                before = whole()
+                self.assertTrue([f for f in before if f.startswith(p["cache"] + os.sep)])
+                rc, out = self.leaves_with_two("--delete-copies")
+                self.assertEqual((rc, whole() == before), (1, True), out)
+                self.assertIn("Nothing was changed. The ", out)
+                self.assertEqual("he mirror's record of its copies, " + p["state"] in out, said in (None, "{ cut"), out)
+                self.assertEqual("he forge's database, " + os.path.join(p["forge"], "data", "gitea.db") in out, away, out)
+                self.assertIn("A disk that is not connected looks the same. The one next step: connect it, ", out)
+                self.assertIn(f"the skill's own git history of each project in {p['cache']}. Then take the mirror off: ", out)
+                self.assertNotRegex(out, "(?i)kept: nothing|not made by the mirror|type the number")
+                if away:
+                    os.rename(disk, p["forge"])
+                mirror.write_file(p["state"], state)
+        os.remove(p["state"])                       # gone for good: the way out that it prints, then the same command again
+        shutil.copytree(p["cache"], os.path.join(w.home.tmp, "mine"))
+        self.assertEqual(self.leaves_with_two()[0], 0)
+        rc, out = self.leaves_with_two("--delete-copies")
+        self.assertEqual((rc, os.path.isdir(p["forge"]), "own git history" in out), (1, True, False), out)
+        self.assertIn(f"\nWhat is in {p['data']} after that is yours to delete.", out)
+        mirror.write_file(p["state"], state)
+        shutil.rmtree(p["forge"])                   # a delete that stopped part-way: the forge went, the state is there; it goes on
+        rc, out = self.leaves_with_two("--delete-copies")
+        self.assertEqual((rc, os.path.lexists(p["data"])), (0, False), out)
 
     def test_G9_37_what_the_mirror_did_not_make_in_the_forges_folder_stops_the_delete_of_the_copies(self):
         """M301 (seen 2026-12-13 on a stock Ubuntu 24.04 guest): uninstall --delete-copies deleted a folder of the person's
