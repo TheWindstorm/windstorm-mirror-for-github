@@ -375,8 +375,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     again. The copy can open on another branch than GitHub does, so pick the one you want by name if you clone from
     the copy. Cured in 0.1.5 (row M392);
   - do not run `setup` while a backup is being made. What you add or change in the mirror's own forge during that
-    time can be missing from the backup, and the backup does not say so. If it happened, make the backup again. Your
-    copies from GitHub were whole in each such backup we could restore (row M423);
+    time can be missing from the backup, or the backup may not restore at all, and the backup does not say so. If it
+    happened, make the backup again. Your copies from GitHub were whole in each such backup we could restore (row
+    M423);
   - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
     such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
     the project again. The same happens when a branch is only renamed in its upper and lower case (Dev to dev) and
