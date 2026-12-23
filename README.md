@@ -384,6 +384,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     the next sync copies the project again. A new branch of that name without those commits does not help. From 0.1.5
     a deleted kept no longer stops the copy. While kept stands and another branch is deleted or rewritten, it still
     stops, and `sync` says to rename kept on GitHub, which frees it;
+  - while one of your projects cannot be copied, every sync fetches all your projects from GitHub again, not only the
+    changed ones. Nothing is lost by it. Cured in a later version (row M420);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);

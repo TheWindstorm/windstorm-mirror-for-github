@@ -5169,6 +5169,22 @@
    "seen": "2026-12-22, in a reading of the code, and then on a Linux computer with the code of 0.1.4, the real forge and a stand-in for GitHub: a project's default branch was renamed on GitHub from master to main. The forge does not delete a copy's default branch, and one push, all or nothing, held that delete and every new commit; it refused it whole (\"Branch master is the default branch and cannot be deleted\"), at every sync from then on. No new commit reached that project's copy, on any branch. The sync and status named the project and ended 1; what the copy held stayed; the other projects were copied. With a branch named master made again on GitHub, the next sync copied it all; with that one deleted again, the copy stopped again. The same evening, wider: the tool did not tell the forge which branch is GitHub's default, and the forge takes one itself at the first copy: main if it is there, else master, else the first branch by name. Nine projects were tried. The copy opened on GitHub's default in four: main or master with a topic branch beside it, develop alone, and develop with a branch that comes after it by name. In five it opened on another one: develop with a-topic, develop with main, trunk with master, live with dev, and master with main and dev. Then the branch each of the five opened on, no default on GitHub, was deleted there, as after a pull request: all five stopped in the same way. Every release from 0.1.0 to 0.1.4 does it.",
    "promise": "A copy opens on the branch GitHub's own answer names as the default, once the copy shows it, so any other branch can go. Where the forge refuses that move, or one of the reads for it fails, nothing is moved, the sync and status say so and end 1, and what was copied is copied. A project whose default branch is renamed or deleted on GitHub is copied on. New commits go first; the old branch's commit is kept and read back in the copy; the copy's default moves to the branch GitHub's own answer of that sync names, once the copy shows that branch; and only then the old name goes. Where the forge refuses one of these steps, or a sync is cut between two of them, the new commits are there, nothing is lost, the sync and status say what is not settled and end 1, and the next sync goes on. A project an older version left stuck heals at the first sync. Where GitHub's new default cannot stand beside the old one (feature and feature/x), or GitHub names none it holds, the old one stays the copy's default, nothing is deleted there, and it is said, with the step where there is one.",
    "proof_owed": "one real rename of a default branch on GitHub, copied by the released version's own code"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "GitHub, with a fetch of one project that outlasts a small time limit; the forge is the real Gitea",
+   "moved_why": "",
+   "id": "M420",
+   "codon": "G4.28",
+   "seen": "2026-12-22, in a trial on a real Windows 11 with a stand-in for GitHub: the daily full pass, which fetches every project, counted as done only when no project had a problem. With one project that could not be copied, the next sync was a full pass again, and so was every one after it: a person with one such project fetches all of their projects from GitHub every 15 minutes. Every such sync also called itself a first copy (\"first copy: 3 of 11 done\"). In every release so far.",
+   "promise": "A full pass is done once every project GitHub shows was tried. A project that could not be copied is tried again at every sync by itself; the others are fetched when they changed, and once a day. Where a list of projects could not be read, the full pass is made again. The words of a first copy are said by the first full pass alone, and status says that there is no good sync yet since each one so far met a problem."
   }
  ],
  "declined": []
