@@ -8732,6 +8732,39 @@ class G5(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual(self.branches_of(w, "alpha")[0]["main"], w.gh_refs("someone/alpha")["refs/heads/main"])
 
+    def test_G5_13_a_name_in_the_place_of_the_days_folder_ends_the_search_for_a_kept_name(self):
+        """M387: a branch that a person made in the forge can stand where the day's folder of kept names has to be (`kept/2026-12-23`,
+        or `kept` itself). No kept name fits beside it on that day, and the search for one went on without end, the sync's lock in
+        hand (found 2026-12-23, before a release held it). Nothing is moved then, as in 0.1.4."""
+        from unittest import mock
+        real = mirror.in_the_way
+        for stands, ends in (("kept", None), ("kept/DAY", None), ("kept/DAY/gone", 1), ("kept/DAY/gone/x", 1), ("kept/2020-01-01", 1)):
+            with self.subTest(stands=stands), tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home, \
+                    mock.patch.dict(os.environ, HOME=home, XDG_CONFIG_HOME=home):
+                self.assertEqual(mirror.run(["git", "init", "-q", "--bare", d]).returncode, 0)
+
+                def g(*a):
+                    out = mirror.git(d, "-c", "user.name=a", "-c", "user.email=a@example.com", *a)
+                    self.assertEqual(out.returncode, 0, out.stderr)
+                    return out.stdout.strip()
+                tree = g("write-tree")
+                stays, goes = g("commit-tree", tree, "-m", "stays"), g("commit-tree", tree, "-m", "goes")
+                day = time.strftime("%Y-%m-%d", time.gmtime())
+                for ref, sha in (("heads/main", stays), ("forge/heads/main", stays), ("forge/heads/gone", goes), (stands.replace("DAY", day), stays)):
+                    g("update-ref", "refs/" + ref, sha)
+                looked = []
+
+                def look(*a, **k):
+                    looked.append(a)
+                    if len(looked) > 50:
+                        raise AssertionError("the search for a kept name goes on without end")
+                    return real(*a, **k)
+                with mock.patch.object(mirror, "in_the_way", look), mock.patch.object(mirror.time, "strftime", lambda *a: day):
+                    made = mirror.keep_before_moving(d, [], "someone/alpha")
+                self.assertEqual(made if made is None else len(made), ends, made)
+                kept = g("for-each-ref", "--format=%(objectname)", "refs/kept").split()
+                self.assertEqual(kept.count(goes), 0 if ends is None else 1, kept)
+
     def test_G5_13_names_that_cannot_stand_side_by_side_go_in_an_order_the_forge_takes(self):
         """M387 (2026-12-22): on GitHub `feature` is deleted and `feature/x` made, or the other way round: git refuses a push that
         holds both, and the project's copy stood still for good. The same for `Dev` and `dev` on a disk that folds letter case (a

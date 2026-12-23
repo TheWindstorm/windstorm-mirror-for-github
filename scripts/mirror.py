@@ -4354,6 +4354,8 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True, shown=Non
                 continue
             keep = peeled.stdout.strip()
         dest, n, folder = f"refs/kept/{day}/{short}", 1, ""
+        if any(f"refs/kept/{day}/".startswith(r.casefold() + "/") for r in kept):
+            return None                                        # M387: it stands in the place of the day's folder, so no name fits today
         while True:
             at = git(cache, "rev-parse", "--verify", "-q", dest)
             if at.returncode not in (0, 1):                    # 1: not there; else unread, and a kept ref may stand there
