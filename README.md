@@ -367,6 +367,16 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
 - **Known, and not right yet:**
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
+  - a project's copy stops when the branch it opens on is renamed or deleted on GitHub: new commits no longer reach
+    it. That branch is main or master where the project has one, as when master is renamed to main. Where it has
+    neither, it can be any branch, also a short-lived one that is deleted after its pull request. `sync` and `status`
+    name the project and that branch and end 1. What the copy already holds stays. Your other projects go on. Until
+    0.1.5: make a branch with that name again on GitHub and leave it there, and the next sync copies the project
+    again. The copy can open on another branch than GitHub does, so pick the one you want by name if you clone from
+    the copy. Cured in 0.1.5 (row M392);
+  - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
+    such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
+    the project again. Cured in 0.1.5 (row M387);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
@@ -418,8 +428,11 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
     problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
     doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
-    sync runs, it is true. Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5
+    sync runs, it is true, but for a computer that has been up for more than 30 days (the next point). Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5
     (#418);
+  - on Linux, once the computer has been up for more than 30 days, `status` says that the sync timer has no next run, and
+    ends 1. That is false: the syncs run all the same. The line "last good sync" shows it. Do not set the mirror up again
+    and do not restart the computer for it. The cure is due in 0.1.5 (row M390);
   - for a copy of this skill that no catalog installed, such as a clone, `status` says "no release check" in its version
     line. That is not true: read the line "newer release" below it, which says whether a newer one is out. The cure is
     due in 0.1.5 (#419);
