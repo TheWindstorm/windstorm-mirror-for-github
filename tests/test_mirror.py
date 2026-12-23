@@ -8614,7 +8614,7 @@ class G5(unittest.TestCase):
         first line, the look whether a kept name is taken, and the write of git's settings. The copy then holds exactly
         what it held, nothing is said to be kept, and the next sync keeps every old commit."""
         from unittest import mock
-        reads = 12
+        reads = 26
         names = [f"p{i}" for i in range(reads)] + ["part", "taken", "locked"]
         with World(self) as w:
             sha = {}

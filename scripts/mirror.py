@@ -4605,6 +4605,7 @@ def push_into(p, forge, cache, rec, gh, held_by, name, moved, report, stays, fol
     put = {x.split(":", 1)[1]: x for x in specs if not x.startswith(":")}
     there = {x[1:] for x in specs if x.startswith(":")}         # with `stays`, these stand in the way and stay
     waits = {x: w for x in put for w in [in_the_way(x, there, fold)] if w}
+    here = refs_under(cache, "refs/heads", "refs/kept")         # M307: every read of names comes before the first push
     before = sorted({y[len("refs/heads/"):] for x, w in waits.items() if x.startswith("refs/heads/kept/") for y in w})
     if before:                                                  # nothing moves in a push that lacks an old commit to be kept
         return KEPT_IN_THE_WAY.format(name=shown_names(before), why="git cannot hold both"), ""
@@ -4630,7 +4631,6 @@ def push_into(p, forge, cache, rec, gh, held_by, name, moved, report, stays, fol
         return DEFAULT_STAYS.format(old=old + note, why=stays, rest=(
             f"; not copied, as the old names stand in their way: {names_of(waits)}" if waits else "") + (
             "; every other branch and tag is as GitHub has it" if any(not x.startswith("refs/heads/kept/") for x in put) else "")), ""
-    here = refs_under(cache, "refs/heads", "refs/kept")
     wanted = gh.get("default_branch") or ""
     head, to = (f"refs/heads/{as_read(x)}" for x in (held_by, wanted))
     move = held_by != wanted and to in here
