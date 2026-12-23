@@ -4377,7 +4377,7 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True, shown=Non
 def drop_old_kept(cache, days):
     """G5.2: kept refs older than the kept period are dropped. With the period left at its default, a kept ref
     that is the only ref reaching its commit stays.
-    M387: a branch or tag of GitHub's reaches it only where the copy has that name already, at a commit that reaches it too: one
+    M442: a branch or tag of GitHub's reaches it only where the copy has that name already, at a commit that reaches it too: one
     that is still to come can have to wait for another to go (push_into), and the forge can refuse it then, or a sync can end."""
     chosen = isinstance(days, (int, float)) and not isinstance(days, bool) and days >= 0
     limit = time.time() - (days if chosen else KEPT_DAYS) * 86400

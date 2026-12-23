@@ -5185,6 +5185,22 @@
    "codon": "G6.84",
    "seen": "2026-12-23, in a lab on Linux with the real forge and a stand-in for GitHub: `setup`, run while a backup was being made, started the forge under the backup's dump, since setup took no lock there. While a person's work went on in that forge, 8 of 13 backups were cut and `backup` ended 0 with its usual lines: projects in the database without their folder, or the database ahead of a repository. One of them could not be restored at all. 3 more ended with an error, 2 were whole. In most of those rounds the dump was slowed on purpose; at full speed 2 of 4 were cut, and in a second trial 4 of 8, one of which could not be restored. With nobody writing, 22 of 22 were whole. The copies from GitHub were whole in every backup that could be restored; what was lost is what a person had made in the forge itself. Every release so far has this. Kind: LOSES. Not seen on a person's computer, nor on a Mac.",
    "promise": "Setup never starts the forge while a backup or another command of the mirror has it off: it holds the sync's lock from its first write to its end, also as setup --from. Where another command runs, setup says which and since when, waits up to a minute, then ends with 3 and says what it has made by then, in a home with a mirror nothing. Once that command has ended, setup reads each of its stops again, since an uninstall or a setup --from may have changed what stands there. A backup asked for while setup runs is not made, and says why. A lock whose process has ended stops nobody. Where the forge runs right after its dump all the same, started by hand, say, no backup is made and it says why. Setup also holds the lock while it downloads the forge, which it does only where the forge's program is missing: a sync in that time does not run, and says that setup is running and since when; one the timer starts first waits for setup's end, up to two and a half minutes."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "moved_why": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G5_2_an_old_commit_put_back_on_github_is_dropped_only_once_the_copy_has_it",
+   "stand_in": "GitHub, the age of the kept name (a date of 2020 in it), and the forge's refusal of one push; the forge and its copies are the real ones",
+   "id": "M442",
+   "codon": "G5.2",
+   "seen": "2026-12-23, found by a second reading of the code and then run on Linux with the real forge and a stand-in for GitHub: an old commit kept under kept/ was dropped after the kept period of 90 days as soon as any branch or tag of GitHub's reached it, also one the copy did not have. A branch whose name is not UTF-8 text never comes to the copy, so the copy then held that commit no more. Every release so far has this; none has been out for 90 days, so with the period left as it is nobody can have met it. The code that makes way for a branch in another one's place (M387) would have opened a second road to it: a branch still waiting for its place, refused by the forge. Kind: LOSES. Not seen on a person's computer.",
+   "promise": "An old commit that is kept under kept/ is dropped after the kept period only where the copy itself has, before the sync and after it, another branch or tag that reaches it; one on GitHub that the copy does not have, or not yet, is no reason to drop it."
   }
  ],
  "declined": []
