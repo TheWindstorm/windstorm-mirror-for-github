@@ -9077,7 +9077,8 @@ class G5(unittest.TestCase):
         from unittest import mock
         with World(self) as w:
             for n, bs in {"alone": ("main", "kept"), "both": ("main", "side", "kept"), "opens": ("kept", "zeta"), "same": ("main", "side"),
-                          "waits": ("trunk", "vdev"), "cut": ("kept", "main", "zeta"), "there": ("main", "side", "kept")}.items():
+                          "waits": ("trunk", "vdev"), "cut": ("kept", "main", "zeta"), "there": ("main", "side", "kept"),
+                           "again": ("main", "side", "kept")}.items():
                 self.project_with(w, n, *bs)
                 w.gh.repos[f"someone/{n}"]["default_branch"] = bs[0]
             w.key_set()
@@ -9112,7 +9113,7 @@ class G5(unittest.TestCase):
             rc, out = w.sync()
             self.assertEqual((rc, "is kept as" in out), (0, False), out)
             # ended between the old commit's new name and the move of the copy's default: the next sync ends it, and nothing is left
-            was["cut"], was["there"] = (self.branches_of(w, n) for n in ("cut", "there"))
+            was.update({n: self.branches_of(w, n) for n in ("cut", "there", "again")})
             self.assertEqual(was["cut"][1], "kept")
             self.moved_on(w, "cut", "kept", None)
             w.gh.repos["someone/cut"]["default_branch"] = "main"
@@ -9124,18 +9125,23 @@ class G5(unittest.TestCase):
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
             self.whole_and_kept(w, "cut", "main", [("kept", old), ("main", was["cut"][0]["main"])])
-            # another branch deleted while `kept` stands on GitHub: named, nothing moves; `kept` renamed there, and all is copied
+            # while `kept` stands on GitHub another branch is deleted (there) or rewritten (again): named, nothing moves; `kept` renamed
+            # there, and all is copied
             w.gh.git("someone/there", "update-ref", "-d", "refs/heads/side")
-            w.gh.touch("someone/there")
+            w.gh.git("someone/again", "update-ref", "refs/heads/main", was["again"][0]["side"])
+            for n in ("there", "again"):
+                w.gh.touch(f"someone/{n}")
             rc, out = w.sync()
             self.assertEqual(rc, 1, out)
-            self.assertIn("problem: someone/there: " + mirror.KEPT_IS_A_BRANCH.format(name="kept"), out)
-            self.assertEqual(self.branches_of(w, "there"), was["there"])
-            w.gh.git("someone/there", "branch", "-m", "kept", "keep")
-            w.gh.touch("someone/there")
+            for n in ("there", "again"):
+                self.assertIn(f"problem: someone/{n}: " + mirror.KEPT_IS_A_BRANCH.format(name="kept"), out)
+                self.assertEqual(self.branches_of(w, n), was[n])
+                w.gh.git(f"someone/{n}", "branch", "-m", "kept", "keep")
+                w.gh.touch(f"someone/{n}")
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
-            self.whole_and_kept(w, "there", "main", [("kept", was["there"][0]["kept"]), ("side", was["there"][0]["side"])])
+            for n, gone in (("there", "side"), ("again", "main")):
+                self.whole_and_kept(w, n, "main", [("kept", was[n][0]["kept"]), (gone, was[n][0][gone])])
             # a branch of GitHub's by the very name an old commit gets today: said, and nothing in the copy moves
             day = time.strftime("%Y-%m-%d", time.gmtime())
             w.gh.git("someone/same", "update-ref", "-d", "refs/heads/side")
@@ -19290,7 +19296,7 @@ class G9(unittest.TestCase):
             os.symlink(os.path.join(away, "r"), top)
             rc, out = delete("2\n")
             self.assertEqual((rc, os.path.islink(top)), (1, True), out)
-            self.assertIn(f"\n  {top}\n", out)
+            self.assertIn(f"Not deleted: {top} is a link, and it leads to {os.path.join(away, 'r')}; ", out)      # row M380's words
             os.remove(top)
             os.rename(os.path.join(away, "r"), top)
             # a folder that cannot be read: named, never passed over
