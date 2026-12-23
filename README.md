@@ -377,6 +377,13 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
     such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
     the project again. Cured in 0.1.5 (row M387);
+  - a project that has a branch named kept stops in the same way when any of its branches, kept included, is deleted
+    or has its history rewritten: the copy keeps old commits under names that begin with kept/, and git cannot hold
+    those beside a branch named kept. `sync` and `status` name the project and end 1; what the copy already holds
+    stays, and your other projects go on. Until 0.1.5: put the branch back on GitHub with its old commits in it, and
+    the next sync copies the project again. A new branch of that name without those commits does not help. From 0.1.5
+    a deleted kept no longer stops the copy. While kept stands and another branch is deleted or rewritten, it still
+    stops, and `sync` says to rename kept on GitHub, which frees it;
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
     with 1 from the first minute, naming the folders of the Python it runs with as problems; nothing needs doing about
     them. Not changed yet: it waits for a report from a person who meets it (row M149);
