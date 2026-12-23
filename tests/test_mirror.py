@@ -19458,8 +19458,10 @@ class G10(unittest.TestCase):
         paras = [p for p in every if " ".join(p.split()).startswith("First, git:")]
         self.assertEqual(len(paras), 1, "no one paragraph that begins 'First, git:'")
         self.assertEqual(" ".join(every[every.index(paras[0]) - 1].split()),
-                         "On Windows no part of the mirror works yet: every command says so in one line and makes nothing. "
+                         "**On Windows:** no part of the mirror works yet. Every command says so in one line and makes nothing. "
                          "Windows is planned for version 0.2.0.")
+        # the maintainer's rule of 2026-12-22: what works on Windows today is said on the first screen, with no day for what comes
+        self.assertTrue(any(x.startswith("**On Windows:**") for x in text.splitlines()[:25]), "not in the first 25 lines")
         para = " ".join(paras[0].split())
         for words in ("install it before anything else", "that install is your own",
                       "On Windows: Git for Windows, from https://git-scm.com."):
