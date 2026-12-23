@@ -8151,7 +8151,7 @@ class G5(unittest.TestCase):
             # a state that holds no list of GitHub's for it: nothing is said of GitHub
             st = mirror.load_json(w.p["state"], {})
             for r in st["repos"].values():
-                r["refs"] = {}
+                r["refs"], r["seen_refs"] = {}, {}         # neither the list it was made whole by, nor the one the last sync read
             mirror.write_file(w.p["state"], json.dumps(st))
             w.gh.git("someone/alpha", "update-ref", "refs/heads/main", first)
             rc, out = w.sync()
