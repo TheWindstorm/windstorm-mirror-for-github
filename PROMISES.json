@@ -5202,6 +5202,38 @@
    "seen": "2026-12-22, found by reading the code, then tried on a Linux computer with a real setup and the real forge, not seen on a person's computer: uninstall --delete-copies takes the mirror off, lets go of the sync's lock and asks for the number of the copies. A setup in another window while it waited, the person's agent putting the mirror back say, made a new forge on the same copies and ended 0; the number typed after that deleted every copy under the new forge, and uninstall ended 0 too. On every system, in every release so far.",
    "promise": "Between the question of uninstall --delete-copies and the delete, nothing that came meanwhile is deleted under a mirror that runs: once the number is typed, uninstall takes the sync's lock again and reads that no other command of the mirror runs, that no forge of this mirror's runs, and that setup put nothing back. Where one of these is so, or could not be read, no copy goes, it ends 1, and says what it found and the one next step. Setup itself is unchanged: it deletes nothing here, and its words are as before.",
    "proof_owed": "the released version, two windows on a real computer: setup in the second while the first asks for the number"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "GitHub, and the service manager (the suite's stand-ins), and at the lock a process of the skill's name that only sleeps; the forge, its dump and the backup's file are the real ones",
+   "moved_why": "",
+   "id": "M423",
+   "codon": "G6.84",
+   "seen": "2026-12-23, in a lab on Linux with the real forge and a stand-in for GitHub: `setup`, run while a backup was being made, started the forge under the backup's dump, since setup took no lock there. While a person's work went on in that forge, 8 of 13 backups were cut and `backup` ended 0 with its usual lines: projects in the database without their folder, or the database ahead of a repository. One of them could not be restored at all. 3 more ended with an error, 2 were whole. In most of those rounds the dump was slowed on purpose; at full speed 2 of 4 were cut. With nobody writing, 22 of 22 were whole. The copies from GitHub were whole in every backup that could be restored; what was lost is what a person had made in the forge itself. Every release so far has this. Kind: LOSES. Not seen on a person's computer, nor on a Mac.",
+   "promise": "Setup never starts the forge while a backup or another command of the mirror has it off: it holds the sync's lock from its first write to its end, also as setup --from. Where another command runs, setup says which and since when, waits up to a minute, then ends with 3 and nothing changed, or, where it had only just made its folders in a new home, says so. A backup asked for while setup runs is not made, and says why. A lock whose process has ended stops nobody. And where the forge runs right after its dump all the same, started by hand, say, no backup is made and it says why."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "",
+   "stand_in": "GitHub (the suite's stand-in) and the program that takes the port (the test's own); the forge is the real one",
+   "moved_why": "",
+   "id": "M424",
+   "codon": "G6.83",
+   "seen": "2026-12-23, on Linux with the real forge and a stand-in for GitHub, while a walk for M346 was made: the forge was stopped while the second of two projects was fetched, and another program took its port. The sync stopped and said so, and sent that program nothing. Its record then held no count: status said '0 copied', 'the ones unchanged not counted by that sync' and '0 GitHub API call(s)', though the sync had asked GitHub and read a project unchanged; a project it had copied before the stop would be '0 copied' too. Every release so far has this. Kind: FALSE. Not seen on a person's computer.",
+   "promise": "After a sync that stopped part way because another program took the forge's port, or because who holds it could not be read, status says what that sync had copied, read unchanged and asked of GitHub by then, never 0 for what it did."
   }
  ],
  "declined": []

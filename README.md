@@ -374,6 +374,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     0.1.5: make a branch with that name again on GitHub and leave it there, and the next sync copies the project
     again. The copy can open on another branch than GitHub does, so pick the one you want by name if you clone from
     the copy. Cured in 0.1.5 (row M392);
+  - do not run `setup` while a backup is being made. What you add or change in the mirror's own forge during that
+    time can be missing from the backup, and the backup does not say so. If it happened, make the backup again. Your
+    copies from GitHub were whole in each such backup we could restore (row M423);
   - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
     such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
     the project again. The same happens when a branch is only renamed in its upper and lower case (Dev to dev) and
@@ -391,6 +394,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - while one of your projects cannot be copied, every sync fetches all your projects from GitHub again, not only the
     changed ones, and, from four projects on, says each time that it is a first copy. Nothing is lost by it. Cured in
     a later version (row M420);
+  - when another program takes the forge's port in the middle of a sync, that sync stops and says so, but `status`
+    can then say that it copied 0 projects and asked GitHub nothing, though it did. Cured in a later version (row
+    M424);
   - while `uninstall --delete-copies` waits for the number, do not run setup in another window: the new setup's forge
     and GitHub key would stay behind without a word. Cured in a later version (row M411);
   - on a Mac that carries Apple's developer tools, installed there by another account, an administrator, `status` ends
