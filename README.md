@@ -378,8 +378,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
     the project again. The same happens when a branch is only renamed in its upper and lower case (Dev to dev) and
     the copy lies on a disk that takes the two for one name, as a Mac's usual disk does. Renaming it back to its old
-    letters on GitHub frees the project (seen on a Mac). Another new name does not free it when the branch is the
-    one the project opens on. Cured in 0.1.5 (row M387);
+    letters on GitHub frees the project (seen on macOS 13.7.8, on a Mac that carries Apple's developer tools, in a
+    test account, with a stand-in for GitHub). Another new name does not free it when the branch is the one the
+    project opens on. Cured in 0.1.5 (row M387);
   - a project that has a branch named kept stops in the same way when any of its branches, kept included, is deleted
     or has its history rewritten: the copy keeps old commits under names that begin with kept/, and git cannot hold
     those beside a branch named kept. `sync` and `status` name the project and end 1; what the copy already holds
@@ -454,7 +455,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - on Linux and on a Mac, a program of yours that listens on the forge's port number at another address stops the
     mirror. If setup says that who holds the forge's port cannot be read, run setup again: it picks a new port. If sync
     says that another program holds the forge's port, a program of yours may be listening on the same port number at
-    another address (::1 or a network address): stop it, or run setup again. The cure is due in 0.1.5 (row M360);
+    another address (::1 or a network address): stop it, or run setup again. Seen on Linux; the rest is read in the
+    code, and it was not seen on a Mac that carries Apple's developer tools, in any account of ours. The cure is due
+    in 0.1.5 (row M360);
   - on Python 3.13 and newer, a backup that cannot be written (a full disk, a file-size limit) can also print a few lines
     of Python's own, ending "RuntimeError: lost gzip_file". They change nothing: no backup was made, as the backup itself
     says, and the part it began is removed. The cure is due in 0.1.5 (row M361);
@@ -463,12 +466,14 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     refreshed; the other projects go on. The line ends in one of two ways, by the git you have: `Unable to create
     '.../refs/heads/main.lock': File exists.` or `fetching ref refs/heads/main failed: reference already exists` (with
     your branch's name for main). Run `sync` yourself; if it says that another sync is running, wait until that one has
-    ended and run it again. Once it ends and names the project in one of these two ways, take away the lock files that
-    nothing has touched for ten minutes (the line below prints each and touches nothing else), and run `sync` again.
+    ended and run it again. Once it ends and names the project in one of these two ways, list the lock files that
+    nothing has touched for ten minutes; the line below prints their paths and changes nothing. Delete each file it
+    names, one by one, with `rm "PATH"` (the printed path for PATH, inside the quotes), and run `sync` again.
     If you set WSM_HOME or XDG_DATA_HOME, the cache is in the folder they name; put that path in the line. On Linux:
-    `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
-    On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -print -delete`.
-    The cure is due in 0.2.0 (row M372);
+    `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10`.
+    On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10`.
+    Seen on Linux; for a Mac it is read in the code, and it was not seen on a Mac that carries Apple's developer
+    tools, in any account of ours. The cure is due in 0.2.0 (row M372);
   - `status` writes the record it read at its start back at its end (0.1.3 does too). If `status` runs at the moment a
     sync ends, it can go on naming the sync before; the copies are not touched, and the next sync puts it right. Seen
     once; the cause is read in the code, and so is the rest here, which was not seen on a person's computer: a `go` you
@@ -482,7 +487,8 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     skill's own file, mirror.py, gets the new one in its place (your account may do more with it, no other account
     is let in, and nothing is deleted). Type the chmod with the folder alone, without the comma or full stop behind it, press
     Return, then type the second command, from python3 on; a step that begins with "sudo chown" the same way. Seen on
-    macOS 27.2.1, with the chmod line typed against a folder and a file made for it; on Linux that line pasted whole
+    macOS 27.2.1, on a Mac that carries Apple's developer tools, in the test account above that is not an
+    administrator, with the chmod line typed against a folder and a file made for it; on Linux that line pasted whole
     ends with an error and changes nothing. Since 0.1.0. The cure is due in 0.1.5 (row M378);
   - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
     proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
