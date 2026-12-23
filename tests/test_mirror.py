@@ -14207,6 +14207,7 @@ def other_account():
 
 class G8(unittest.TestCase):
     def test_G8_1_the_forge_answers_on_this_computer_only(self):
+        from unittest import mock
         addrs = mirror.own_addresses()[0]
         others = [a for a in addrs if not (a == "::1" or a.startswith("127."))]
         # Something that listens on every address is caught, address by address.
@@ -14250,14 +14251,18 @@ class G8(unittest.TestCase):
             self.assertTrue(read, "status did not read this computer's addresses")
             now = [a for a in read[-1] if not (a == "::1" or a.startswith("127."))]
             self.assertIn(f"network: the forge answers on 127.0.0.1 only (tried {len(now)} other address(es)", out)
-            saved = mirror.answers_on
-            mirror.answers_on = lambda a, p: ["192.0.2.7"]
-            try:
-                rc, out = status()
-            finally:
-                mirror.answers_on = saved
-            self.assertEqual(rc, 1)
-            self.assertIn("problem: the forge answers on 192.0.2.7, not only on 127.0.0.1", out)
+            for wide, code, told, network in (
+                    (True, 1, "problem: the forge answers on 192.0.2.7, not only on 127.0.0.1: other computers may reach it",
+                     "network: the forge answers on 192.0.2.7 too"),
+                    (None, 1, "at 192.0.2.7; whether it is this mirror's forge could not be read", "network: a program answers on 192.0.2.7 too"),
+                    (False, 0, "", "; a program that is not the forge answers on the same port number at 192.0.2.7")):
+                with self.subTest(a_listener_on_every_address=wide), mock.patch.object(mirror, "answers_on", lambda a, p: ["192.0.2.7"]), \
+                        mock.patch.object(mirror, "door_wide", lambda port: wide):
+                    rc, out = status()
+                    self.assertEqual(rc, code, out)
+                    self.assertIn(told, out)
+                    self.assertIn(network, out)
+                    self.assertEqual("may reach it" in out, wide is True, out)
 
     def test_G8_4_the_forge_never_writes_what_may_log_in_to_this_computer(self):
         """M64 (seen 2026-11-23 with the real pinned Gitea): stock Gitea writes the account's ~/.ssh/authorized_keys
@@ -15293,8 +15298,9 @@ class G8(unittest.TestCase):
         the skill makes to 127.0.0.1:<port> (that address, 0.0.0.0, and IPv6 ones that may take IPv4: the wildcard
         and ::ffff:127.0.0.1, counted so whatever their V6ONLY, which the tables do not show). A program of this
         account on the same port NUMBER at ::1 (and, on Linux, 127.0.0.2) neither stops setup's own first check
-        nor makes the forge read as held by another program; it is sent nothing. An IPv6 wildcard there still
-        does: the control, where the door stays shut."""
+        nor makes the forge read as held by another program; it is sent nothing. At a network address of this computer
+        status names it as what it is, never as the forge open to other computers (seen by a reader, 2026-12-22). An
+        IPv6 wildcard there still shuts the door: the control."""
         from unittest import mock
         if not real_gitea() and not os.environ.get("WSM_REQUIRE_GITEA"):
             raise unittest.SkipTest("no real pinned Gitea for this system")
@@ -15329,7 +15335,9 @@ class G8(unittest.TestCase):
             w.gh.commit("someone/alpha", {"a": b"1"})
             self.assertEqual(w.key_set()[0], 0)
             self.assertEqual(w.first_sync()[0], 0)
-            for addresses, shut in ((elsewhere, False), (["::"], True)):
+            net = [a for a in mirror.own_addresses()[0] if ":" not in a and not a.startswith("127.")][:1]
+            self.assertIs(mirror.door_wide(w.port), False)
+            for addresses, shut in ((elsewhere, False), *([(net, False)] if net else []), (["::"], True)):
                 with self.subTest(check="the forge's door", beside=addresses):
                     b = Beside(w.port, addresses)
                     try:
@@ -15347,8 +15355,13 @@ class G8(unittest.TestCase):
                         self.assertEqual(kind, ("mine", "this mirror's own forge holds it"))
                         self.assertEqual(rc, 0, out)
                         self.assertNotIn("another program", out + st)
+                        self.assertNotIn("other computers may reach it", st)
                         self.assertEqual(st_rc, 0, st)
-                        self.assertEqual(sent, [], "the program beside was sent a connection")
+                        if addresses == net:        # status's own read of this computer's addresses reaches it, and no more
+                            self.assertIn("network: the forge answers on 127.0.0.1 only ", st)
+                            self.assertIn(f"; a program that is not the forge answers on the same port number at {net[0]}", st)
+                        else:
+                            self.assertEqual(sent, [], "the program beside was sent a connection")
                     # a wildcard is reached by status's own read of this computer's addresses (M139): no check of it
             self.assertEqual(w.sync()[0], 0)
 
@@ -17133,6 +17146,18 @@ class G9(unittest.TestCase):
             self.assertEqual(fread(p["state"]), '{"port": ')
             self.assertFalse(os.path.lexists(os.path.join(p["data"], "sync.lock")))
 
+        # a state with one entry no command can read (changed by hand): uninstall goes to its end, and says it was not saved
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            st = mirror.load_json(w.p["state"], None)
+            mirror.write_file(w.p["state"], json.dumps(dict(st, github_list="by hand", linger_by_setup=True)), 0o600)
+            rc, out = quiet(mirror.main, ["uninstall"])
+            self.assertEqual((rc, os.path.lexists(w.p["bin"]), os.path.lexists(w.p["conf"])), (0, False, False), out)
+            self.assertNotIn("Stopped: ", out)
+
     def test_G6_75_a_chmod_or_chown_the_tool_prints_ends_its_line(self):
         """M378 (a Mac's own shells, 2026-12-22): the tool printed "chmod u+rwx FOLDER, then run the same command again:
         python3 -I .../mirror.py uninstall". Typed or pasted whole, a Mac's chmod took each word as one more name: the
@@ -18523,6 +18548,48 @@ class G9(unittest.TestCase):
                 rc, out = self.leaves_with_two("--delete-copies")
                 self.assertEqual((rc, os.path.lexists(p["data"])), (0, False), out)
                 self.assertNotIn("(2 copies", out.split("Gone now:", 1)[1])
+        with self.subTest("the folder of the copies' large files is a link"):
+            w, top, _, _ = self.lies_on_a_disk("read")
+            x, there = os.path.join(w.p["forge"], "data", "lfs"), os.path.join(tempfile.mkdtemp(prefix="wsm-disk-"), "lfs")
+            TEMPS.append(os.path.dirname(there))
+            os.makedirs(os.path.join(there, "ab"))
+            with open(os.path.join(there, "ab", "large"), "wb") as f:
+                f.write(b"large")
+            if os.path.isdir(x):
+                shutil.rmtree(x)
+            os.symlink(there, x)
+            state = fread_bytes(w.p["state"])
+            rc, out = self.leaves_with_two("--delete-copies")
+            self.assertEqual((rc, fread_bytes(w.p["state"]), len(left_in(top)) > 1), (1, state, True), out)
+            self.assertIn(f"Not deleted: {x} is a link, and it leads to {there}; the large files of your copies lie there. ", out)
+            self.assertIn(f"look in {there} yourself, delete those files there as any folder of yours, and take the link away", out)
+            self.assertEqual(fread_bytes(os.path.join(there, "ab", "large")), b"large")
+            shutil.rmtree(there)
+            os.remove(x)
+            rc, out = self.leaves_with_two("--delete-copies")
+            self.assertEqual((rc, os.path.lexists(w.p["data"])), (0, False), out)
+        with self.subTest("the folder of the copies is a link, and the state is lost"):
+            w, top, _, _ = self.lies_on_a_disk("read")
+            x, there = os.path.join(top, "mirror"), os.path.join(tempfile.mkdtemp(prefix="wsm-disk-"), "copies")
+            TEMPS.append(os.path.dirname(there))
+            os.rename(x, there)
+            os.symlink(there, x)
+            os.remove(w.p["state"])
+            rc, out = self.leaves_with_two("--delete-copies")
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"Not deleted: {x} is a link, and it leads to {there}; 2 copies of your projects lie there. ", out)
+        with self.subTest("the skill's whole folder was moved, with a link in its place"):       # the delete is made there
+            w, top, _, _ = self.lies_on_a_disk("read")
+            x, there = w.p["data"], os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="wsm-disk-")), "moved")
+            TEMPS.append(os.path.dirname(there))
+            os.rename(x, there)
+            os.symlink(there, x)
+            rc, out = self.leaves_with_two("--delete-copies")
+            self.assertEqual((rc, os.path.islink(x), os.listdir(there)), (0, True, []), out)
+            self.assertIn(f"The copies are deleted: the 2 on the disk are gone. {x} is a link, and the folder it leads to is "
+                          f"empty now: {there}. The skill made neither, so both stay: take them away yourself.", out)
+            for untrue in ("Not deleted", "still there", "not the skill's"):
+                self.assertNotIn(untrue, out)
         with self.subTest("no link: as ever"):
             w, top, _, _ = self.lies_on_a_disk("read")
             rc, out = self.leaves_with_two("--delete-copies")

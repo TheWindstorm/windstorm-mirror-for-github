@@ -3651,9 +3651,10 @@ class DoorShut(HardStop):
 
 LINUX_REACH = {"0100007F", "00000000", "0" * 32, "0000000000000000FFFF00000100007F", "0000000000000000FFFF000000000000"}
 MAC_REACH = {"127.0.0.1", "*", "::ffff:127.0.0.1"}          # netstat writes either family's wildcard as "*"
+LINUX_WIDE, MAC_WIDE = {"00000000", "0" * 32, "0000000000000000FFFF000000000000"}, {"*"}      # of those, the ones on every address
 
 
-def linux_listeners(port, files=None):
+def linux_listeners(port, files=None, at_=LINUX_REACH):
     """[(uid, inode)] of every TCP listener on this port that may take the skill's connections to 127.0.0.1, from the
     kernel's own tables (M360): one at 127.0.0.1 or at the IPv4 wildcard, or an IPv6 one at the wildcard, at
     ::ffff:127.0.0.1 or at the IPv4 wildcard so written, counted whatever its V6ONLY, which the tables do not show. One at another address (::1, a
@@ -3678,7 +3679,7 @@ def linux_listeners(port, files=None):
                 at, lport, uid, inode = c[1].rsplit(":", 1)[0].upper(), int(c[1].rsplit(":", 1)[1], 16), int(c[7]), int(c[9])
             except (IndexError, ValueError):
                 raise DoorUnread(True, f"{f} has a row this release does not know")
-            if c[3] == "0A" and lport == port and at in LINUX_REACH:
+            if c[3] == "0A" and lport == port and at in at_:
                 rows.append((uid, inode))
     return rows
 
@@ -3722,7 +3723,7 @@ def linux_holders(inodes, first=()):
     return found
 
 
-def mac_listeners(port, text):
+def mac_listeners(port, text, at_=MAC_REACH):
     """[(pid)] of every TCP listener on this port that may take the skill's connections to 127.0.0.1 (M360: at
     127.0.0.1, at a wildcard of either family, or at ::ffff:127.0.0.1), from netstat -anv's own columns, read by their
     header."""
@@ -3738,7 +3739,7 @@ def mac_listeners(port, text):
         c = line.split()
         if len(c) < after + 7 or not c[0].startswith("tcp"):
             continue
-        if c[5] != "LISTEN" or c[3].rsplit(".", 1)[-1] != str(port) or c[3].rsplit(".", 1)[0] not in MAC_REACH:
+        if c[5] != "LISTEN" or c[3].rsplit(".", 1)[-1] != str(port) or c[3].rsplit(".", 1)[0] not in at_:
             continue
         try:
             pids.append(int(c[-(after + 1)].rsplit(":", 1)[-1]))
@@ -3821,6 +3822,19 @@ def read_door(p, port):
     if not all(our_forge(p, exe, args) for _, exe, args in procs):
         return "other", "a program of this account that is not this mirror's forge holds it"
     return "mine", "this mirror's own forge holds it"
+
+
+def door_wide(port):
+    """M360 (G8.12), asked by status once the door reads 'mine' and another address of this computer answers on the same
+    port number: does a listener on this port take every address? True: it is the forge, open to other computers. False:
+    the forge listens on 127.0.0.1 alone, and what answers there is another program. None: it could not be read."""
+    try:
+        if system()[0] == "darwin":
+            out = subprocess.run(NETSTAT, capture_output=True, text=True, errors="replace", timeout=20)
+            return bool(mac_listeners(port, out.stdout, MAC_WIDE)) if out.returncode == 0 else None
+        return bool(linux_listeners(port, at_=LINUX_WIDE))
+    except (OSError, subprocess.SubprocessError, DoorUnread):
+        return None
 
 
 def door_line(kind, port, why, never=False, again="status"):
@@ -7258,11 +7272,13 @@ def cmd_status(args):
     if name_unread:
         notes.append("note: " + name_unread)
     outside = answers_on(addrs, st["port"])
+    wide = door_wide(st["port"]) if outside and up else None
+    beside, outside = (outside, []) if wide is False else ([], outside)     # M360: a program beside the forge is no problem of it
     phase("addresses tried")
     for a in outside:
-        # "the forge" is what answers only when the door read mine and the forge answered: then every listener on
-        # the port is ours (the owner's ruling, 11-24: the subject of the sentence is what was read)
-        problems.append(f"the forge answers on {a}, not only on 127.0.0.1: other computers may reach it" if up else
+        # "the forge" is what answers only when the door read mine, the forge answered and a listener takes every
+        # address (the owner's ruling, 11-24: the subject of the sentence is what was read)
+        problems.append(f"the forge answers on {a}, not only on 127.0.0.1: other computers may reach it" if wide else
                         f"a program answers on port {st['port']} at {a}, and it is not this mirror's forge as far as "
                         "this computer says" if shut_kind == "other" else
                         f"a program answers on port {st['port']} at {a}; whether it is this mirror's forge could not "
@@ -7352,7 +7368,8 @@ def cmd_status(args):
     others = [a for a in addrs if not (a == "::1" or a.startswith("127."))]
     if up:
         say(f"network: the forge answers on 127.0.0.1 only (tried {len(others)} other address(es) of this computer)"
-            if not outside else f"network: the forge answers on {', '.join(outside)} too")
+            + (f"; a program that is not the forge answers on the same port number at {', '.join(beside)}" if beside else "")
+            if not outside else f"network: {'the forge' if wide else 'a program'} answers on {', '.join(outside)} too")
     else:
         say(f"network: the forge was not reached, so where it answers was not checked (nothing answers on this port "
             f"at the {len(others)} other address(es) of this computer)" if not outside else
@@ -8896,7 +8913,9 @@ def cmd_uninstall(args):
     # Rule 6 (M65): a record that could not be read is never "setup made nothing": then no folder setup made is
     # taken away, it is said, and the record is never written over.
     raw = load_json(p["state"], None) if os.path.exists(p["state"]) else None
-    record = "read" if isinstance(raw, dict) else ("unreadable" if os.path.exists(p["state"]) else "none")
+    # M377: one entry that no command takes (state_wrong) makes it unreadable here too: the save below would refuse it
+    record = ("read" if isinstance(raw, dict) and not state_wrong(raw) else
+              "unreadable" if os.path.exists(p["state"]) else "none")
     st = raw if record == "read" else {}
     # M158 (G6.25): while the record of what the skill made is lost, nothing in the skill's folders is written,
     # removed or made (the state file too), and no new record is started
@@ -9311,7 +9330,7 @@ def take_data(p, removed, what, copies_line, known=(), keep=(), refused=None):
             if rec_left is not None and not any(entry_there(k) is not False for k in rec_left
                                                 if k != os.path.abspath(p["data"])):
                 os.remove(os.path.join(p["data"], MADE_RECORD))
-            if not os.listdir(p["data"]) and not mounted_on(p["data"]):
+            if not os.listdir(p["data"]) and not mounted_on(p["data"]) and not os.path.islink(p["data"]):
                 os.rmdir(p["data"])
         except OSError as e:
             failed.append(e)
@@ -9350,6 +9369,9 @@ def folder_stays_line(p, before):
     except OSError as e:
         return (f"{copies} The folder of copies stays at {p['data']}; what is in it could not be read "
                 f"({type(e).__name__}).")
+    if not names and os.path.islink(p["data"]):         # M380: the folder itself was moved, with a link left in its place
+        return (f"{copies} {shown_as_is(p['data'])} is a link, and the folder it leads to is empty now: "
+                f"{shown_as_is(os.path.realpath(p['data']))}. The skill made neither, so both stay: take them away yourself.")
     if not names:
         return (f"{copies} The folder of copies stays at {p['data']}, with nothing in it: another folder or disk is mounted "
                 "on it, and only who mounted it takes that off.")
@@ -9554,13 +9576,14 @@ def rmtree_whole_path(path):
         shutil.rmtree(path, onerror=stop)
 
 
-def copies_on_disk(p):
+def copies_on_disk(p, through=False):
     """M179: how many copies the forge keeps on the disk now (stock Gitea: data/gitea-repositories/<owner>/<name>.git,
-    each with its HEAD), read from the disk; None when a folder on the way could not be listed."""
+    each with its HEAD), read from the disk; None when a folder on the way could not be listed. An owner's folder that is a
+    link is not counted, but with `through` (M380), for the words that say where the copies lie."""
     root = os.path.join(p["forge"], "data", "gitea-repositories")
     try:
         owners = [os.path.join(root, o) for o in os.listdir(root)] if os.path.lexists(root) else []
-        return sum(1 for o in owners if os.path.isdir(o) and not os.path.islink(o)
+        return sum(1 for o in owners if os.path.isdir(o) and (through or not os.path.islink(o))
                    for x in os.listdir(o) if x.endswith(".git") and os.path.isfile(os.path.join(o, x, "HEAD")))
     except OSError:
         return None
@@ -9644,16 +9667,17 @@ def mount_stop(p, st):
 
 
 def copies_link(p):
-    """M380 (G9.53): the first link on the way to the copies, from the forge's folder to the folder of the copies, and where
-    it leads; None when there is none, or when a folder before it could not be read (the reads after this one say that)."""
-    x = p["forge"]
-    for below in ("data", "gitea-repositories", MIRROR_USER, None):
+    """M380 (G9.53): the first link on the way to the copies, from the forge's folder to the folder of the copies, or at
+    the folder of their large files beside them, and where it leads; None when there is none, or when a folder before it
+    could not be read (the reads after this one say that)."""
+    data = os.path.join(p["forge"], "data")
+    top = os.path.join(data, "gitea-repositories")
+    for x in (p["forge"], data, top, os.path.join(top, MIRROR_USER), os.path.join(data, "lfs")):
         try:
             if os.path.islink(x):
                 return x, os.path.join(os.path.dirname(x), os.readlink(x))
         except OSError:
             return x, ""
-        x = os.path.join(x, below or "")
     return None
 
 
@@ -9666,10 +9690,12 @@ def link_stop(p, st):
         return ""
     x, to = link
     here, first = copies_read(p, st)[0], ""
+    large = x == os.path.join(p["forge"], "data", "lfs")
     try:
         os.stat(to or x)
-        n = len(here or []) or copies_on_disk(p) or 0       # the second: the state could not be read, so it counts none
-        lies = ("what is there could not be read" if here is None else
+        n = len(here or []) or copies_on_disk(p, through=True) or 0       # the second: the state could not be read, so it counts none
+        lies = ("the large files of your copies lie there" if large and os.listdir(x) else "nothing is in it now" if large else
+                "what is there could not be read" if here is None else
                 f"{copies_word(n)} of your projects {'lies' if n == 1 else 'lie'} there"
                 + (f" ({named_folders(p, here)})" if here else "") if n else
                 "no copy of the mirror's was found there")
@@ -9679,7 +9705,8 @@ def link_stop(p, st):
         lies = f"what is there could not be read ({e.strerror or type(e).__name__})"
     return (f"Not deleted: {shown_as_is(x)} is a link" + (f", and it leads to {shown_as_is(to)}" if to else "") + f"; {lies}. "
             "This command deletes nothing through a link, so it stopped before it began, and nothing was changed.\n"
-            f"The one next step: {first}look in {shown_as_is(to or x)} yourself, delete the mirror's copies there as any folder of yours, "
+            f"The one next step: {first}look in {shown_as_is(to or x)} yourself, delete " + ("those files" if large else "the mirror's copies")
+            + " there as any folder of yours, "
             "and take the link away; the rest then goes with the same command again: "
             + own_command(p, "uninstall", "--delete-copies") + "\nTo take the mirror off and keep the copies where they are: "
             + own_command(p, "uninstall"))
