@@ -8249,11 +8249,11 @@ class G5(unittest.TestCase):
         self.assertEqual(sorted((x.split("/", 2)[2], c) for x, c in got.items() if x.startswith("kept/")), sorted(kept), name)
 
     @staticmethod
-    def one_push(p, forge, cache, rec, gh, held_by, name, moved, report, stays, fold, limit):
+    def one_push(p, forge, cache, rec, gh, held_by, name, moved, report, *more):
         """The push as 0.1.4 and every version before it made it: all in one, all or nothing."""
-        out = mirror.forge_call(forge, cache, "push", "--quiet", "--atomic", "forge", *mirror.push_specs(cache), timeout=limit)
+        out = mirror.forge_call(forge, cache, "push", "--quiet", "--atomic", "forge", *mirror.push_specs(cache))
         report.extend(moved if not out.returncode else [])
-        return "" if not out.returncode else "the push into the forge failed, so nothing in its copy was moved: " + mirror.forge_refusal(out.stderr)
+        return ("" if not out.returncode else "the push into the forge failed, so nothing in its copy was moved: " + mirror.forge_refusal(out.stderr)), ""
 
     def test_G5_12_a_default_branch_renamed_or_deleted_on_github_never_stops_a_copy(self):
         """M392 (2026-12-22, on 0.1.4's code with the real Gitea): GitHub's default branch renamed (master to main), or deleted.
@@ -8281,8 +8281,6 @@ class G5(unittest.TestCase):
             self.moved_on(w, "twice", "master", "main")
             seen_never = w.gh_refs("someone/twice")["refs/heads/main"]
             self.moved_on(w, "twice", "main", "live")
-            w.gh.repos["someone/both-stay"]["default_branch"] = "trunk"
-            w.gh.commit("someone/both-stay", {"t": b"2"}, branch="trunk")
             with mock.patch.object(mirror, "push_into", self.one_push):          # 0.1.4's push: stuck, twice
                 for _ in (1, 2):
                     rc, out = w.sync()
@@ -8290,7 +8288,6 @@ class G5(unittest.TestCase):
             for name, (had, new) in worlds.items():
                 self.assertEqual(self.branches_of(w, name)[0][had[0]], old[name])
                 self.assertEqual(new in self.branches_of(w, name)[0], new in had, name)     # GitHub's new branch did not arrive
-            self.whole_and_kept(w, "both-stay", "trunk", [])                     # no delete in it: it was never stuck
             real_call, real_default = mirror.forge_call, mirror.Forge.set_default
 
             def cut_at(first_word):
@@ -8323,7 +8320,13 @@ class G5(unittest.TestCase):
                 self.whole_and_kept(w, name, new, [(had[0], old[name])])
             self.assertNotIn(seen_never, "".join(self.branches_of(w, "renamed")[0].values()))
             self.assertEqual([quiet(mirror.main, x)[0] for x in (["status"], ["restore", "--check"])], [0, 0])
-            # renamed back, and the old default that had stayed is deleted now
+            # GitHub's default changed with the old one kept: the copy opens on the new one, and the old one stays, no kept name made
+            w.gh.repos["someone/both-stay"]["default_branch"] = "trunk"
+            w.gh.commit("someone/both-stay", {"t": b"2"}, branch="trunk")
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.whole_and_kept(w, "both-stay", "trunk", [])
+            # renamed back, and that old default is deleted now
             again = self.moved_on(w, "beside", "main", "master")
             gone = w.gh_refs("someone/both-stay")["refs/heads/main"]
             w.gh.git("someone/both-stay", "update-ref", "-d", "refs/heads/main")
@@ -8336,42 +8339,79 @@ class G5(unittest.TestCase):
     def test_G5_12_a_copy_opens_on_the_branch_github_opens_on(self):
         """M392 (2026-12-22, on 0.1.4's code with the real Gitea): the forge chose a copy's default itself: main, else master, else
         the first branch by name. So a project with the default develop opened on a topic branch, and stopped for good once that one
-        was deleted after its pull request. Now the copy opens on GitHub's own, and any other branch can go."""
+        was deleted after its pull request. Now the copy opens on GitHub's own, and any other branch can go. A move that is refused
+        is said, and hides nothing of what was copied; where the two are equal already, nothing is written and nothing more is asked."""
         from unittest import mock
-        worlds = {"topic": ("develop", ["a-topic", "develop"]), "beside": ("develop", ["develop", "main"]), "both": ("master", ["main", "master"]),
-                  "accent": ("d\u00e9veloppement", ["a-topic", "d\u00e9veloppement"]), "usual": ("main", ["a-topic", "main"])}
+        moves = {"topic": ("develop", ["a-topic", "develop"], "a-topic"), "beside": ("develop", ["develop", "main"], "main"),
+                 "old-name": ("trunk", ["master", "trunk"], "master"), "first": ("live", ["dev", "live", "old"], "dev"),
+                 "both": ("master", ["dev", "main", "master"], "main"), "accent": ("d\u00e9veloppement", ["a-topic", "d\u00e9veloppement"], "a-topic")}
+        stays = {"usual": ("main", ["a-topic", "main"], "main"), "usual-too": ("master", ["a-topic", "master"], "master"),
+                 "not-held": ("nowhere", ["a", "b"], "a")}
+        real_default, asked = mirror.Forge.set_default, []
+
+        def noted(self, name, branch):
+            asked.append((name, branch))
+            return real_default(self, name, branch)
         with World(self) as w:
-            for name, (default, had) in worlds.items():
+            for name, (default, had, _) in {**moves, **stays}.items():
                 self.project_with(w, name, *had)
                 w.gh.repos[f"someone/{name}"]["default_branch"] = default
+            w.gh.add_repo("someone", "empty")
             w.key_set()
             with mock.patch.object(mirror.Forge, "set_default", lambda *a: False):         # as the forge chose, and refused
                 rc, out = w.first_sync()
-            self.assertEqual((rc, out.count("the copy holds all that GitHub has, but the forge did not make ")), (1, 4), out)
-            self.assertEqual([self.branches_of(w, n)[1] for n in worlds], ["a-topic", "main", "main", "a-topic", "main"])
-            for name, (default, had) in worlds.items():
+            words = "the copy holds all that GitHub has, but does not open on GitHub's default branch yet: the forge did not make "
+            self.assertEqual((rc, out.count("problem: "), out.count(words)), (1, 6, 6), out)
+            self.assertIn("10 copied now, 0 unchanged, 6 problem(s)", out)
+            self.assertIn("someone/not-held: GitHub names nowhere as the default branch, and that is not among the branches it gave; the "
+                          "branch its copy opens on stays as it is", out)
+            self.assertEqual({n: self.branches_of(w, n)[1] for n in [*moves, *stays]}, {n: x[2] for n, x in {**moves, **stays}.items()})
+            for name in [*moves, *stays]:
                 self.assertEqual({f"refs/heads/{x}": c for x, c in self.branches_of(w, name)[0].items()}, w.gh_refs(f"someone/{name}"))
-            self.assertEqual(quiet(mirror.main, ["status"])[0], 1)
-            # a topic branch goes on GitHub: with the old push the project stops, and heals by itself
-            sha = w.gh_refs("someone/topic")["refs/heads/a-topic"]
-            w.gh.git("someone/topic", "update-ref", "-d", "refs/heads/a-topic")
-            w.gh.commit("someone/topic", {"n": b"2"}, branch="develop")
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, out.count(words)), (1, 6), out)
+            self.assertNotIn("not refreshed since", out)
+            # the branch each copy opened on goes on GitHub: with 0.1.4's push all six stop, and they heal by themselves
+            gone = {}
+            for name, (default, had, at) in moves.items():
+                gone[name] = w.gh_refs(f"someone/{name}")[f"refs/heads/{at}"]
+                w.gh.git(f"someone/{name}", "update-ref", "-d", f"refs/heads/{at}")
+                w.gh.commit(f"someone/{name}", {"n": b"2"}, branch=default)
             with mock.patch.object(mirror, "push_into", self.one_push):
                 rc, out = w.sync()
-            self.assertEqual(rc, 1, out)
-            self.assertIn("someone/topic: the push into the forge failed, so nothing in its copy was moved: Branch a-topic is the default "
-                          "branch and cannot be deleted", out)
-            rc, out = w.sync()
+            self.assertEqual((rc, out.count("is the default branch and cannot be deleted")), (1, 6), out)
+            with mock.patch.object(mirror.Forge, "set_default", noted):
+                rc, out = w.sync()
             self.assertEqual(rc, 0, out)
-            for name, (default, had) in worlds.items():
-                self.whole_and_kept(w, name, default, [("a-topic", sha)] if name == "topic" else [])
+            self.assertEqual(sorted(asked), sorted((f"someone--{n}", x[0]) for n, x in moves.items()))
+            for name, (default, had, at) in moves.items():
+                self.whole_and_kept(w, name, default, [(at, gone[name])])
+            for name, (default, had, at) in stays.items():
+                self.whole_and_kept(w, name, at, [])
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
-            asked = []
-            for name in worlds:
-                w.gh.touch(f"someone/{name}")
-            with mock.patch.object(mirror.Forge, "set_default", lambda self, *a: asked.append(a) or True):
-                self.assertEqual(w.sync()[0], 0)
-            self.assertEqual(asked, [], "the default is asked to move only where it is another")
+            # an ordinary sync with new commits: the forge is asked no more than before (two reads by id, one list of names)
+            for name, (default, had, at) in {**moves, **stays}.items():
+                w.gh.commit(f"someone/{name}", {"n": b"3"}, branch=had[-1] if name == "not-held" else default)
+            real_id, real_refs, reads, lists = mirror.Forge.by_id, mirror.forge_refs_of, [], []
+            asked[:] = []
+            with mock.patch.object(mirror.Forge, "set_default", noted), \
+                    mock.patch.object(mirror.Forge, "by_id", lambda self, rid: reads.append(rid) or real_id(self, rid)), \
+                    mock.patch.object(mirror, "forge_refs_of", lambda f, n: lists.append(n) or real_refs(f, n)):
+                rc, out = w.sync()
+            self.assertEqual((rc, asked, len(reads), len(lists)), (0, [], 18, 9), out)
+            # a first copy opens on GitHub's at once; one a person set by hand in the forge is set back at the next change
+            self.project_with(w, "new", "a-topic", "develop")
+            w.gh.repos["someone/new"]["default_branch"] = "develop"
+            self.assertEqual(w.sync()[0], 0)
+            self.whole_and_kept(w, "new", "develop", [])
+            key = fread(w.p["mirror_key"]).strip()
+            req = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/repos/mirror/someone--new", method="PATCH",
+                                         data=b'{"default_branch": "a-topic"}', headers={"Authorization": "token " + key, "Content-Type": "application/json"})
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20).close()
+            self.whole_and_kept(w, "new", "a-topic", [])
+            w.gh.commit("someone/new", {"n": b"2"}, branch="develop")
+            self.assertEqual(w.sync()[0], 0)
+            self.whole_and_kept(w, "new", "develop", [])
 
     def test_G5_12_a_refused_step_says_so_and_never_holds_back_new_commits(self):
         """M392: where the forge refuses the change of the default or a delete, or does not show what is kept, nothing is

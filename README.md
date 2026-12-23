@@ -221,6 +221,8 @@ branch and tag of that project is copied, and each sync and `status` name the co
 large files; `restore --to` names them too, and exits 1. On a Mac, such a project is not copied yet (see "Known, and not right yet" below). A project is called
 copied only when every branch and tag in GitHub's own list is in the copy at the commit GitHub lists, or is named as
 left out; where one is not, each sync and `status` name the project as a problem and its copy is not moved.
+A copy opens on the branch GitHub opens on: when the default branch of a project changes on GitHub, the copy's follows
+at that project's next copy. One you set by hand in your forge is set back.
 
 ## Two rules
 
