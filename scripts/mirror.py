@@ -1342,8 +1342,10 @@ def run(cmd, **kw):
     that is not installed answers 127 with a plain sentence, never a traceback (seen: a computer with no git).
     M120: its words are read as bytes and decoded by text_of with the codec Python itself encodes every argument and
     environment value with, so a name read from git and handed back to git is the same bytes under any language."""
+    # M448: what an ended backup still does (the forge's start) is out of a terminal's reach: a second Ctrl+C ends no part of it
+    alone = {"start_new_session": True} if _ended else {}
     try:
-        out = subprocess.run(cmd, capture_output=True, **kw)
+        out = subprocess.run(cmd, capture_output=True, **alone, **kw)
     except FileNotFoundError:
         return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} is not installed on this computer")
     return subprocess.CompletedProcess(out.args, out.returncode, text_of(out.stdout), text_of(out.stderr))

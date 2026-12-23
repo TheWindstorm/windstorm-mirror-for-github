@@ -14044,6 +14044,35 @@ class G7(unittest.TestCase):
             self.assertIn("could not be read, so these lines take them along", out)
             self.assertEqual(w.gh.writes(), [])
 
+    def test_G7_24_a_second_ctrl_c_does_not_reach_the_program_that_starts_the_forge(self):
+        """M448 (found by a reader on 2026-12-23): a terminal gives Ctrl+C, and a window that closes its signal, to every program of
+        the command's group. The tool passed the second one over, and the service manager's program that was starting the forge
+        ended by it: the line said that the forge did not start. Here a real group gets both, the second while that program runs."""
+        if os.name != "posix":
+            raise unittest.SkipTest("a terminal's signals to a group are for Linux and macOS")
+        for sig in (signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=sig.name), tempfile.TemporaryDirectory(prefix="wsm group ") as tmp:
+                ready, up, done = (os.path.join(tmp, x) for x in ("ready", "up", "done"))
+                code = (f"import sys, time; sys.path.insert(0, {os.path.dirname(SCRIPT)!r}); sys.dont_write_bytecode = True; import mirror\n"
+                        "with mirror.ended_in_order():\n    try:\n"
+                        f"        open({ready!r}, 'w').close(); time.sleep(60)\n    finally:\n"
+                        f"        mirror.run(['sh', '-c', 'echo > \"$0\"; sleep 2; echo > \"$1\"', {up!r}, {done!r}])\n")
+                child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                try:
+                    for there in (ready, up):
+                        for _ in range(300):
+                            if os.path.exists(there):
+                                break
+                            time.sleep(0.1)
+                        self.assertTrue(os.path.exists(there), "the premise: " + there)
+                        os.killpg(child.pid, sig)
+                    child.wait(30)
+                    self.assertTrue(os.path.exists(done), "the second signal ended the program that starts the forge")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait()
+
     def test_G7_24_a_backup_ended_from_outside_starts_the_forge_again(self):
         """M448 (2026-12-23, found by two readers of the code): a backup stops the forge, and its start stood in a `finally` alone. A
         window that closed, an ssh line that dropped or an agent's own limit ended the command past it: the forge stayed off, and
