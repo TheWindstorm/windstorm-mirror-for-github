@@ -8688,9 +8688,14 @@ class G5(unittest.TestCase):
             for n in cases:
                 w.gh.repos[f"someone/{n}"]["default_branch"] = "main"
                 w.gh.commit(f"someone/{n}", {"m": b"2"}, branch="main")
-            with mock.patch.object(mirror, "push_into", self.one_push):
+            folds, now = os.path.exists(w.home.tmp.swapcase()), mirror.push_into
+
+            def before(p, forge, cache, rec, gh, *more):    # Linux's disk takes Dev beside dev, in one push; a disk that folds letter case
+                return (now if folds and gh["full_name"] == "someone/letter" else self.one_push)(p, forge, cache, rec, gh, *more)  # does not
+            with mock.patch.object(mirror, "push_into", before):
                 rc, out = w.sync()
-            self.assertEqual((rc, out.count("cannot lock ref 'refs/heads/feature")), (1, 2), out)      # this disk takes Dev beside dev
+            self.assertEqual((rc, out.count("cannot lock ref 'refs/heads/feature")), (1, 2), out)
+            self.whole_and_kept(w, "letter", "main", [("Dev", old["letter"])])
             again = self.moved_on(w, "letter", "dev", "DEV")
             w.gh.repos["someone/letter"]["default_branch"] = "main"
             real = mirror.forge_call
@@ -9700,7 +9705,8 @@ class G6(unittest.TestCase):
                 return mock.patch.object(mirror, name, lambda *a, **k: held.append((name, os.path.exists(lock) and fread(lock) == str(os.getpid()))) or was(*a, **k))
             with noted("install_service"), noted("install_timer"), noted("linger_step"):
                 rc, out = w.home.setup()
-            self.assertEqual((rc, held), (0, [(n, True) for n in ("install_service", "install_timer", "linger_step")]), out)
+            steps = ("install_service", "install_timer") + (() if HOST_SYSTEM[0] == "darwin" else ("linger_step",))     # a Mac has no lingering
+            self.assertEqual((rc, held), (0, [(n, True) for n in steps]), out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its run")
             os.rename(os.path.join(w.p["data"], mirror.MADE_RECORD), os.path.join(w.home.tmp, "the old record"))
             with mock.patch.object(mirror, "fetch_forge", mock.Mock(side_effect=KeyboardInterrupt)), \
@@ -18352,7 +18358,8 @@ class G9(unittest.TestCase):
             for k in ("last_sync", "repos", "github_list"):
                 self.assertNotEqual(ran[1][k], before[k], k)
                 self.assertEqual(end[k], ran[1][k], f"setup wrote back the {k} it had read before the sync")
-            self.assertEqual(end.get("linger_said"), "no")          # and setup's own entry stands
+            if HOST_SYSTEM[0] != "darwin":                          # a Mac has no lingering, so setup has no entry of its own there
+                self.assertEqual(end.get("linger_said"), "no")      # and setup's own entry stands
 
     def test_G6_74_a_save_writes_only_what_the_run_changed(self):
         """M377, the rule itself: two runs read one record; each saves; every entry either of them changed, added or
