@@ -4375,6 +4375,16 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True, shown=Non
     return made
 
 
+def kept_since(ref):
+    """The first moment of the day in the name of a kept ref; None where it is not formed as one, and False where no calendar
+    has that day (M444): such a name is someone else's."""
+    m = re.match(r"refs/kept/(\d{4}-\d{2}-\d{2})/", ref)
+    try:
+        return calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d")) if m else None
+    except ValueError:
+        return False
+
+
 def drop_old_kept(cache, days):
     """G5.2: kept refs older than the kept period are dropped. With the period left at its default, a kept ref
     that is the only ref reaching its commit stays.
@@ -4384,8 +4394,8 @@ def drop_old_kept(cache, days):
     limit = time.time() - (days if chosen else KEPT_DAYS) * 86400
     dropped = []
     for ref, sha in sorted(refs_under(cache, "refs/kept").items()):
-        m = re.match(r"refs/kept/(\d{4}-\d{2}-\d{2})/", ref)
-        if not m or calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d")) + 86400 > limit:
+        since = kept_since(ref)
+        if since is None or since is False or since + 86400 > limit:
             continue
         if not chosen:
             others = git(cache, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/heads", "refs/tags",
@@ -4784,6 +4794,14 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
     dropped = drop_old_kept(cache, kept_days)
+    dayless = sorted(written(r) for r in refs_under(cache, "refs/kept") if kept_since(r) is False)      # M444: said once
+    for r in dayless:
+        if r not in (rec.get("kept_dayless") or []):
+            at, more = shown_one(as_read(r)[len("refs/"):])
+            report.append(f"{full}: {at}{more} in the copy has a day in its name that no calendar has, so it is no old commit the "
+                          "skill kept; it stays as it is")
+    if dayless or "kept_dayless" in rec:
+        rec["kept_dayless"] = dayless
     named_kept = [r for r in refs_under(cache, "refs/heads") if (r.casefold() if fold else r) == "refs/heads/kept"]
     mine = set(refs_under(cache, "refs/kept"))
     if named_kept and mine:
@@ -5089,17 +5107,23 @@ def drop_lock(p):
         pass
 
 
-def lock_run(p):
-    """M423 (G6.84): the command of the run of the skill that holds the sync's lock, read from its own command line
-    ("setup", "sync", ...), or "" when it could not be read."""
-    pid = lock_holder(p)
+def command_of(pid):
+    """The command of the skill's run with this number, read from its own command line, or "" when it could not be read, is
+    no run of the skill, or is this one. A `go` is the first sync."""
     if pid == "unknown" or pid == os.getpid():
         return ""
     try:
         _uid, exe, args = mac_proc(pid) if system()[0] == "darwin" else linux_proc(pid)
     except (OSError, DoorUnread):
         return ""
-    return (skill_run(args, exe) or [""])[0] if args else ""
+    run_ = (skill_run(args, exe) or [""])[0] if args else ""
+    return "sync" if run_ == "go" else run_
+
+
+def lock_run(p):
+    """M423 (G6.84): the command of the run of the skill that holds the sync's lock, read from its own command line
+    ("setup", "sync", ...), or "" when it could not be read."""
+    return command_of(lock_holder(p))
 
 
 def lock_run_said(p):
@@ -6377,12 +6401,14 @@ def setup_lock(p, fresh, began=False):
         return 0
     ok, why = take_lock(p)
     if ok is False and not fresh:
-        said = lock_run_said(p)
+        said, leaves = lock_run_said(p), lock_holder(p) if lock_run(p) == "uninstall" else None
         say(f"{said[0].upper()}{said[1:]}. Setup waits up to {SETUP_LOCK_WAIT} seconds for it to end.")
         end = time.monotonic() + SETUP_LOCK_WAIT
         while ok is False and time.monotonic() < end:
             time.sleep(0.5)
-            ok, why = take_lock(p)
+            # uninstall --delete-copies lets the lock go before it asks for the number: it is waited for to its own end
+            if leaves is None or command_of(leaves) != "uninstall":
+                ok, why = take_lock(p)
     if isinstance(why, LockLeft):                   # M321
         say(f"{why}; then run setup again: {setup_again(p)}")
         return why.code
@@ -6397,10 +6423,11 @@ def setup_lock(p, fresh, began=False):
             f"ended: {setup_again(p)}")
         return 3
     if not ok:
-        say(f"Not now: {lock_run_said(p)}, and setup starts the forge only while no other "
+        now = said if leaves is not None and lock_run(p) != "uninstall" else lock_run_said(p)
+        say(f"Not now: {now}, and setup starts the forge only while no other "
             f"command of the mirror uses it or has it off. {'Setup has made only the folder ' + p['data'] + ' by now, if it was not there. ' if began else 'Nothing was changed. '}"
             f"The one next step: run setup again when that has ended: {setup_again(p)}"
-            + (" (where that sync goes on for hours, status says what to do)" if lock_run(p) == "sync" else ""))
+            + (" (a first copy of many projects can take hours, and goes on by itself)" if lock_run(p) == "sync" else ""))
         return 3
     _setup_held[0] = True
     return 0
@@ -9270,14 +9297,17 @@ def cmd_uninstall(args):
         return 2
     # Rule 6 (M65): a record that could not be read is never "setup made nothing": then no folder setup made is
     # taken away, it is said, and the record is never written over.
-    raw = load_json(p["state"], None) if os.path.exists(p["state"]) else None
-    # M377: one entry that no command takes (state_wrong) makes it unreadable here too: the save below would refuse it
-    record = ("read" if isinstance(raw, dict) and not state_wrong(raw) else
-              "unreadable" if os.path.exists(p["state"]) else "none")
-    st = raw if record == "read" else {}
-    # M158 (G6.25): while the record of what the skill made is lost, nothing in the skill's folders is written,
-    # removed or made (the state file too), and no new record is started
-    lost = read_made(p)[1] if os.path.exists(p["data"]) or os.path.exists(p["conf"]) else None
+    def records():
+        raw = load_json(p["state"], None) if os.path.exists(p["state"]) else None
+        # M377: one entry that no command takes (state_wrong) makes it unreadable here too: the save below would refuse it
+        record = ("read" if isinstance(raw, dict) and not state_wrong(raw) else
+                  "unreadable" if os.path.exists(p["state"]) else "none")
+        st = raw if record == "read" else {}
+        # M158 (G6.25): while the record of what the skill made is lost, nothing in the skill's folders is written,
+        # removed or made (the state file too), and no new record is started
+        lost = read_made(p)[1] if os.path.exists(p["data"]) or os.path.exists(p["conf"]) else None
+        return record, st, lost
+    record, st, lost = records()
     # Rule 8: a sync that is running is a wait, said with what holds it, never a refusal of a person who wants to
     # leave. With no folder of the skill's left, nothing can be running, and no folder is made again.
     if os.path.exists(p["data"]):
@@ -9298,6 +9328,8 @@ def cmd_uninstall(args):
             while ok is False and time.time() < end:
                 time.sleep(2)
                 ok, why = take_lock(p)
+            if ok:                                  # M423: a setup it waited for has written both since
+                record, st, lost = records()
         if isinstance(why, LockLeft):               # M321
             again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
             say(f"{why}; then run uninstall again. Nothing was removed. The command: {again}")

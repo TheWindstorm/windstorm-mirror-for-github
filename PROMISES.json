@@ -5201,6 +5201,22 @@
    "codon": "G5.2",
    "seen": "2026-12-23, found by a second reading of the code and then run on Linux with the real forge and a stand-in for GitHub: an old commit kept under kept/ was dropped after the kept period of 90 days as soon as any branch or tag of GitHub's reached it, also one the copy did not have. A branch whose name is not UTF-8 text never comes to the copy, so the copy then held that commit no more. Every release so far has this; none has been out for 90 days, so with the period left as it is nobody can have met it. The code that makes way for a branch in another one's place (M387) would have opened a second road to it: a branch still waiting for its place, refused by the forge. Kind: LOSES. Not seen on a person's computer.",
    "promise": "An old commit that is kept under kept/ is dropped after the kept period only where the copy itself has, before the sync and after it, another branch or tag that reaches it; one on GitHub that the copy does not have, or not yet, is no reason to drop it."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "moved_why": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G5_2_a_kept_name_with_a_day_no_calendar_has_stops_no_sync",
+   "stand_in": "GitHub; the forge and its copies are the real ones",
+   "id": "M444",
+   "codon": "G5.2",
+   "seen": "2026-12-23, found by a second reading of the code and then run on Linux with the real forge and a stand-in for GitHub: a branch in the copy named like the skill's own kept names, with a day no calendar has (kept/2026-13-45/x), which came from GitHub and is gone there, or was put into the copy by hand, ended every sync of that project, each time, until someone took it out of the copy. The other projects went on. In every release so far. Kind: RUNS. Not seen on a person's computer.",
+   "promise": "A branch in the copy whose name is formed like the skill's own kept names, with a day that no calendar has, stops no sync: it is taken for someone else's, stays where it is with its commit, and the sync says so once."
   }
  ],
  "declined": []

@@ -8290,6 +8290,35 @@ class G5(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual({r: c for r, c in w.forge_refs("someone--alpha").items() if c == old}, {f"refs/heads/{kept}": old}, out)
 
+    def test_G5_2_a_kept_name_with_a_day_no_calendar_has_stops_no_sync(self):
+        """M444 (a reviewer, 2026-12-23): a branch kept/2026-13-45/x, which came from GitHub or was put into the copy by hand,
+        looks like the skill's own kept names, and its day is in no calendar: reading the day ended every sync of that project.
+        It is not the skill's by its day: it stays, its commit with it, the sync goes on and says it once; and a kept name
+        past the kept period goes as before."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            old = w.gh.commit("someone/alpha", {"b": b"2"}, branch="kept/2026-13-45/x")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            cache = next(os.path.join(w.p["cache"], d) for d in os.listdir(w.p["cache"]) if d.endswith(".git"))
+            main = w.forge_refs("someone--alpha")["refs/heads/main"]
+            w.forge_push(cache, "someone--alpha", f"{main}:refs/heads/kept/2025-02-30/y", f"{main}:refs/heads/kept/2020-01-01/z")
+            w.gh.git("someone/alpha", "update-ref", "-d", "refs/heads/kept/2026-13-45/x")
+            for turn in (1, 2):
+                new = w.gh.commit("someone/alpha", {"a": b"%d" % (turn + 1)})
+                w.gh.touch("someone/alpha")
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                for x in ("2026-13-45/x", "2025-02-30/y"):
+                    line = f"someone/alpha: kept/{x} in the copy has a day in its name that no calendar has, so it is no old commit the skill kept; it stays as it is"
+                    self.assertEqual(out.count(line), 2 - turn, out)
+                self.assertEqual(w.forge_refs("someone--alpha"), {"refs/heads/main": new, "refs/heads/kept/2026-13-45/x": old, "refs/heads/kept/2025-02-30/y": main})
+            for args in (["status"], ["restore", "--check"]):
+                rc, out = quiet(mirror.main, args)
+                self.assertNotIn("Traceback", out)
+                self.assertEqual(rc, 0, out)
+
     def test_G5_3_nothing_is_ever_written_to_github(self):
         src = fread(SCRIPT)
         self.assertNotRegex(src, r'"push"[^\n]*"github"', "the script has a push to GitHub")
@@ -9773,6 +9802,69 @@ class G6(unittest.TestCase):
                 finally:
                     other.kill()
                     other.wait()
+
+    def test_G6_84_setup_and_uninstall_wait_for_each_others_end(self):
+        """M423 (a reader, 2026-12-23): an uninstall that waited for a setup reads the record again, so what that setup wrote is
+        neither lost nor left out of the count. And a setup that waits for an uninstall waits for its end, not only for its
+        lock, which it lets go while it asks for the number: setup starts no forge under that question. A go is the first sync."""
+        from unittest import mock
+        with World(self) as w:
+            G7.world_with_copies(self, w)
+            lock, real = os.path.join(w.p["data"], "sync.lock"), mirror.time.sleep
+            whole, turns = mirror.load_state(w.p), []
+            other = run_of_the_skill(w.home.tmp, "uninstall")
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+
+                def lets_go(seconds):               # its lock is gone, and it asks for the number
+                    if os.path.exists(lock) and fread(lock) == str(other.pid):
+                        os.remove(lock)
+                        turns.append(1)
+                    real(seconds)
+                with mock.patch.object(mirror.time, "sleep", lets_go), mock.patch.object(mirror, "SETUP_LOCK_WAIT", 3):
+                    rc, out = w.home.setup()
+                self.assertEqual((rc, turns, os.path.exists(lock)), (3, [1], False), out)
+                self.assertRegex(out, rf"Not now: uninstall is running since [^()]+ \(process {other.pid}\), and setup starts the forge only while")
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+                ends = threading.Timer(2, lambda: (other.kill(), other.wait()))
+                ends.start()
+                with mock.patch.object(mirror.time, "sleep", lets_go):
+                    rc, out = w.home.setup()
+                self.assertEqual((rc, turns), (0, [1, 1]), out)
+            finally:
+                other.kill()
+                other.wait()
+            for what in ("setup", "go"):
+                with self.subTest(uninstall_waits_for=what):
+                    other = run_of_the_skill(w.home.tmp, what)
+                    mirror.write_file(w.p["state"], '{"made_folders": []}', 0o600)      # as a setup --from has it at its beginning
+
+                    def writes_and_ends(seconds):
+                        if os.path.exists(lock) and fread(lock) == str(other.pid):
+                            mirror.write_file(w.p["state"], json.dumps(whole), 0o600)
+                            other.kill()
+                            other.wait()
+                            os.remove(lock)
+                        real(min(seconds, 0.1))
+                    try:
+                        with open(lock, "w") as f:
+                            f.write(str(other.pid))
+                        self.assertEqual(mirror.lock_run(w.p), "sync" if what == "go" else what)
+                        with mock.patch.object(mirror.time, "sleep", writes_and_ends):
+                            rc, out = quiet(mirror.main, ["uninstall"])
+                    finally:
+                        other.kill()
+                        other.wait()
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn(f"Waiting: {'setup is running since' if what == 'setup' else 'a sync is running'}", out)
+                    self.assertEqual(sorted(mirror.load_state(w.p).get("repos") or []), sorted(whole["repos"]), out)
+                    self.assertNotIn("0 copies", out)
+                    with mock.patch.object(mirror, "fetch_forge", lambda p, *a, **k: bool(os.path.exists(p["bin"]) or w.home.place_gitea())):
+                        rc, out = w.home.setup()
+                    self.assertEqual(rc, 0, out)
+                    whole = mirror.load_state(w.p)
 
     def test_G6_84_a_timed_sync_waits_for_setup_and_only_for_it(self):
         """M423: setup switches the syncs' timer on while it still holds the lock, so a sync the timer starts then waits for
@@ -17971,29 +18063,41 @@ class G9(unittest.TestCase):
 
     def test_G6_74_setup_keeps_what_a_sync_wrote_while_it_waited(self):
         """M377: setup, run again while the timer's sync ends, wrote the state it had read before its wait. The sync's
-        record stands beside setup's own entries. (setup --from saves by the same rule, held by the test below.)"""
+        record stands beside setup's own entries. (setup --from saves by the same rule, held by the test below.) Since M423 no sync runs beside setup: the
+        one that ends while setup waits for its lock is the last that can write."""
+        from unittest import mock
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
             w.gh.commit("someone/alpha", {"a": b"1"})
             w.key_set()
             p = w.p
             self.assertEqual(w.first_sync()[0], 0)
-            real, ran = mirror.install_timer, []
+            real, ran, lock = time.sleep, [], os.path.join(p["data"], "sync.lock")
+            other = run_of_the_skill(w.home.tmp, "sync")
 
-            def timer(*a, **k):
-                got = real(*a, **k)
-                if not ran:
+            def the_sync_ends(seconds):                     # at the first turn of setup's wait
+                if not ran and os.path.exists(lock) and fread(lock) == str(other.pid):
+                    other.kill()
+                    other.wait()
+                    os.remove(lock)
                     w.gh.commit("someone/alpha", {"n": b"2"})
-                    ran.append(w.sync())
-                    ran.append(mirror.load_json(p["state"], None))
-                return got
-            mirror.install_timer = timer
-            self.addCleanup(setattr, mirror, "install_timer", real)
+                    ran.append(None)
+                    ran[:] = [w.sync(), mirror.load_json(p["state"], None)]
+                real(seconds)
             before = mirror.load_json(p["state"], None)
             for k in ("last_sync", "github_list"):          # else the two syncs can fall into one second and read the same
                 before[k]["at"] = "2026-12-01T00:00:00Z"
             mirror.write_file(p["state"], json.dumps(before), 0o600)
-            self.assertEqual(w.home.setup("--no-linger")[0], 0)
+            try:
+                with open(lock, "w") as fh:
+                    fh.write(str(other.pid))
+                with mock.patch.object(mirror.time, "sleep", the_sync_ends):
+                    rc, out = w.home.setup("--no-linger")
+            finally:
+                other.kill()
+                other.wait()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("A sync is running since", out)
             self.assertEqual(ran[0][0], 0, ran[0][1])
             end = mirror.load_json(p["state"], None)
             for k in ("last_sync", "repos", "github_list"):
@@ -21866,7 +21970,7 @@ class G6Words(unittest.TestCase):
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
         self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
-                                         "lock_run", "lock_run_said", "HardStop",
+                                         "lock_run", "lock_run_said", "said", "now", "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "<in_it>"},
                          set(),
