@@ -434,7 +434,7 @@ def inside(path, folder):
 _made_start = {"data": None, "fresh": None, "use": False}
 
 
-def home_fresh(p):
+def home_fresh(p, but=()):
     """The skill's own folders hold nothing yet (each is not there, or holds only another of them and the suite's
     marker), and there is no record."""
     roots = own_roots(p)
@@ -448,6 +448,8 @@ def home_fresh(p):
         except OSError:
             return False
         for n in names:
+            if n in but:
+                continue
             e = os.path.join(r, n)
             if n == SUITE_MARKER or (e in roots and os.path.isdir(e) and not os.path.islink(e)):
                 continue
@@ -4949,6 +4951,8 @@ def take_lock(p):
                 if whose == "runs":
                     whose, said = lock_process(pid)
             if whose == "ours":
+                if lock_run(p) not in ("", "sync"):         # M423: setup holds it for as long as it runs, a backup too
+                    return False, f"{lock_run_said(p)}; this one did not start"
                 return False, f"another sync is running (process {pid}); this one did not start"
             if whose == "could not be read":
                 return None, (f"a lock names process {pid} as a running sync, and what that process is could not be read "
@@ -5100,16 +5104,19 @@ def lock_run_said(p):
     what, since = lock_run(p), ""
     with contextlib.suppress(OSError):
         since = " since " + local_time(stamp_of(os.stat(os.path.join(p["data"], "sync.lock")).st_mtime))
-    return f"{what if what not in ('', 'sync') else 'a sync'} is running{since} (process {lock_holder(p)})"
+    what = {"": "another command of the mirror", "sync": "a sync"}.get(what, what)
+    return f"{what} is running{since} (process {lock_holder(p)})"
 
 
 def cmd_sync(args):
     p = paths()
     ok, note = take_lock(p)
     if getattr(args, "from_timer", False):          # M423: setup switches the timer on before its own end
-        end = time.monotonic() + SETUP_LOCK_WAIT
+        end = time.monotonic() + SETUP_WAIT + SETUP_LOCK_WAIT
         while ok is False and lock_run(p) == "setup" and time.monotonic() < end:
             time.sleep(0.5)
+            ok, note = take_lock(p)
+        if ok is False:                             # setup ended between the two looks
             ok, note = take_lock(p)
     if isinstance(note, LockLeft):                  # M321: a timed sync too: every turn stops until it is moved
         say(f"{note}; then run sync again.")
@@ -5387,8 +5394,8 @@ def door_stopped(p, e):
 
 def save_state(p, st):
     """The record, whole and in one rename. M377 (G6.74): a run that read it (load_state) writes the entries it changed
-    itself and leaves every other as the file has it now: setup and setup --from hold no lock while they wait for the
-    forge, and a sync that ended in that time had its whole record written over by theirs. The read, the join and the
+    itself and leaves every other as the file has it now: before M423 setup and setup --from held no lock while they waited
+    for the forge, and a sync that ended in that time had its whole record written over by theirs. The read, the join and the
     rename are one step under the record's own short lock (made_lock). A state that is gone by now, or one a run made
     itself, is written as it is; one that can no longer be read is left alone (Unsaved). What the run holds in memory
     stays the same objects."""
@@ -6380,17 +6387,40 @@ def setup_lock(p, fresh, began=False):
         say(f"Not now: {why}; then run setup again: {setup_again(p)}")
         return 3
     if not ok and fresh:
-        say(f"Not now: a sync is running (process {lock_holder(p)}), and setup writes the forge's settings file "
-            "new and starts the forge again with it only while no sync is using the forge. Nothing was changed. "
-            f"The one next step: run setup again when the sync has ended: {setup_again(p)}")
+        sync_runs = lock_run(p) == "sync"
+        say(f"Not now: {f'a sync is running (process {lock_holder(p)})' if sync_runs else lock_run_said(p)}, and setup writes the "
+            f"forge's settings file new and starts the forge again with it only while no {'sync' if sync_runs else 'other command'} is "
+            f"using the forge. Nothing was changed. The one next step: run setup again when {'the sync' if sync_runs else 'that'} has "
+            f"ended: {setup_again(p)}")
         return 3
     if not ok:
         say(f"Not now: {lock_run_said(p)}, and setup starts the forge only while no other "
-            f"command of the mirror uses it or has it off. {'' if began else 'Nothing was changed. '}The one next step: run "
-            f"setup again when that has ended: {setup_again(p)}")
+            f"command of the mirror uses it or has it off. {'Setup has made only the folder ' + p['data'] + ' by now, if it was not there. ' if began else 'Nothing was changed. '}"
+            f"The one next step: run setup again when that has ended: {setup_again(p)}"
+            + (" (where that sync goes on for hours, status says what to do)" if lock_run(p) == "sync" else ""))
         return 3
     _setup_held[0] = True
     return 0
+
+
+def setup_anew(p, args):
+    """M423: setup has the lock now, and what it waited for has changed what setup had read: each stop and each choice is
+    read again, main's own for a way back that is owed too."""
+    if home_fresh(p, but=("sync.lock",)):           # an uninstall took all of it away: this setup is the first one here
+        _made_start.update(fresh=True)
+        keep_lock_claimed(p)
+    owed = way_back_owed(p, load_state(p))
+    if owed:
+        say(f"Stopped: {owed}. setup changed nothing; run it again after that.")
+        return 2
+    return setup_from(p, args) if getattr(args, "from_file", None) else cmd_setup(args)
+
+
+def keep_lock_claimed(p):
+    """M423: the record a take-on has just written anew (--use-this-folder) names the lock this setup holds, so a setup
+    that is cut off after it leaves nothing the next one calls not the skill's."""
+    if _setup_held[0]:
+        claim(os.path.join(p["data"], "sync.lock"))
 
 
 def cmd_setup(args):
@@ -6437,7 +6467,11 @@ def cmd_setup(args):
         return why.code
     if getattr(args, "from_file", None):
         return setup_from(p, args)
+    held = _setup_held[0]                           # M423: this is the second reading, under the lock
     cut = None if getattr(args, "use_this_folder", False) else cut_restore_stop(p, load_state(p))
+    if cut and not held and not args.dry_run and os.path.isdir(p["data"]):      # M423: that restore may still be running
+        code = setup_lock(p, False)
+        return code if code else setup_anew(p, args)
     if cut:
         say(cut)
         return 2
@@ -6474,17 +6508,21 @@ def cmd_setup(args):
         code = setup_lock(p, fresh)
         if code:
             return code
-        st = load_state(p)                          # as the run before this one left it
+        if not held and load_state(p) != st:        # another command ended meanwhile: uninstall, setup --from, a sync
+            return setup_anew(p, args)
     take_on_now()
+    keep_lock_claimed(p)
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
+    code = setup_lock(p, False, began=True)         # M423: a new home had no place for it before
+    if code:
+        return code
+    if not held and load_state(p) != st:
+        return setup_anew(p, args)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     st.pop("restoring", None)                  # M277: what stands here from now on is this setup's, not a restore's half
     record_made_folders(p, st, made)
-    code = setup_lock(p, False, began=True)         # M423: a new home had no place for it before
-    if code:
-        return code
     if fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None)):
         say(f"Gitea {GITEA_VERSION} downloaded; checksum matches the pin.")
     else:
@@ -8089,7 +8127,6 @@ def cmd_backup(args):
         say(f"No backup was made: {why}; then run backup again.")
         return why.code
     if not lock_ok:
-        why = lock_run_said(p) if lock_ok is False and lock_run(p) == "setup" else why      # M423
         say(f"No backup was made: {why}. Run backup again when it has ended.")
         return 3
     try:
@@ -8213,14 +8250,14 @@ def put_backup(name, parts):
         raise
 
 
-def own_forge_gone(p, seconds=15):
-    """M423 (G6.84): own_forge_running's answer, once this mirror's forge has had `seconds` to end: its port is let go a
-    moment before its process ends."""
-    end = time.monotonic() + seconds
+def forge_ran_on(p):
+    """M423 (G6.84): own_forge_running's answer right after a dump; a read that failed is made twice more, since a whole
+    dump is thrown away on it."""
     runs = own_forge_running(p)
-    while runs and time.monotonic() < end:
-        time.sleep(0.2)
-        runs = own_forge_running(p)
+    for _ in range(2):
+        if runs is None:
+            time.sleep(0.5)
+            runs = own_forge_running(p)
     return runs
 
 
@@ -8231,7 +8268,7 @@ def backup_by_way_of(p, st, folder, work):
         # G8.7: "stopped" is read by the door: another program that takes the port meanwhile is not our forge
         # running, and a door that stays unread is not said as either.
         gone = wait_stopped(p, st["port"])
-        if gone == "running" or own_forge_gone(p):
+        if gone == "running":
             none_made = ("The forge did not stop, so no backup was made (a backup of a running forge can be torn). Run "
                          "backup again; if the forge still does not stop, run status.")
         elif gone == "unread":
@@ -8247,7 +8284,7 @@ def backup_by_way_of(p, st, folder, work):
             elif out.returncode != 0 or not os.path.exists(dump):
                 none_made = (f"Gitea's dump failed: {last_line(out.stderr)}. No backup was made. Run backup again; if it "
                              "fails the same way, Gitea's words are the reason.")
-            elif own_forge_running(p) is not False:        # M423: started by hand, or by a setup of an older copy
+            elif forge_ran_on(p) is not False:        # M423: started by hand, or by a setup of an older copy
                 none_made = ("This mirror's forge runs, or whether it does could not be read, right after its dump was made with "
                              "the forge stopped. So no backup was made: a backup of a running forge can be torn. Run backup again, "
                              "and start neither the forge nor setup until it has ended.")
@@ -8445,10 +8482,16 @@ def setup_from(p, args):
         if code:
             return code
         if load_state(p) != had:
-            return setup_from(p, args)         # that command has changed what stands here: each stop is read again
+            return setup_anew(p, args)         # that command has changed what stands here: each stop is read again
     take_on_now()                              # M158: the folder is taken on after the last stop before the first write
+    keep_lock_claimed(p)
     made = folders_setup_makes(p)
     os.makedirs(p["data"], mode=0o700, exist_ok=True)
+    code = setup_lock(p, False, began=True)
+    if code:
+        return code
+    if load_state(p) != had:                   # as above, for a home that was new a moment ago
+        return setup_anew(p, args)
     os.makedirs(p["conf"], mode=0o700, exist_ok=True)
     claim(p["conf"], "dir")
     # M277 (G7.11): the mark that a restore began here, kept whole before the first write into the forge's folder and
@@ -8456,9 +8499,6 @@ def setup_from(p, args):
     begun = {"made_folders": had.get("made_folders") or [],
              "restoring": {"file": os.path.basename(src), "path": src, "at": now_utc()}}
     record_made_folders(p, begun, made)
-    code = setup_lock(p, False, began=True)
-    if code:
-        return code
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
     try:
@@ -9247,7 +9287,9 @@ def cmd_uninstall(args):
             return 1
         if ok is False:
             holder = lock_holder(p)
-            say(f"Waiting: a sync is running (process {holder}); uninstall goes on as soon as it ends, for up to "
+            runs = lock_run(p)
+            what = f"a sync is running (process {holder})" if runs in ("", "sync") else lock_run_said(p)
+            say(f"Waiting: {what}; uninstall goes on as soon as it ends, for up to "
                 f"{UNINSTALL_WAIT // 60} minutes.")
             end = time.time() + UNINSTALL_WAIT
             while ok is False and time.time() < end:
@@ -9262,7 +9304,8 @@ def cmd_uninstall(args):
             say(f"Not now: {why}; then run uninstall again. Nothing was removed. The command: {again}")
             return 3
         if not ok:
-            say(f"Not now: a sync is still running (process {lock_holder(p)}) after {UNINSTALL_WAIT // 60} minutes, "
+            what = f"a sync is still running (process {lock_holder(p)})" if lock_run(p) in ("", "sync") else lock_run_said(p) + ", still"
+            say(f"Not now: {what} after {UNINSTALL_WAIT // 60} minutes, "
                 "and nothing was removed. Run uninstall again once it has ended.")
             return 3
     if args.delete_copies:
@@ -10489,7 +10532,7 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
     for x in sorted(k for k, v in rec_kept.items() if v == "set-aside record" and os.path.lexists(k)):
         # M158 (G6.25): the record setup --use-this-folder set aside is the person's, and named among what is kept
         say(f"Kept: {x}, the record of what the skill made that could not be read, set aside by setup "
-            "--use-this-folder as it was. It is yours.")
+            "--use-this-folder as it was.")
     if unreadable or not_deleted:          # M158; M179: said in its own line, last
         pass
     elif os.path.exists(p["forge"]) and record_here and set(os.listdir(p["forge"])) & FORGE_NAMES:

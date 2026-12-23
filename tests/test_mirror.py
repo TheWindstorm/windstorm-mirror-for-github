@@ -5011,7 +5011,13 @@ def run_of_the_skill(tmp, *argv, text=SLEEPS):
     os.makedirs(os.path.dirname(script), exist_ok=True)
     with open(script, "w") as f:
         f.write(text + "\n")
-    return subprocess.Popen([sys.executable, "-I", script, *argv])
+    pr = subprocess.Popen([sys.executable, "-I", script, *argv])
+    for _ in range(500 if sys.platform.startswith("linux") else 0):     # its command line is empty for a moment after its start
+        with contextlib.suppress(OSError):
+            if fread_bytes(f"/proc/{pr.pid}/cmdline"):
+                break
+        time.sleep(0.01)
+    return pr
 
 
 def quiet(fn, *args):
@@ -9498,19 +9504,22 @@ class G6(unittest.TestCase):
     def test_G6_84_a_backup_that_setup_runs_into_is_whole_or_is_not_made(self):
         """M423 (seen 2026-12-23 in a lab: setup started the forge under a backup's dump, a person's work went on in it, and 8
         of 13 backups were cut while backup ended 0). Real Gitea, a real backup in a process of the skill's name: setup, run
-        while the dump runs, waits and starts no forge; the backup restores whole. And a forge that is started under the
-        dump all the same, by hand or by an older copy's setup: no backup is made, it says why, and the forge is up again."""
+        while the backup has the forge off, waits and starts no forge, and the backup is made. And a forge that runs by the end of
+        the dump all the same, started by hand or by an older copy's setup: no backup is made, it says why, and the forge is up
+        again. Setup holds the lock to its end, and one cut off after a take-on leaves nothing that stops the next."""
         from unittest import mock
         with World(self) as w:
             G7.world_with_copies(self, w)
             lock, folder = os.path.join(w.p["data"], "sync.lock"), os.path.join(w.home.tmp, "backups")
             real, seen = mirror.gitea, []
 
-            def dump_with(meanwhile):
+            def dump_with(before=lambda: None, after=lambda: None):
                 def stand_in(p, *a, **k):
+                    if a[0] == "dump":
+                        before()
                     out = real(p, *a, **k)
                     if a[0] == "dump":
-                        meanwhile()
+                        after()
                     return out
                 return stand_in
 
@@ -9531,6 +9540,25 @@ class G6(unittest.TestCase):
                 other.kill()
                 other.wait()
             self.assertEqual(rc, 0, out)
+            held = []
+
+            def noted(name):
+                was = getattr(mirror, name)
+                return mock.patch.object(mirror, name, lambda *a, **k: held.append((name, os.path.exists(lock) and fread(lock) == str(os.getpid()))) or was(*a, **k))
+            with noted("install_service"), noted("install_timer"), noted("linger_step"):
+                rc, out = w.home.setup()
+            self.assertEqual((rc, held), (0, [(n, True) for n in ("install_service", "install_timer", "linger_step")]), out)
+            self.assertFalse(os.path.exists(lock), "the lock outlived its run")
+            os.rename(os.path.join(w.p["data"], mirror.MADE_RECORD), os.path.join(w.home.tmp, "the old record"))
+            with mock.patch.object(mirror, "fetch_forge", mock.Mock(side_effect=KeyboardInterrupt)), \
+                    mock.patch.object(mirror, "drop_lock", lambda p: None), self.assertRaises(KeyboardInterrupt):
+                w.home.setup("--use-this-folder")   # cut off after the take-on: its lock stays
+            self.assertTrue(os.path.exists(lock))
+            mirror._locks_taken.discard(lock)
+            with open(lock, "w") as f:
+                f.write("0")
+            rc, out = w.home.setup()
+            self.assertEqual(rc, 0, out)
             (code, said, forge), = seen
             self.assertEqual((code, forge), (3, False), said)
             self.assertRegex(said, rf"Backup is running since [^()]+ \(process {other.pid}\)\. Setup waits up to 1 seconds")
@@ -9541,7 +9569,7 @@ class G6(unittest.TestCase):
                     f.write(str(other.pid))
                 rc, out = quiet(mirror.main, ["backup", folder])
                 self.assertEqual((rc, len(os.listdir(folder))), (3, 1), out)
-                self.assertRegex(out, rf"No backup was made: setup is running since [^()]+ \(process {other.pid}\)\. Run backup again when it has ended\.")
+                self.assertRegex(out, rf"No backup was made: setup is running since [^()]+ \(process {other.pid}\); this one did not start\. Run backup again when it has ended\.")
             finally:
                 other.kill()
                 other.wait()
@@ -9549,12 +9577,100 @@ class G6(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertFalse(os.path.exists(lock), "the lock outlived its run")
             self.assertEqual(len(os.listdir(folder)), 1)
-            with mock.patch.object(mirror, "gitea", dump_with(lambda: w.home.start_forge(seconds=60))):
+            with mock.patch.object(mirror, "gitea", dump_with(after=lambda: w.home.start_forge(seconds=60))):
                 rc, out = quiet(mirror.main, ["backup", folder])
             self.assertEqual((rc, len(os.listdir(folder))), (1, 1), out)
             self.assertIn("So no backup was made: a backup of a running forge can be torn. Run backup again, and start neither the "
                           "forge nor setup until it has ended.", out)
             self.assertTrue(mirror.own_forge_running(w.p), out)
+
+    def test_G6_84_setup_reads_every_stop_again_after_it_waited(self):
+        """M423: what setup waited for may have changed what it read before. Behind an uninstall that kept the copies it goes on
+        as a setup run after it does; behind a setup --from, whose mark says a restore began here, it never says that this
+        restore was cut off while it runs, and ends well once that has ended. The commands are real, each run at the first
+        turn of setup's wait; at the lock stands a process of the skill's name."""
+        from unittest import mock
+        needs_a_command_that_runs()
+
+        def setup_behind(w, what, command, *argv):
+            """setup, started while `what` holds the lock; at the first turn of its wait `command` runs, and what ends."""
+            lock, other, ran = os.path.join(w.p["data"], "sync.lock"), run_of_the_skill(w.home.tmp, what), []
+            real = mirror.time.sleep
+
+            def turn(seconds):
+                if ran or not mirror.lock_run(w.p) == what:
+                    return real(seconds)
+                ran.append(None)
+                other.kill()
+                other.wait()
+                os.remove(lock)
+                ran.append(command())
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+                mirror.claim(lock)                  # as the run that takes it does
+                with mock.patch.object(mirror.time, "sleep", turn):
+                    rc, out = w.home.setup(*argv)
+            finally:
+                other.kill()
+                other.wait()
+            self.assertEqual(len(ran), 2, f"setup did not wait: {out}")
+            self.assertEqual(ran[1][0], 0, ran[1][1])
+            self.assertFalse(os.path.exists(lock), "the lock outlived its run")
+            return rc, out
+        with World(self) as w, mock.patch.object(mirror, "fetch_forge", lambda p, *a, **k: bool(os.path.exists(p["bin"]) or w.home.place_gitea())):
+            # an uninstall takes the forge's program too, and no test fetches it: it is placed where setup would fetch it
+            G7.world_with_copies(self, w)
+            folder = os.path.join(w.home.tmp, "backups")
+            rc, out = quiet(mirror.main, ["backup", folder])
+            self.assertEqual(rc, 0, out)
+            with self.subTest("uninstall"):
+                rc, out = setup_behind(w, "uninstall", lambda: quiet(mirror.main, ["uninstall"]))
+                self.assertEqual(rc, 0, out)
+                self.assertRegex(out, r"Uninstall is running since [^()]+ \(process \d+\)\. Setup waits up to 60 seconds")
+                self.assertTrue(mirror.own_forge_running(w.p))
+                self.assertEqual(mirror.key_file_read(w.p["mirror_key"])[0], "read")
+                self.assertTrue(mirror.load_state(w.p)["repos"], "setup wrote over what the uninstall had kept")
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual(rc, 0, out)
+            with self.subTest("setup --from"):
+                rc, out = typed(["uninstall", "--delete-copies"], b"2\n")
+                self.assertEqual(rc, 0, out)
+                self.assertFalse(os.path.exists(w.p["state"]))
+                file, = (os.path.join(folder, x) for x in os.listdir(folder))
+                with mock.patch.object(mirror, "safe_extract", mock.Mock(side_effect=KeyboardInterrupt)), self.assertRaises(KeyboardInterrupt):
+                    w.home.setup("--from", file)    # begun, and its mark is there
+                self.assertTrue(mirror.load_state(w.p).get("restoring"))
+                rc, out = setup_behind(w, "setup", lambda: w.home.setup("--from", file))
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("cut off", out)
+                self.assertTrue(mirror.own_forge_running(w.p))
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual(rc, 0, out)
+            with self.subTest("a way back that is owed by now"):
+                owes = lambda: mirror.save_state(w.p, {**mirror.load_state(w.p), "version": "0.0.1"}) or (0, "")
+                with mock.patch.object(mirror, "way_back_owed", lambda p, st: "a way back is owed (made up)" if st.get("version") == "0.0.1" else ""):
+                    rc, out = setup_behind(w, "upgrade-forge", owes)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("Stopped: a way back is owed (made up). setup changed nothing; run it again after that.", out)
+                rc, out = w.home.setup()
+                self.assertEqual(rc, 0, out)
+            with self.subTest("the folder of the copies is gone by now"):
+                rc, out = setup_behind(w, "uninstall", lambda: [quiet(mirror.main, ["uninstall"]), typed(["uninstall", "--delete-copies"], b"2\n")][1])
+                self.assertEqual(rc, 0, out)
+                rc, out = w.home.setup()
+                self.assertEqual(rc, 0, out)
+            with self.subTest("a sync beside a setup that goes on"):
+                other = run_of_the_skill(w.home.tmp, "setup")
+                try:
+                    with open(os.path.join(w.p["data"], "sync.lock"), "w") as f:
+                        f.write(str(other.pid))
+                    rc, out = quiet(mirror.main, ["sync"])
+                    self.assertEqual(rc, 3, out)
+                    self.assertRegex(out, rf"(?m)^setup is running since [^()]+ \(process {other.pid}\); this one did not start\. It ends by itself")
+                finally:
+                    other.kill()
+                    other.wait()
 
     def test_G6_84_a_timed_sync_waits_for_setup_and_only_for_it(self):
         """M423: setup switches the syncs' timer on while it still holds the lock, so a sync the timer starts then waits for
@@ -21633,7 +21749,7 @@ class G6Words(unittest.TestCase):
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
         self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
-                                         "HardStop",
+                                         "lock_run_said", "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "<in_it>"},
                          set(),
@@ -21695,6 +21811,8 @@ class G6Words(unittest.TestCase):
             self.assertIn("\nLeft where they are (nothing here shows that the skill made them):\n"
                           f"  {os.path.join(p['data'], first)}", out)
             self.assertNotIn("(yours", out)
+            kept = [x for x in out.splitlines() if x.startswith("Kept: ") and "set aside by setup" in x]
+            self.assertTrue(kept and all(x.endswith("set aside by setup --use-this-folder as it was.") for x in kept), out)
             self.assertEqual(fread_bytes(os.path.join(p["data"], first)), b"{cut")
 
 

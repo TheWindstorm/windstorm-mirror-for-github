@@ -139,6 +139,8 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
   terminal window of their own, as in step 4.
 - `M backup <folder>`: the forge's own backup in one file only the person's account and the computer's administrators can read. It holds the forge's secrets;
   say so. On a new computer: `M setup --from <that file>`, then new keys.
+- Setup and backup never run beside each other: setup says what runs, waits up to a minute and then ends with 3, and a backup
+  asked for while setup runs ends with 3 too. Run it again when that has ended; nothing is wrong.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
   a project back on GitHub, the person pushes it themselves (the skill prints how).
 - After an update of the plugin, the next timed sync puts the newer version in place of the copy of the tool that the
