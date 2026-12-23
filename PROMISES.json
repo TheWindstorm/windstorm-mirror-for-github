@@ -5179,7 +5179,7 @@
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
    "test": "test_G6_84_a_backup_that_setup_runs_into_is_whole_or_is_not_made",
-   "stand_in": "GitHub, and the service manager (the suite's stand-ins); at the lock a process of the skill's name that only sleeps, while the command it stands for is run for real; one way back that is owed is made up; the forge, its dump and the backup's file are the real ones",
+   "stand_in": "GitHub, and the service manager (the suite's stand-ins); at the lock a process of the skill's name that only sleeps, while the command it stands for is run for real; one way back that is owed is made up; the forge, its dump and the backup's file are the real ones. In a lab with the cure, at full speed, 8 of 8 backups made while setup was run were whole and restored: that shows that setup waits, not that a write in the middle of a backup was survived, for the forge did not run during one of them. A forge started by hand and ended again within one backup's copy is not seen by it.",
    "moved_why": "",
    "id": "M423",
    "codon": "G6.84",
