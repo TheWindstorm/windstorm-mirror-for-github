@@ -5249,6 +5249,22 @@
    "codon": "G6.86",
    "seen": "2026-12-23, found by a fresh reading of the code and then tried there with a sleeping process of the skill's name at the lock: while `go` waited for the person's Enter, `uninstall` said that a sync was running and waited ten minutes for it, in every release so far; with 0.1.5's own new wait `setup` would have said the same, and that it goes on by itself. Nothing was being copied, and only the person's answer ends it. Kind: FALSE. Not seen on a person's computer.",
    "promise": "While go waits for the person's answer, setup, sync and uninstall say that go is open in a terminal window of theirs, since when, and that it ends with their answer there or when that window is closed; none of them says that a sync is running."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "moved_why": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G7_25_the_way_back_to_github_names_the_large_files_and_sends_them",
+   "stand_in": "GitHub: the new home is an empty repository in a real Gitea, reached through git's own address rewrite; the forge, its large file and git lfs are the real ones",
+   "id": "M450",
+   "codon": "G7.25",
+   "seen": "2026-12-23, found by a reader of the code who ran the line as printed: for a project with Git LFS files, `restore --to` a GitHub address printed one push from the copy's own folder in the forge. Gitea keeps large files apart from that folder, so they were not sent, and nothing said so; a fresh clone of the new home could not check out its files. The forge still held them. In every release so far. Kind: LOSES, for a person who trusts the line and then takes the mirror off. Not tried on GitHub itself, and not seen on a person's computer.",
+   "promise": "For a project that keeps large files with Git LFS, or where that could not be read, restore --to a GitHub address says that a push from the copy's folder alone leaves them behind, and prints the lines that clone the copy with its large files and send those first, then every branch and tag."
   }
  ],
  "declined": []

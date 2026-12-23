@@ -7944,6 +7944,27 @@ def restore_to(p, st, forge, url, repository):
                 + ", so no line is given to put it back there yourself. Run status to see the copies the forge holds, "
                   "and name one of them as owner/name.")
             return 2
+        large = uses_lfs(folder)
+        if large is not False:                      # M450 (G7.25): Gitea keeps large files apart from the copy's folder
+            here = "put-back.git"
+            spec = " ".join(shlex.quote(x) for x in PUT_BACK_SPEC)
+            say("This skill never writes to GitHub, so it will not restore there. "
+                + ("This project keeps large files with Git LFS." if large else
+                   "Whether this project keeps large files with Git LFS could not be read, so these lines take them along.")
+                + " They lie apart from the copy's own folder, and a push from that folder alone would leave them behind. To put "
+                  "the project back on GitHub yourself, make a new, empty repository there (made with no README or licence file in "
+                  "it). Then run these four lines in a terminal, one after the other, each only when the one before it went well, "
+                  "in a folder with room for the whole project and with git lfs installed:")
+            say(f"  git clone --mirror {forge.base}/{forge.user}/{copy_name(repository)}.git {here}")
+            say(f"  git --git-dir {here} lfs fetch --all origin")
+            say(f"  git --git-dir {here} lfs push --all {shlex.quote(url)}")
+            say(f"  git --git-dir {here} push {shlex.quote(url)} {spec}")
+            say("The first two ask for your own login to your forge, the last two for your own login to GitHub. They send every "
+                "large file, then every branch and tag of the copy, with its kept refs, and change nothing in the copy. Where that "
+                "repository already holds a name of the copy's, git refuses that name and says so, unless the change only moves a "
+                f"branch forward; nothing there is taken away. Afterwards the folder {here} can go. Before you take the mirror off, "
+                "clone the new repository once and look at a large file in it.")
+            return 2
         say("This skill never writes to GitHub, so it will not restore there. To put this project back on GitHub "
             "yourself, make a new, empty repository there (made with no README or licence file in it), then run this "
             "line in a terminal:")

@@ -13959,6 +13959,55 @@ class G7(unittest.TestCase):
             self.assertIn(mirror.RESTORE_LIST_UNREAD.format(full="someone/bb"), out)
             self.assertEqual(set(lsremote(home)), {"refs/heads/main"})
 
+    @unittest.skipUnless(mirror.has_git_lfs(), "git lfs is not installed here")
+    def test_G7_25_the_way_back_to_github_names_the_large_files_and_sends_them(self):
+        """M450 (2026-12-23, found by a reader who ran the line): the one line to put a copy back on GitHub pushed from the copy's
+        folder in the forge. Gitea keeps large files apart from it, so they stayed behind and nothing said so. Now such a
+        project gets four lines, which are run here as printed, with the person's own login to the forge added and an empty repository in a
+        real Gitea as the new home; a fresh clone of that home has the large file."""
+        from unittest import mock
+        with World(self) as w:
+            self.world_with_copies(w, lfs=True)
+            url = "https://github.com/someone/new.git"
+            rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/beta"])
+            self.assertEqual(rc, 2, out)
+            self.assertIn("This project keeps large files with Git LFS.", out)
+            lines = [x.strip() for x in out.splitlines() if x.startswith("  ")]
+            self.assertEqual([x.split()[:2] for x in lines], [["git", "clone"]] + [["git", "--git-dir"]] * 3, out)
+            root = tempfile.mkdtemp(prefix="wsm-home-")
+            TEMPS.append(root)
+            here = os.path.join(root, "here")
+            os.makedirs(here)
+            person, word = mirror.load_state(w.p)["person"], fread(w.p["password"]).strip()       # their login, not the skill's
+            login = "Authorization: Basic " + __import__("base64").b64encode(f"{person}:{word}".encode()).decode()
+            home = f"http://127.0.0.1:{w.port}/{person}/new.git"          # an empty repository of theirs, in a real Gitea
+            ask = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/user/repos", method="POST",
+                                         data=json.dumps({"name": "new", "private": True}).encode(),
+                                         headers={"Content-Type": "application/json", "Authorization": login.partition(": ")[2]})
+            with urllib.request.urlopen(ask, timeout=30) as made:
+                self.assertEqual(made.status, 201)
+            env = dict(os.environ, GIT_TERMINAL_PROMPT="0", HOME=root, GIT_CONFIG_COUNT="2",
+                       GIT_CONFIG_KEY_0=f"url.{home}.insteadOf", GIT_CONFIG_VALUE_0=url,
+                       GIT_CONFIG_KEY_1=f"http.http://127.0.0.1:{w.port}/.extraheader", GIT_CONFIG_VALUE_1=login)
+            for line in lines:
+                r = subprocess.run(["bash", "-c", line], cwd=here, capture_output=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 0, (line, r.stdout, r.stderr))
+            again = os.path.join(root, "again")
+            subprocess.run(["git", "clone", "-q", home, again], check=True, capture_output=True, env=env)
+            subprocess.run(["git", "-C", again, "lfs", "install", "--local"], check=True, capture_output=True, env=env)
+            subprocess.run(["git", "-C", again, "lfs", "pull"], check=True, capture_output=True, env=env)
+            self.assertEqual(fread_bytes(os.path.join(again, "big.bin")), b"L" * 300_000)
+            sent = subprocess.run(["git", "ls-remote", home], check=True, capture_output=True, encoding="utf-8", env=env).stdout
+            self.assertEqual({r: h for h, r in (x.split("\t") for x in sent.splitlines()) if r != "HEAD"}, w.gh_refs("someone/beta"))
+            # a copy with no large files keeps its one line; one whose files could not be read gets the four
+            rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/alpha"])
+            self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, 1), out)
+            with mock.patch.object(mirror, "uses_lfs", lambda f: None):
+                rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/alpha"])
+            self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, 4), out)
+            self.assertIn("could not be read, so these lines take them along", out)
+            self.assertEqual(w.gh.writes(), [])
+
     def test_G7_8_the_line_to_put_a_copy_back_on_github_runs_as_printed(self):
         """M132 (a reviewer's read, 2026-11-25): restore --to refuses GitHub and said how to do it yourself with a
         clone over the forge's address, which asks for a login the text never names, and "cd <that folder>". Now it

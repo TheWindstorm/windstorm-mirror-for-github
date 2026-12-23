@@ -142,7 +142,7 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - Setup and backup never run beside each other: setup says what runs, waits up to a minute and then ends with 3, and a backup
   asked for while setup runs ends with 3 too. Run it again when that has ended; nothing is wrong.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
-  a project back on GitHub, the person pushes it themselves (the skill prints how).
+  a project back on GitHub, the person pushes it themselves (the skill prints how, large files too).
 - After an update of the plugin, the next timed sync puts the newer version in place of the copy of the tool that the
   syncs run, by itself. `M status` says when it did, or as a problem when the syncs stay at the older version, with
   why. Run the one step that line prints; it keeps every copy. Where the plugin is not marked enabled in its scope's
