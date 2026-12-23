@@ -9070,6 +9070,80 @@ class G5(unittest.TestCase):
             self.assertEqual(tags(refs), tags(w.gh_refs(full)))
             self.assertEqual(refs[f"refs/heads/kept/{day}/tags/tam-2"], two)
 
+    def test_G5_12_a_branch_named_kept_that_goes_makes_room_and_no_old_commit_is_lost(self):
+        """M392 (a second reader, 2026-12-22, before any release held the new order): the copy holds a branch named `kept`, which
+        git cannot hold beside kept/...; it is deleted or renamed on GitHub, and main is rewritten too. Nothing moves in a push that
+        lacks an old commit to be kept; `kept` moves aside first, and every old commit is kept. And three words that were not true."""
+        from unittest import mock
+        with World(self) as w:
+            for n, bs in {"alone": ("main", "kept"), "both": ("main", "side", "kept"), "opens": ("kept", "zeta"), "same": ("main", "side"),
+                          "waits": ("trunk", "vdev")}.items():
+                self.project_with(w, n, *bs)
+                w.gh.repos[f"someone/{n}"]["default_branch"] = bs[0]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            was = {n: self.branches_of(w, n) for n in ("alone", "both", "opens", "same", "waits")}
+            self.assertEqual(was["opens"][1], "kept")
+            for n, new in (("alone", None), ("both", None), ("opens", "trunk")):
+                self.moved_on(w, n, "kept", new)
+            w.gh.git("someone/both", "update-ref", "refs/heads/main", was["both"][0]["side"])         # rewritten
+            real = mirror.forge_call
+
+            def no_room(forge, cache, *args, **k):
+                if args[0] == "push" and ":refs/heads/kept" in args:
+                    return subprocess.CompletedProcess(args, 1, "", "remote: error: not now\n")
+                return real(forge, cache, *args, **k)
+            for call, why in ((no_room, "the forge did not take a change: not now"), (None, "git cannot hold both")):
+                room = mock.patch.object(mirror, "room_for_kept", lambda *a: ("", a[4]))         # the guard of the push by itself
+                with mock.patch.object(mirror, "forge_call", call) if call else room:
+                    rc, out = w.sync()
+                self.assertEqual(rc, 1, out)
+                for n in ("alone", "both", "opens"):
+                    self.assertIn(f"problem: someone/{n}: " + mirror.KEPT_IN_THE_WAY.format(name="kept", why=why), out)
+                    got = self.branches_of(w, n)[0]
+                    self.assertEqual({x: c for x, c in got.items() if not x.startswith("old-kept-")}, was[n][0], "the copy moved")
+                self.assertNotIn("is kept as", out)
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"someone/alone: kept was deleted on GitHub; its old commit is kept as kept/\d{4}-\d\d-\d\d/kept\n")
+            self.whole_and_kept(w, "alone", "main", [("kept", was["alone"][0]["kept"])])
+            self.whole_and_kept(w, "both", "main", [("kept", was["both"][0]["kept"]), ("main", was["both"][0]["main"])])
+            self.whole_and_kept(w, "opens", "trunk", [("kept", was["opens"][0]["kept"])])
+            rc, out = w.sync()
+            self.assertEqual((rc, "is kept as" in out), (0, False), out)
+            # a branch of GitHub's by the very name an old commit gets today: said, and nothing in the copy moves
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+            w.gh.git("someone/same", "update-ref", "-d", "refs/heads/side")
+            w.gh.git("someone/same", "update-ref", f"refs/heads/kept/{day}/side", was["same"][0]["main"])
+            w.gh.touch("someone/same")
+            for _ in (1, 2):
+                rc, out = w.sync()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("problem: someone/same: " + mirror.KEPT_CLASH.format(n=1, names=f"kept/{day}/side"), out)
+                self.assertEqual(self.branches_of(w, "same"), was["same"])
+            w.gh.git("someone/same", "branch", "-m", f"kept/{day}/side", "other")
+            w.gh.touch("someone/same")
+            self.assertEqual(w.sync()[0], 0)
+            self.whole_and_kept(w, "same", "main", [("side", was["same"][0]["side"])])
+            # a commit that came from GitHub at a sync which was not whole is GitHub's, once it is rewritten there
+            self.moved_on(w, "waits", "trunk", None)
+            w.gh.repos["someone/waits"]["default_branch"] = "nowhere"
+            w.gh.commit("someone/waits", {"n": b"2"}, branch="vdev")
+            self.assertEqual(w.sync()[0], 1)
+            new = self.branches_of(w, "waits")[0]["vdev"]
+            self.assertEqual(new, w.gh_refs("someone/waits")["refs/heads/vdev"])
+            w.gh.git("someone/waits", "update-ref", "refs/heads/vdev", was["waits"][0]["vdev"])
+            w.gh.touch("someone/waits")
+            rc, out = w.sync()
+            self.assertIn("someone/waits: vdev was rewritten or moved back on GitHub; its old commit is kept as kept/", out)
+            self.assertNotIn("something added it", out)
+            # "holds all that GitHub has" is said only where the copy still does
+            rec = {"last_good": mirror.now_utc(), "refs": {"refs/heads/main": "a", "refs/heads/x": "b"},
+                   "problem": mirror.OPENS_ELSEWHERE.format(why="w")}
+            self.assertEqual(mirror.copy_state(rec, dict(rec["refs"]), 3600), (False, rec["problem"]))
+            self.assertEqual(mirror.copy_state(rec, {"refs/heads/main": "a"}, 3600),
+                             (False, "the copy's branches and tags differ from what GitHub last showed"))
+
     def test_G5_9_a_github_branch_named_kept_is_said_in_plain_words(self):
         """M129 (a reviewer's world 16, 2026-11-25): with a branch named kept/... on GitHub, every sync after something
         changed there ended on git's own "dst ref ... receives from more than one src", with no next step, and the

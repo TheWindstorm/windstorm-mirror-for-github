@@ -2717,6 +2717,8 @@ FORGE_NOT_AS_LISTED = ("after the push, {n} branch or tag name(s) in the copy in
 KEPT_IS_A_BRANCH = ("GitHub holds a branch named {name}, and the copy keeps its old commits under names that begin with kept/, which "
                     "git cannot hold beside it; nothing in the copy was changed. To have it refreshed again, give that branch another "
                     "name on GitHub; the copy as it was stays in your forge")
+KEPT_IN_THE_WAY = ("the branch {name} was deleted on GitHub, and in the copy it still stands where the copy keeps its old commits ({why}); "
+                   "nothing else in the copy was changed, and the next sync tries again")
 OPENS_ELSEWHERE = ("the copy holds all that GitHub has, but does not open on GitHub's default branch yet: {why}; the next sync "
                    "tries again")
 DEFAULT_STAYS = ("{old}, the default branch of this copy, was renamed or deleted on GitHub, and {why}. So {old} stays the copy's default "
@@ -4306,13 +4308,14 @@ def in_the_way(name, others, fold=True):
         form(x) == me or me.startswith(form(x) + "/") or form(x).startswith(me + "/")))
 
 
-def keep_before_moving(cache, report, full, listed=None, deletes=True):
+def keep_before_moving(cache, report, full, listed=None, deletes=True, shown=None):
     """G5.1: before a branch or tag of the copy moves backwards, is rewritten or is deleted, keep its old commit
     under kept/<date>/<name> (a tag under kept/<date>/tags/<name>). For a tag, its old commit is the commit it
     pointed at, through any tag objects (M126): an annotated tag's own message is not kept. A tag that pointed at no
     commit (a file or a tree) cannot be kept as a branch, and its line says so. M302: `listed` is the last list read from
     GitHub that the copy was made whole by (the state's); GitHub is said to have changed a name only where that list held
-    it at the commit that goes. Returns the new kept refs, or None on a failure."""
+    it at the commit that goes, or the list the last sync read (`shown`), whole or not. Returns the new kept refs, or None on
+    a failure."""
     now = refs_under(cache, "refs/heads", "refs/tags")
     held = refs_under(cache, "refs/forge/heads", "refs/forge/tags")
     kept = set(refs_under(cache, "refs/kept"))
@@ -4328,6 +4331,9 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True):
         if new and name.startswith("heads/") and git(cache, "merge-base", "--is-ancestor", old, new).returncode == 0:
             continue                                           # moved forward: nothing is lost
         short = name[len("heads/"):] if name.startswith("heads/") else name
+        aside = ASIDE.fullmatch(short) if not new else None
+        if aside and old.startswith(aside.group(1)):           # the copy's own name for GitHub's `kept`, moved out of the way
+            name, short = "heads/kept", "kept"
         what = "deleted" if not new else ("moved" if name.startswith("tags/") else "rewritten or moved back")
         keep = old
         if name.startswith("tags/"):                           # M126: the commit under any tag objects
@@ -4358,7 +4364,7 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True):
             return None
         said, note = shown_one(short)
         at, more = shown_one(dest[len("refs/kept/"):])
-        if (listed or {}).get(written("refs/" + name)) == old:
+        if old in ((listed or {}).get(written("refs/" + name)), (shown or {}).get(written("refs/" + name))):
             report.append(f"{full}: {said} was {what} on GitHub; its old commit is kept as kept/{at}" + (note or more))
         else:
             report.append(NOT_GITHUBS.format(full=full, short=said, kept=at, note=note or more))
@@ -4526,6 +4532,50 @@ def disk_folds_case(p, forge, name):
     return os.path.exists(os.path.join(folder, "head")) if folder else sys.platform in ("darwin", "win32")
 
 
+ASIDE = re.compile(r"old-kept-([0-9a-f]{8})(?:-[0-9]+)?")
+
+
+def room_for_kept(forge, cache, rec, name, held_by, fold, limit):
+    """M392: a branch named `kept` that GitHub has no more. Git cannot hold the copy's kept/... names beside it, and it must not go
+    before its commit is kept: so that commit takes a name of its own first and is read back, the copy's default moves there
+    where it was that branch, and then `kept` goes. From there on it is a deleted branch as any other. Returns (why not, or "",
+    the copy's default branch now)."""
+    now, held = refs_under(cache, "refs/heads"), refs_under(cache, "refs/forge/heads")
+    stands = [r[len("refs/forge/heads/"):] for r in held if (r.casefold() if fold else r) == "refs/forge/heads/kept"
+              and "refs/heads/" + r[len("refs/forge/heads/"):] not in now]
+    if not stands:
+        return "", held_by
+    was, sha = stands[0], held["refs/forge/heads/" + stands[0]]
+    to, n = f"old-kept-{sha[:8]}", 1
+    while "refs/heads/" + to in now or held.get("refs/forge/heads/" + to, sha) != sha or in_the_way(
+            "refs/heads/" + to, set(now) | {"refs/heads/" + r[len("refs/forge/heads/"):] for r in held}, fold):
+        n += 1
+        to = f"old-kept-{sha[:8]}-{n}"
+
+    def push(spec):
+        out = twice(lambda: forge_call(forge, cache, "push", "--quiet", "forge", spec, timeout=limit))
+        return "" if out is not None and out.returncode == 0 else (
+            "the forge did not take a change" + (": " + (forge_refusal(out.stderr) or "it gave no reason") if out else " in time"))
+    why = push(f"+{sha}:refs/heads/{to}")
+    back = {} if why else forge_refs_of(forge, name)
+    if not why and (back is None or back.get("refs/heads/" + to) != sha):
+        why = "what the copy holds could not be read back"
+    if not why and held_by == was:
+        at = forge.by_id(rec["forge_id"])                       # contract C7: a call by name comes only after the read by id
+        if not at or at.get("name") != name:
+            why = "the copy's name could not be confirmed"
+        elif not forge.set_default(name, to) or (forge.by_id(rec["forge_id"]) or {}).get("default_branch") != to:
+            why = "the forge did not make another branch the copy's default branch"
+        else:
+            held_by = to
+    why = why or push(":refs/heads/" + was)
+    if not why:
+        out = twice(lambda: forge_call(forge, cache, "fetch", "--quiet", "--prune", "--no-tags", "forge", timeout=limit))
+        if out is None or out.returncode != 0:
+            why = "what the copy holds could not be read back"
+    return KEPT_IN_THE_WAY.format(name=was, why=why) if why else "", held_by
+
+
 def default_stays(cache, held_by, wanted, fold):
     """M392: why the copy's default branch, which GitHub holds no more, must stay as it is for now; "" where it can go, or
     where it need not. Only GitHub's own answer in this sync names the next one, and it must be able to stand beside this one."""
@@ -4555,6 +4605,9 @@ def push_into(p, forge, cache, rec, gh, held_by, name, moved, report, stays, fol
     put = {x.split(":", 1)[1]: x for x in specs if not x.startswith(":")}
     there = {x[1:] for x in specs if x.startswith(":")}         # with `stays`, these stand in the way and stay
     waits = {x: w for x in put for w in [in_the_way(x, there, fold)] if w}
+    before = sorted({y[len("refs/heads/"):] for x, w in waits.items() if x.startswith("refs/heads/kept/") for y in w})
+    if before:                                                  # nothing moves in a push that lacks an old commit to be kept
+        return KEPT_IN_THE_WAY.format(name=shown_names(before), why="git cannot hold both"), ""
 
     def push(some):
         """"" when the forge took it, else why not."""
@@ -4673,6 +4726,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
         return LISTING_UNREAD.format(why=why)
     wrong, seen = not_as_listed(held, first, second)
     # G7.1: what GitHub showed, written down from GitHub's own list, never from the cache (M123)
+    shown = rec.get("seen_refs")                # M302: the list the last sync read, whole or not
     rec.update(seen_refs=seen if not wrong else (second if second is not None else first), seen_at=now_utc())
     if wrong:                                  # M123: the forge is not given a set GitHub does not list
         return not_as_listed_line(wrong)
@@ -4716,15 +4770,27 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
     held_by, fold = check.get("default_branch") or "", disk_folds_case(p, forge, check["name"])
+    why, held_by = room_for_kept(forge, cache, rec, check["name"], held_by, fold, limit)
+    if why:
+        return why
     stays = default_stays(cache, held_by, gh.get("default_branch"), fold)
     moved = []                                  # M307: what is kept and why is said once the push has put it there
-    kept = keep_before_moving(cache, moved, full, rec.get("refs"), deletes=not stays)
+    kept = keep_before_moving(cache, moved, full, rec.get("refs"), deletes=not stays, shown=shown)
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
     dropped = drop_old_kept(cache, kept_days)
     named_kept = [r for r in refs_under(cache, "refs/heads") if (r.casefold() if fold else r) == "refs/heads/kept"]
-    if named_kept and refs_under(cache, "refs/kept"):
+    mine = set(refs_under(cache, "refs/kept"))
+    if named_kept and mine:
         return KEPT_IS_A_BRANCH.format(name=shown_one(named_kept[0][len("refs/heads/"):])[0])
+    clash = []                                  # the names kept just now count too: one name for two commits is never pushed
+    for r in sorted(refs_under(cache, "refs/heads")):
+        x = "refs/" + r[len("refs/heads/"):]
+        if x.startswith("refs/kept/") and (x in mine or in_the_way(x, mine, fold)) or (
+                fold and mine and not x.startswith("refs/kept/") and x.casefold().startswith("refs/kept/")):
+            clash.append(r)
+    if clash:
+        return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
     if lfs:
         out = twice(lambda: forge_call(forge, cache, "lfs", "push", "--all", "forge", timeout=limit))
         if out is None:
@@ -6606,9 +6672,8 @@ def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None, began=None)
     that stands still too: the project it is at is not a stopped one (M274)."""
     if rec.get("copying_since") and not (began and epoch_of(rec["copying_since"]) >= int(began)):     # not the one at work
         return False, f"a copy was stopped part-way at {rec['copying_since']}; the next sync does it again"
-    if (rec.get("problem") or "").startswith(OPENS_ELSEWHERE.split("{")[0]):
-        return False, rec["problem"]
-    if rec.get("problem"):              # the reason, and since when the copy stands still (never "current")
+    opens = (rec.get("problem") or "").startswith(OPENS_ELSEWHERE.split("{")[0])      # copied all the same: said once that is read
+    if rec.get("problem") and not opens:              # the reason, and since when the copy stands still (never "current")
         return False, (f"not refreshed since {rec['last_good']}; " if rec.get("last_good") else "") + rec["problem"]
     if not rec.get("last_good"):
         return False, "never copied yet"
@@ -6617,7 +6682,10 @@ def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None, began=None)
         what = "last good refresh" if seen == epoch_of(rec["last_good"]) else "last read as current"
         return False, f"{what} {stamp_of(seen)}, older than twice the sync interval"
     held = {written(r): s for r, s in (forge_refs or {}).items() if not r.startswith("refs/heads/kept/")}
-    if rec.get("left_out") and held == {r: s for r, s in (rec.get("refs") or {}).items() if not written_not_text(r)}:
+    but = rec.get("left_out") and held == {r: s for r, s in (rec.get("refs") or {}).items() if not written_not_text(r)}
+    if opens and (but or held == (rec.get("refs") or {})):
+        return False, rec["problem"]
+    if but:
         return False, not_text_line(rec["left_out"])        # M120: true, and said once; behind, never "not refreshed"
     if held != (rec.get("refs") or {}):
         return False, "the copy's branches and tags differ from what GitHub last showed"
