@@ -14491,6 +14491,114 @@ class G7(unittest.TestCase):
             else:
                 self.assertNotIn("problem: ", out)
 
+    def test_G7_30_a_damaged_backup_is_read_to_its_end_and_never_restored_from(self):
+        """M486: a backup is a gzip'd tar, and its check sum stands behind the tar's own end, where a listing never comes.
+        One changed bit in the file gave other bytes, and setup --from restored them without a word. Every bit changed
+        here is refused before the first write, as damaged, or it changed nothing that would be restored."""
+        with Home(linger="yes") as h:
+            folder = tempfile.mkdtemp(prefix="wsm-bit-")
+            TEMPS.append(folder)
+            dump, state = os.path.join(folder, "gitea-dump.tar.gz"), os.path.join(folder, "state.json")
+            noise = hashlib.sha512(b"a pack of git's").digest()
+            with open(dump, "wb") as f:                     # as a forge's dump: bytes that no packer makes smaller
+                for n in range(400):
+                    noise = hashlib.sha512(noise).digest()
+                    f.write(noise)
+            with open(state, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"repos": {f"someone/project-{n}": {"forge_id": n} for n in range(200)}}, indent=1))
+            whole = os.path.join(folder, "whole.tar.gz")
+            with open(whole, "wb") as f, tarfile.open(fileobj=f, mode="w|gz") as tf:      # as backup writes it
+                tf.add(dump, arcname="gitea-dump.tar.gz")
+                tf.add(state, arcname="skill/state.json")
+            self.assertEqual(mirror.backup_wrong(whole), (None, ""))
+            data, bad = fread_bytes(whole), os.path.join(folder, "damaged.tar.gz")
+
+            def held(path):
+                with tarfile.open(path) as tf:
+                    return {m.name: tf.extractfile(m).read() for m in tf.getmembers()}
+
+            good, refused, last = held(whole), 0, None
+            for at in sorted({2 + n * (len(data) - 3) // 60 for n in range(61)} | set(range(len(data) - 8, len(data)))):
+                hurt = bytearray(data)
+                hurt[at] ^= 0x10
+                with open(bad, "wb") as f:
+                    f.write(hurt)
+                wrong, why = mirror.backup_wrong(bad)
+                if wrong is None:
+                    self.assertEqual(held(bad), good, f"the bit at byte {at} of {len(data)}: let through, with other bytes in it")
+                    continue
+                self.assertEqual(wrong, "cut short", f"the bit at byte {at}: {why}")
+                self.assertTrue(why, at)
+                refused, last = refused + 1, bytes(hurt)
+            self.assertGreater(refused, 55)
+            for short in (1, 4, 8, 9):                      # the check sum and the length alone are cut off
+                with open(bad, "wb") as f:
+                    f.write(data[:-short])
+                self.assertEqual(mirror.backup_wrong(bad)[0], "cut short", f"{short} bytes cut off the end")
+            real = mirror.gzip.GzipFile.read                # a disk that gives an error where the check sum stands
+            try:
+                def read(z, n=-1):
+                    got = real(z, n)
+                    if not got:
+                        raise OSError(errno.EIO, "Input/output error")
+                    return got
+                mirror.gzip.GzipFile.read = read
+                self.assertEqual(mirror.backup_wrong(whole), ("could not be read", "Input/output error"))
+            finally:
+                mirror.gzip.GzipFile.read = real
+            with open(bad, "wb") as f:
+                f.write(last)
+            fetched, saved = [], mirror.fetch_forge
+            mirror.fetch_forge = lambda *a, **k: fetched.append(a) or saved(*a, **k)
+            try:
+                rc, out = h.setup("--from", bad)
+            finally:
+                mirror.fetch_forge = saved
+            self.assertEqual((rc, fetched, os.path.exists(mirror.paths()["data"])), (2, [], False), out)
+            self.assertIn(f"{bad} is only a part of a file, or is damaged (", out)
+            self.assertIn("nothing can be restored from it. Nothing was changed. Name another backup: an older one, say.", out)
+            self.assertNotIn("Reading the backup file", out)
+            size, os.path.getsize = os.path.getsize, lambda p: 300 << 20 if p == bad else size(p)
+            try:                                                        # a large one: the person sees what takes the time
+                self.assertIn("Reading the backup file to its end first, 300 MB: is it whole?", h.setup("--from", bad)[1])
+            finally:
+                os.path.getsize = size
+        inner, hurt_in = io.BytesIO(), []                   # the dump inside is damaged, and the file around it is whole
+        with tarfile.open(fileobj=inner, mode="w:gz") as tf:
+            tf.add(state, arcname="app.ini")
+        for at in (len(inner.getvalue()) // 2, len(inner.getvalue()) - 8):
+            hurt = bytearray(inner.getvalue())
+            hurt[at] ^= 1
+            with open(dump, "wb") as f:
+                f.write(hurt)
+            with open(bad, "wb") as f, tarfile.open(fileobj=f, mode="w|gz") as tf:
+                tf.add(dump, arcname="gitea-dump.tar.gz")
+                tf.add(state, arcname="skill/state.json")
+            self.assertEqual(mirror.backup_wrong(bad), (None, ""))
+            hurt_in.append((f"the dump inside, a bit at byte {at}", fread_bytes(bad)))
+        for way, hurt in (("a bit of its check sum", data[:-8] + bytes([data[-8] ^ 1]) + data[-7:]), ("cut by its last 8 bytes", data[:-8]),
+                          ("a bit in the middle", data[:len(data) // 2] + bytes([data[len(data) // 2] ^ 1]) + data[len(data) // 2 + 1:]), *hurt_in):
+            with self.subTest(damaged_once_the_restore_had_begun=way), Home(linger="yes") as h:
+                with open(bad, "wb") as f:
+                    f.write(data)
+
+                def fetch(*a, **k):                         # the file was whole when setup looked at it
+                    with open(bad, "wb") as f:
+                        f.write(hurt)
+                saved, mirror.fetch_forge = mirror.fetch_forge, fetch
+                try:
+                    rc, out = h.setup("--from", bad)
+                finally:
+                    mirror.fetch_forge = saved
+                p = mirror.paths()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{bad} is only a part of a file, or is damaged (", out)
+                self.assertIn("and nothing was restored from it. Name another file this skill's own backup command made.", out)
+                self.assertEqual([x for x in (os.path.join(p["forge"], "data"), p["app_ini"], p["mirror_key"], p["settings"]) if os.path.lexists(x)], [])
+                self.assertEqual([x for x in os.listdir(p["data"]) if x.startswith("setup-from")], [])
+                with open(p["state"], encoding="utf-8") as f:
+                    self.assertNotIn("restoring", json.load(f))
+
     def test_G7_10_setup_from_reads_that_the_file_is_a_backup_before_its_first_write(self):
         """M95 (read in the code, 2026-11-24): setup --from FILE made its folders and downloaded Gitea before it opened
         the file, then said "Nothing was changed." of a file that is not a backup. The file is read first, with three

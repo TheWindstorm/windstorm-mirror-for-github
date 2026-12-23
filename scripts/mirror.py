@@ -40,6 +40,7 @@ import shlex
 import unicodedata
 import getpass
 import urllib.parse
+import gzip
 import hashlib
 import random
 import functools
@@ -8171,7 +8172,19 @@ NAMES_UNREAD = ("problem: {name}: the branches and tags of the copy that came ba
 
 
 def safe_extract(archive, into):
-    with tarfile.open(archive) as tf:
+    """Takes archive out into the folder `into`. M486 (G7.30): the same pass goes on to the gzip's own end, where its check
+    sum stands, so a file that was damaged after setup looked at it ends in an error here, before the forge's folder."""
+    with open(archive, "rb") as f:
+        zipped = f.read(2) == b"\x1f\x8b"
+        f.seek(0)
+        with (gzip.GzipFile(fileobj=f) if zipped else contextlib.nullcontext(f)) as whole:
+            take_out(whole, into)
+            while whole.read(1 << 20):
+                pass
+
+
+def take_out(file, into):
+    with tarfile.open(fileobj=file) as tf:
         if hasattr(tarfile, "data_filter"):
             tf.extractall(into, filter="data")
             return
@@ -8547,12 +8560,32 @@ def status_count_words(st, s):
     return words + (f" ({kept['left_out']} of them left out by your lists, at the last count)" if kept["left_out"] else "")
 
 
+def gzip_damage(path):
+    """M486 (G7.30): what is wrong in the gzip'd file at path, read to its very end, or "". Its check sum and its length
+    stand there, behind the tar's own end, so a listing or a restore alone never reads them: one changed bit gave
+    other bytes and no word. "" too for a file that is no gzip. A read that fails is raised, never taken for whole."""
+    try:
+        with open(path, "rb") as f:
+            if f.read(2) != b"\x1f\x8b":
+                return ""
+            f.seek(0)
+            with gzip.GzipFile(fileobj=f) as z:
+                while z.read(1 << 20):
+                    pass
+    except (EOFError, zlib.error, gzip.BadGzipFile) as e:
+        return str(e) or type(e).__name__
+    return ""
+
+
 def backup_wrong(path):
     """G7.10 (M95): what a file named to setup --from is, read before setup's first write, by its listing alone:
     (None, "") for a backup of this skill (it holds the forge's dump and the skill's state), else one of four
     answers with why: "not there", "cut short" (M282: it ends before its end, or is damaged), "could not be read"
     (with the system's words) or "not a backup"."""
     try:
+        why = gzip_damage(path)                # first: a listing of a damaged file can end early without a word
+        if why:
+            return "cut short", why
         with tarfile.open(path) as tf:
             files = {m.name for m in tf.getmembers() if m.isfile()}
     except FileNotFoundError:
@@ -8594,6 +8627,9 @@ def setup_from(p, args):
         return 2
     src = os.path.abspath(os.path.expanduser(args.from_file))
     # M95: the file is read before the first write, so "Nothing was changed" is true when it is said.
+    with contextlib.suppress(OSError):              # M486: a slow disk takes its time for a large file
+        if os.path.getsize(src) >= 200 << 20:
+            say(f"Reading the backup file to its end first, {os.path.getsize(src) >> 20} MB: is it whole?")
     wrong, why = backup_wrong(src)
     shown, note = shown_one(src)
     if wrong == "not there":
@@ -8645,25 +8681,30 @@ def setup_from(p, args):
     fetch_forge(p, test_setting("WSM_GITEA_BASE"), getattr(args, "download_minutes", None))
     work = scratch(p, "setup-from")
     try:
-        safe_extract(src, work)
-        old_st = load_json(os.path.join(work, "skill", "state.json"), None)
-        if not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
+        old_st, dump, bad = None, os.path.join(work, "dump"), ""
+        os.makedirs(dump)
+        try:                        # M486 (G7.30): all of it is out and read to its end before the forge's folder is touched
+            safe_extract(src, work)
+            old_st = load_json(os.path.join(work, "skill", "state.json"), None)
+            if old_st and os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
+                with tarfile.open(os.path.join(work, "gitea-dump.tar.gz")) as tf:
+                    in_file = read_dump(tf)[1]
+                safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
+        except (EOFError, zlib.error, gzip.BadGzipFile, tarfile.TarError) as e:
+            bad = str(e) or type(e).__name__
+        if bad or not old_st or not os.path.exists(os.path.join(work, "gitea-dump.tar.gz")):
             # M95: this is after the first writes, so what stays is said, never "Nothing was changed"
             # M280: this run restored nothing and says so: its mark goes, and one that stood before it stands again
             begun.pop("restoring")
             if isinstance(had.get("restoring"), dict):
                 begun["restoring"] = had["restoring"]
             save_state(p, begun)
-            say("The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
-                "this skill and nothing was restored from it. Name another file this skill's own backup command made. "
+            say((f"{shown}{note} is only a part of a file, or is damaged ({bad}), and nothing was restored from it. " if bad else
+                 "The record inside that file (skill/state.json) could not be used, so the file is not a whole backup of "
+                 "this skill and nothing was restored from it. ") + "Name another file this skill's own backup command made. "
                 "What setup made here by then, its folders and the forge's program, stays and is used by the next "
                 "setup; uninstall takes it off.")
             return 1
-        dump = os.path.join(work, "dump")
-        os.makedirs(dump)
-        with tarfile.open(os.path.join(work, "gitea-dump.tar.gz")) as tf:
-            in_file = read_dump(tf)[1]
-        safe_extract(os.path.join(work, "gitea-dump.tar.gz"), dump)
         f = p["forge"]
         os.makedirs(f, mode=0o700, exist_ok=True)
         claim(f, "tree:forge")

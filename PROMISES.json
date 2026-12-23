@@ -5297,6 +5297,22 @@
    "codon": "G3.30",
    "seen": "2026-12-23, found by a reader of the code and tried: `config include` or `config exclude` typed with no pattern, to see the list, emptied it and ended with 0. The next sync then copied every project the key shows, also those left out on purpose. In every release so far. Kind: RUNS. Not seen on a person's computer.",
    "promise": "config include or config exclude with no pattern shows that list and changes nothing; only --clear empties it. A list given anew takes the place of the one before, and the command says so and names the old one."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "moved_why": "",
+   "id": "M486",
+   "codon": "G7.30",
+   "test": "test_G7_30_a_damaged_backup_is_read_to_its_end_and_never_restored_from",
+   "stand_in": "GitHub and the service manager; one changed bit, or a file cut by a program, in the place of a failing disk or a copy that went wrong. The forge, its dump and the backup file are real",
+   "seen": "2026-12-23, by a test program in the suite's own home, on 0.1.4's code (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and on v0.1.3 (d4f0d0dae24b3bc7e5eabee9866262e07e1a13b9): 400 copies of one good backup file for each, every one with one changed bit at a random place. Of 0.1.4's 400, 393 had other bytes in them and were let through; each of those was restored on a new home and compared with what the whole file gives: branches, tags and their text, every commit and file, and each table of the forge's database. In 21 setup --from ended well and said that the copies are back, restore --check found them whole, git and the database's own check found nothing, and something in the forge's database was another one: in most of those printed the text of an issue. In 9 more the database itself was broken: its own check would have said it, and nothing of the tool's did. In 272 a copy was damaged, and restore --check and git named it. In 39 nothing differed, and 52 ended in an error in the middle of the restore. Of v0.1.3's 400, 394 were let through, and 23 came back with other content that nothing named. gzip -t called all 800 damaged and each whole file whole. Kind: LOSES. Not seen on a person's computer.",
+   "promise": "setup --from reads a backup file to its very end, its check sum with it, before the first write. A file that is damaged, or only a part of one, is said to be so, nothing is restored from it, nothing is changed, and it ends 2. Where a file is damaged only once the restore has begun, the restore ends 1 before the folder of the forge is touched, and says so."
   }
  ],
  "declined": []
