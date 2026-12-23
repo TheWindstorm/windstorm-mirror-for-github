@@ -6435,9 +6435,11 @@ def setup_lock(p, fresh, began=False):
 
 def setup_anew(p, args):
     """M423: setup has the lock now, and what it waited for has changed what setup had read: each stop and each choice is
-    read again, main's own for a way back that is owed too."""
-    if home_fresh(p, but=("sync.lock",)):           # an uninstall took all of it away: this setup is the first one here
-        _made_start.update(fresh=True)
+    read again, main's own for a way back that is owed too (with --from those of setup_from)."""
+    # What stands here now is what counts, both ways: an uninstall took all of it away, or another setup made a mirror here
+    was = _made_start["fresh"]
+    _made_start["fresh"] = home_fresh(p, but=("sync.lock",) + ((MADE_RECORD,) if was else ()))      # this run's own lock and its record
+    if _made_start["fresh"] and not was:
         keep_lock_claimed(p)
     owed = way_back_owed(p, load_state(p))
     if owed:
