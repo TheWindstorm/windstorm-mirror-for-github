@@ -376,7 +376,10 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     the copy. Cured in 0.1.5 (row M392);
   - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
     such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
-    the project again. Cured in 0.1.5 (row M387);
+    the project again. The same happens when a branch is only renamed in its upper and lower case (Dev to dev) and
+    the copy lies on a disk that takes the two for one name, as a Mac's usual disk does. Renaming it back to its old
+    letters on GitHub frees the project (seen on a Mac). Another new name does not free it when the branch is the
+    one the project opens on. Cured in 0.1.5 (row M387);
   - a project that has a branch named kept stops in the same way when any of its branches, kept included, is deleted
     or has its history rewritten: the copy keeps old commits under names that begin with kept/, and git cannot hold
     those beside a branch named kept. `sync` and `status` name the project and end 1; what the copy already holds
