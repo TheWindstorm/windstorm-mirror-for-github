@@ -5217,6 +5217,22 @@
    "codon": "G5.2",
    "seen": "2026-12-23, found by a second reading of the code and then run on Linux with the real forge and a stand-in for GitHub: a branch in the copy named like the skill's own kept names, with a day no calendar has (kept/2026-13-45/x), which came from GitHub and is gone there, or was put into the copy by hand, ended every sync of that project, each time, until someone took it out of the copy. The other projects went on. In every release so far. Kind: RUNS. Not seen on a person's computer.",
    "promise": "A branch in the copy whose name is formed like the skill's own kept names, with a day that no calendar has, stops no sync: it is taken for someone else's, stays where it is with its commit, and the sync says so once."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "moved_why": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G9_60_an_uninstall_that_waited_for_a_sync_counts_what_that_sync_copied",
+   "stand_in": "GitHub, the service manager, and at the lock a process of the skill's name; the sync, the forge and its copies are the real ones",
+   "id": "M445",
+   "codon": "G9.60",
+   "seen": "2026-12-23, found by a second reading of the code and then run on Linux with 0.1.4's code, the real forge and a stand-in for GitHub: `uninstall`, begun while a sync ran, waited for it and then wrote back the record it had read before. A project that sync had copied for the first time was missing from the count (1 copy said, 2 there), at a second uninstall too, and `uninstall --delete-copies` called it a project the mirror did not make and stopped. No copy was lost: after setup, the key and a sync the copy was taken up again. In every release so far. Kind: FALSE. Not seen on a person's computer.",
+   "promise": "An uninstall that waited for another command of the mirror counts, names and writes down what that command left: a project a sync copied meanwhile is one of the copies, at that uninstall and at every later one."
   }
  ],
  "declined": []

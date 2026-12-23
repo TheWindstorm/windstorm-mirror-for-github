@@ -9829,13 +9829,53 @@ class G6(unittest.TestCase):
                 with open(lock, "w") as f:
                     f.write(str(other.pid))
                 ends = threading.Timer(2, lambda: (other.kill(), other.wait()))
-                ends.start()
-                with mock.patch.object(mirror.time, "sleep", lets_go):
+
+                def lets_go_and_ends(seconds):
+                    lets_go(seconds)
+                    if len(turns) == 2 and not ends.ident:      # from that moment on, however slow this computer is
+                        ends.start()
+                with mock.patch.object(mirror.time, "sleep", lets_go_and_ends):
                     rc, out = w.home.setup()
                 self.assertEqual((rc, turns), (0, [1, 1]), out)
             finally:
                 other.kill()
                 other.wait()
+            for case in ("behind a sync first", "its command line is not read any more"):      # the holder is read again on each round
+                first, other, seen = run_of_the_skill(w.home.tmp, "sync"), run_of_the_skill(w.home.tmp, "uninstall"), []
+                blind = lambda real: lambda pid: real(pid) if len(seen) < 2 or pid != other.pid or case.startswith("behind") else (
+                    _ for _ in ()).throw(mirror.DoorUnread(False, "not read"))
+
+                def goes_before(seconds):           # the sync ends, uninstall has the lock before setup, and lets it go at its question
+                    if os.path.exists(lock) and not mirror._setup_held[0]:
+                        if fread(lock) == str(first.pid):
+                            first.kill()
+                            first.wait()
+                            with open(lock, "w") as f:
+                                f.write(str(other.pid))
+                            seen.append(1)
+                        elif fread(lock) == str(other.pid):
+                            real(0.5)
+                            os.remove(lock)
+                            seen.append(2)
+                            if case.startswith("behind"):
+                                return
+                    real(seconds)
+                try:
+                    with open(lock, "w") as f:
+                        f.write(str(first.pid))
+                    with self.subTest(case), mock.patch.object(mirror.time, "sleep", goes_before), mock.patch.object(mirror, "SETUP_LOCK_WAIT", 5), \
+                            mock.patch.object(mirror, "linux_proc", blind(mirror.linux_proc)), mock.patch.object(mirror, "mac_proc", blind(mirror.mac_proc)):
+                        rc, out = w.home.setup()
+                        self.assertEqual((rc, seen, os.path.exists(lock)), (3, [1, 2], False), out)
+                        self.assertRegex(out, rf"Not now: uninstall is running since [^()]+ \(process {other.pid}\), and setup starts the forge only while")
+                        self.assertIsNone(mirror.command_of(other.pid)) if not case.startswith("behind") else None
+                        self.assertEqual(mirror.command_of(first.pid), "")          # gone is not unread
+                finally:
+                    for x in (first, other):
+                        x.kill()
+                        x.wait()
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(lock)
             for what in ("setup", "go"):
                 with self.subTest(uninstall_waits_for=what):
                     other = run_of_the_skill(w.home.tmp, what)
@@ -9865,6 +9905,46 @@ class G6(unittest.TestCase):
                         rc, out = w.home.setup()
                     self.assertEqual(rc, 0, out)
                     whole = mirror.load_state(w.p)
+
+    def test_G9_60_an_uninstall_that_waited_for_a_sync_counts_what_that_sync_copied(self):
+        """M445 (2026-12-23): uninstall read its record, waited for a running sync, and wrote that record back over what the sync
+        had written: a project the sync had copied for the first time was missing from the count, at every later uninstall too, and
+        uninstall --delete-copies called it a project of the person's and stopped. Now the record is read again after the wait.
+        The sync is a real one, run at the first turn of the wait; at the lock stands a process of the skill's name."""
+        from unittest import mock
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            lock, real, ran = os.path.join(w.p["data"], "sync.lock"), time.sleep, []
+            other = run_of_the_skill(w.home.tmp, "sync")
+            w.gh.add_repo("someone", "beta")
+            w.gh.commit("someone/beta", {"a": b"1"})
+
+            def turn(seconds):
+                if not ran:
+                    other.kill()
+                    other.wait()
+                    os.remove(lock)
+                    ran.append(None)
+                    ran[:] = [w.sync()]
+                real(min(seconds, 0.2))
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+                with mock.patch.object(mirror.time, "sleep", turn):
+                    rc, out = quiet(mirror.main, ["uninstall"])
+            finally:
+                other.kill()
+                other.wait()
+            self.assertEqual((rc, ran[0][0]), (0, 0), out)
+            self.assertIn("Waiting: a sync is running", out)
+            self.assertIn("(2 copies, ", out)
+            self.assertEqual(sorted(r["full_name"] for r in mirror.load_state(w.p)["repos"].values()), ["someone/alpha", "someone/beta"])
+            rc, out = typed(["uninstall", "--delete-copies"], b"2\n")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(w.p["data"]), out)
 
     def test_G6_84_a_timed_sync_waits_for_setup_and_only_for_it(self):
         """M423: setup switches the syncs' timer on while it still holds the lock, so a sync the timer starts then waits for

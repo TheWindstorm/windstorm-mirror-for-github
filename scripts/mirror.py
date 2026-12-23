@@ -5108,14 +5108,14 @@ def drop_lock(p):
 
 
 def command_of(pid):
-    """The command of the skill's run with this number, read from its own command line, or "" when it could not be read, is
-    no run of the skill, or is this one. A `go` is the first sync."""
+    """The command of the skill's run with this number, read from its own command line; "" when it is gone, is no run of
+    the skill or is this one, and None when it is there and could not be read. A `go` is the first sync."""
     if pid == "unknown" or pid == os.getpid():
         return ""
     try:
         _uid, exe, args = mac_proc(pid) if system()[0] == "darwin" else linux_proc(pid)
     except (OSError, DoorUnread):
-        return ""
+        return "" if process_state(pid)[0] == "gone" else None
     run_ = (skill_run(args, exe) or [""])[0] if args else ""
     return "sync" if run_ == "go" else run_
 
@@ -5123,7 +5123,7 @@ def command_of(pid):
 def lock_run(p):
     """M423 (G6.84): the command of the run of the skill that holds the sync's lock, read from its own command line
     ("setup", "sync", ...), or "" when it could not be read."""
-    return command_of(lock_holder(p))
+    return command_of(lock_holder(p)) or ""
 
 
 def lock_run_said(p):
@@ -6406,8 +6406,14 @@ def setup_lock(p, fresh, began=False):
         end = time.monotonic() + SETUP_LOCK_WAIT
         while ok is False and time.monotonic() < end:
             time.sleep(0.5)
-            # uninstall --delete-copies lets the lock go before it asks for the number: it is waited for to its own end
-            if leaves is None or command_of(leaves) != "uninstall":
+            # uninstall --delete-copies lets the lock go before it asks for the number: it is waited for to its own end, one that
+            # had the lock after another command too
+            if lock_run(p) == "uninstall":
+                said, leaves = lock_run_said(p), lock_holder(p)
+            elif leaves is not None and command_of(leaves) in ("uninstall", None):
+                continue
+            else:
+                leaves = None
                 ok, why = take_lock(p)
     if isinstance(why, LockLeft):                   # M321
         say(f"{why}; then run setup again: {setup_again(p)}")
