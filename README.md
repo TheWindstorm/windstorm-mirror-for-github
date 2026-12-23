@@ -430,7 +430,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `sync.lock` as a thing the skill did not make, if a sync starts while setup reads the folders. Leave that file
     where it is: it is the running sync's. Wait until the sync has ended, then run the same setup line again. Seen
     once, in a test of the coming Windows version; on the systems this version runs on it is read in the code, not seen.
-    The cure is due in 0.1.5 (row M318);
+    The cure comes in a later version (row M318);
   - two runs of `setup --use-this-folder` within the same second: the second sets its unreadable record aside under the
     first one's name, and the first is gone. No copy and no project is touched. Wait a second between two runs. Seen in
     a test on Linux, not on a person's computer. The cure is due in 0.1.5 (row M370);
@@ -440,18 +440,18 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     setup, run `status`: it says "the sync timer is not running". Take that setting off
     (`systemctl --user cat windstorm-mirror-sync.timer` shows every file the timer is read from), then run
     `systemctl --user daemon-reload` and `systemctl --user restart windstorm-mirror-sync.timer`. Seen with systemd 255
-    on a timer made for the try, not on a person's computer. The cure is due in 0.1.5 (#417);
+    on a timer made for the try, not on a person's computer. The cure comes in a later version (#417);
   - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
     problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
     doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
-    sync runs, it is true, but for a computer that has been up for more than 30 days (the next point). Seen with systemd 255 on a timer made for the try. The cure is due in 0.1.5
-    (#418);
+    sync runs, it is true, but for a computer that has been up for more than 30 days (the next point). Seen with
+    systemd 255 on a timer made for the try. The cure comes in a later version (#418);
   - on Linux, once the computer has been up for more than 30 days, `status` says that the sync timer has no next run, and
     ends 1. That is false: the syncs run all the same. The line "last good sync" shows it. Do not set the mirror up again
     and do not restart the computer for it. The cure is due in 0.1.5 (row M390);
-  - for a copy of this skill that no catalog installed, such as a clone, `status` says "no release check" in its version
-    line. That is not true: read the line "newer release" below it, which says whether a newer one is out. The cure is
-    due in 0.1.5 (#419);
+  - for a copy of this skill that no catalog installed, such as a clone, `status` says "no release check" in its
+    version line. That is not true: read the line "newer release" below it, which says whether a newer one is out. The
+    cure comes in a later version (#419);
   - on Linux and on a Mac, a program of yours that listens on the forge's port number at another address stops the
     mirror. If setup says that who holds the forge's port cannot be read, run setup again: it picks a new port. If sync
     says that another program holds the forge's port, a program of yours may be listening on the same port number at
@@ -460,20 +460,20 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     in 0.1.5 (row M360);
   - on Python 3.13 and newer, a backup that cannot be written (a full disk, a file-size limit) can also print a few lines
     of Python's own, ending "RuntimeError: lost gzip_file". They change nothing: no backup was made, as the backup itself
-    says, and the part it began is removed. The cure is due in 0.1.5 (row M361);
-  - on Linux and on a Mac, a sync cut off in its middle (a power cut, a kill) can leave one of git's own lock files in the
-    skill's cache of a project. From then on each sync and `status` name that project as a problem and its copy is not
-    refreshed; the other projects go on. The line ends in one of two ways, by the git you have: `Unable to create
+    says, and the part it began is removed. The cure comes in a later version (row M361);
+  - on Linux and on a Mac, a sync cut off in its middle (a power cut, a kill) can leave one of git's own lock files in
+    the skill's cache of a project. From then on each sync and `status` name that project as a problem and its copy is
+    not refreshed; the other projects go on. The line ends in one of two ways, by the git you have: `Unable to create
     '.../refs/heads/main.lock': File exists.` or `fetching ref refs/heads/main failed: reference already exists` (with
     your branch's name for main). Run `sync` yourself; if it says that another sync is running, wait until that one has
-    ended and run it again. Once it ends and names the project in one of these two ways, list the lock files that
-    nothing has touched for ten minutes; the line below prints their paths and changes nothing. Delete each file it
-    names, one by one, with `rm "PATH"` (the printed path for PATH, inside the quotes), and run `sync` again.
-    If you set WSM_HOME or XDG_DATA_HOME, the cache is in the folder they name; put that path in the line. On Linux:
-    `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10`.
-    On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10`.
-    Seen on Linux; for a Mac it is read in the code, and it was not seen on a Mac that carries Apple's developer
-    tools, in any account of ours. The cure is due in 0.2.0 (row M372);
+    ended and run it again. Once it ends and names the project in one of these two ways, run the line below. It finds
+    the lock files that nothing has touched for ten minutes and asks about each one, with its path: type y and press
+    Return to delete that file, or n to leave it. Without your y nothing is deleted. Then run `sync` again. If you set
+    WSM_HOME or XDG_DATA_HOME, the cache is in the folder they name; put that path in the line. On Linux:
+    `find ~/.local/share/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -ok rm {} \;`.
+    On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -ok rm {} \;`.
+    Seen on Linux; for a Mac it is read in the code, and it was not seen on a Mac that carries Apple's developer tools,
+    in any account of ours. The cure is due in 0.2.0 (row M372);
   - `status` writes the record it read at its start back at its end (0.1.3 does too). If `status` runs at the moment a
     sync ends, it can go on naming the sync before; the copies are not touched, and the next sync puts it right. Seen
     once; the cause is read in the code, and so is the rest here, which was not seen on a person's computer: a `go` you
@@ -499,10 +499,9 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     comes to any other question of a command's to your forge ends that command in a traceback too: `sync` at its
     first question, `status`, `restore`, `go`, `setup`. Your copies are kept as they were. What to do: run the same
     command again; if it stops the same way each time, report it. Seen with stand-ins for GitHub and for the forge
-    that break their answers off; not seen from GitHub or a real forge. The cure is due in 0.1.5
-    (#421);
+    that break their answers off; not seen from GitHub or a real forge. The cure comes in a later version (#421);
   - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
-    would show with a release that brings another Gitea, and are due to be cured in that one, planned as 0.1.5:
+    would show with a release that brings another Gitea, and are due to be cured in that one:
     on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
     early (#412); on a disk that fills earlier it can leave the forge stopped without saying so (#413); and run from a
     copy of the skill in another folder, it leaves the older copy where the syncs run it (#415). So do not run
