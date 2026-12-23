@@ -7733,10 +7733,15 @@ def cmd_status(args):
         + (f", {no_lfs} without its large files" if no_lfs else ""))
     kept = (st.get("person_go") or {}).get("list")
     told = st.get("announced_list")
+    # M488 (G3.31): a list changed since the go is read here too, not only by the next sync, which may stop before it says so
+    out = [n for n in kept if not chosen(n, s)[0]] if isinstance(kept, list) and kept == told else []
     say(f"first copy: made on {local_time(st['go'])}, on your go" if st.get("go") else
         # M335 (G3.22): a kept go waits only for a sync, which the timer starts by itself
         f"first copy: your go is kept, for {len(kept)} repositories; the timer's next sync makes it (to start it now: "
-        + own_command(p, "sync") + ")" if isinstance(kept, list) and kept == told else
+        + own_command(p, "sync") + ")" if isinstance(kept, list) and kept == told and not out else
+        f"first copy: your go was for another list ({len(kept)} repositories; your include list or exclude patterns now "
+        f"leave out {len(out)} of them), so nothing is copied: in a terminal window of your own, run "
+        + own_command(p, "go") + " (it shows what will be copied and waits for your Enter)" if out else
         f"first copy: your go was for another list ({len(kept)} repositories; it is {len(told or [])} now), so nothing "
         "is copied: in a terminal window of your own, run " + own_command(p, "go")
         + " (it shows what will be copied and waits for your Enter)" if isinstance(kept, list) else

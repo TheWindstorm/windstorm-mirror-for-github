@@ -5697,6 +5697,32 @@ class G3(unittest.TestCase):
             self.assertEqual(files_holding(w.home.tmp, b64)[0], [], "the key's header was written somewhere")
             self.assertNotIn(key, out)
 
+    def test_G3_31_status_never_calls_a_go_kept_whose_projects_are_left_out_since(self):
+        """M488: the go covers two projects; then an include list or an exclude pattern leaves out one or both. No sync makes that
+        first copy, also not where the include list matches nothing and the sync stops before it says a new list; status says so."""
+        for words, out_now in ((["include", "someone/other"], 2), (["exclude", "someone/beta"], 1)):
+            with self.subTest(config=" ".join(words)), World(self) as w:
+                for n in ("alpha", "beta"):
+                    w.gh.add_repo("someone", n)
+                    w.gh.commit(f"someone/{n}", {"a": b"1"})
+                self.assertEqual(w.key_set()[0], 0)
+                self.assertEqual(w.sync("--announce")[0], 0)
+                self.assertEqual(w.go()[0], 0)
+                say = lambda: " ".join(quiet(mirror.main, ["status"])[1].split())
+                self.assertIn("first copy: your go is kept, for 2 repositories; the timer's next sync makes it", say())
+                self.assertEqual(quiet(mirror.main, ["config", *words])[0], 0)
+                for sync in (False, True):                       # before and after a sync has met the new list
+                    if sync:
+                        self.assertEqual(w.sync("--from-timer")[0], 2)
+                        self.assertEqual(w.forge_get("/user/repos")[1], [], "copied without a go for this list")
+                    status = say()
+                    self.assertNotIn("your go is kept", status)
+                    if out_now == 2 or not sync:
+                        self.assertIn("first copy: your go was for another list (2 repositories; your include list or exclude "
+                                      f"patterns now leave out {out_now} of them), so nothing is copied: in a terminal window of "
+                                      "your own, run ", status)
+                    self.assertIn(" go (it shows what will be copied and waits for your Enter)", status)
+
     def test_G3_5_what_is_left_out_is_chosen_and_listed(self):
         with World(self) as w:
             w.gh.add_repo("someone", "alpha")
