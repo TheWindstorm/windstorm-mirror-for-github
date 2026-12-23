@@ -84,7 +84,8 @@ words of your own. Never shorten, merge, reword or leave one out; your own words
 8. `M restore --check`. Show the person its total. It proves every copy from the forge alone.
 
 To copy only some repositories, before step 5: `M config include <owner/name> ...` or
-`M config exclude <owner/name> ...` (patterns like `someone/*` work).
+`M config exclude <owner/name> ...` (patterns like `someone/*` work). Name every pattern each time: a new list takes
+the place of the one before. With no pattern the command only shows the list; `--clear` empties it.
 
 ## The person's steps
 

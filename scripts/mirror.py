@@ -4845,12 +4845,26 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
 def cmd_config(args):
     p = paths()
     s = load_settings(p)
+    had = ", ".join(s.get(args.what) or []) or "(none)"
+    if args.clear and args.patterns:
+        say(f"{args.what}: {had}")
+        say(f"Nothing was changed: --clear empties the whole list, so it takes no pattern. To empty it, run config {args.what} --clear "
+            f"alone; to set it, run config {args.what} with every pattern and without --clear.")
+        return 2
+    if not args.clear and not args.patterns:        # M451 (G3.30): a look at the list never empties it
+        say(f"{args.what}: {had}")
+        say(f"Nothing was changed. To set this list, name every pattern of it in one command, config {args.what} PATTERN ...: it "
+            f"takes the place of the list above. To empty it: config {args.what} --clear")
+        return 0
     if args.clear:
         s.pop(args.what, None)
     else:
         s[args.what] = list(args.patterns)
     write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
-    say(f"{args.what}: {', '.join(s.get(args.what) or []) or '(none)'}")
+    now = ", ".join(s.get(args.what) or []) or "(none)"
+    say(f"{args.what}: {now}")
+    if had not in ("(none)", now):
+        say(f"It takes the place of the list before: {had}")
     return 0
 
 

@@ -5768,6 +5768,34 @@ class G3(unittest.TestCase):
             self.assertEqual((rc, out.count("older than twice the sync interval")), (1, 1), out)
             self.assertIn("problem: someone/alpha: ", out)
 
+    def test_G3_30_config_with_no_names_shows_the_list_and_changes_nothing(self):
+        """M451 (2026-12-23, found by a reader of the code): `config include`, typed to see the list, emptied it and ended 0; the next
+        sync then copied every project, those left out on purpose too. Now it shows the list, and only --clear empties it."""
+        with World(self) as w:
+            def said(*a):
+                rc, out = quiet(mirror.main, ["config", *a])
+                return rc, "".join(x + "\n" for x in out.splitlines() if not x.startswith("WSM_HOME is set:"))
+            before = fread(w.p["settings"]) if os.path.exists(w.p["settings"]) else None
+            for what in ("include", "exclude"):
+                rc, out = said(what)
+                self.assertEqual((rc, out.splitlines()[0]), (0, f"{what}: (none)"), out)
+            self.assertEqual(fread(w.p["settings"]) if os.path.exists(w.p["settings"]) else None, before)
+            for what in ("include", "exclude"):
+                self.assertEqual(said(what, "someone/a", "someone/b"), (0, f"{what}: someone/a, someone/b\n"))
+                held = fread(w.p["settings"])
+                rc, out = said(what)
+                self.assertEqual((rc, out.splitlines()[0]), (0, f"{what}: someone/a, someone/b"), out)
+                self.assertIn("Nothing was changed.", out)
+                self.assertIn(f"To empty it: config {what} --clear", out)
+                self.assertEqual(fread(w.p["settings"]), held)
+                rc, out = said(what, "someone/c")
+                self.assertEqual((rc, out), (0, f"{what}: someone/c\nIt takes the place of the list before: someone/a, someone/b\n"))
+                self.assertEqual(mirror.load_settings(w.p)[what], ["someone/c"])
+                self.assertEqual(said(what, "someone/c", "--clear")[0], 2)
+                self.assertEqual(mirror.load_settings(w.p)[what], ["someone/c"])
+                rc, out = said(what, "--clear")
+                self.assertEqual((rc, mirror.load_settings(w.p).get(what)), (0, None), out)
+
     def test_G3_11_what_is_left_out_is_a_count_and_its_names_come_only_when_asked(self):
         """Five cold starts (2026-11-23): every plain sync printed the name of each project the include list left
         out, so every agent transcript held names the person had chosen to leave out. The tool names what it copies;
@@ -6637,7 +6665,8 @@ class G3(unittest.TestCase):
             os.makedirs(kept)
             os.rename(p["settings"], os.path.join(kept, "settings.json"))         # the step, as printed
             rc, out = run_printed(w, inc)                                          # the line exactly as printed
-            self.assertEqual((rc, out.strip().split("\n")[-1]), (0, "include: (none)"), out)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("include: (none)", out.split("\n"), out)                # with no names it shows the list (M451)
             # "choose it again": the patterns are the person's own choice, so the person types theirs after the
             # line, as the step asks; this one is the choice made before the file was damaged
             self.assertEqual(run_printed(w, inc + " someone/a")[0], 0)

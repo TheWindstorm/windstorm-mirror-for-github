@@ -5265,6 +5265,22 @@
    "codon": "G7.25",
    "seen": "2026-12-23, found by a reader of the code who ran the line as printed: for a project with Git LFS files, `restore --to` a GitHub address printed one push from the copy's own folder in the forge. Gitea keeps large files apart from that folder, so they were not sent, and nothing said so; a fresh clone of the new home could not check out its files. The forge still held them. In every release so far. Kind: LOSES, for a person who trusts the line and then takes the mirror off. Not tried on GitHub itself, and not seen on a person's computer.",
    "promise": "For a project that keeps large files with Git LFS, or where that could not be read, restore --to a GitHub address says that a push from the copy's folder alone leaves them behind, and prints the lines that clone the copy with its large files and send those first, then every branch and tag."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "moved_why": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "test": "test_G3_30_config_with_no_names_shows_the_list_and_changes_nothing",
+   "stand_in": "nothing",
+   "id": "M451",
+   "codon": "G3.30",
+   "seen": "2026-12-23, found by a reader of the code and tried: `config include` or `config exclude` typed with no pattern, to see the list, emptied it and ended with 0. The next sync then copied every project the key shows, also those left out on purpose. In every release so far. Kind: RUNS. Not seen on a person's computer.",
+   "promise": "config include or config exclude with no pattern shows that list and changes nothing; only --clear empties it. A list given anew takes the place of the one before, and the command says so and names the old one."
   }
  ],
  "declined": []
