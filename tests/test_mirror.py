@@ -8196,6 +8196,98 @@ class G5(unittest.TestCase):
             self.assertEqual(w.sync()[0], 0)
             self.assertNotIn("refs/heads/kept/2020-01-01/lone", w.forge_refs("someone--alpha"))
 
+    def test_G5_2_an_old_commit_put_back_on_github_is_dropped_only_once_the_copy_has_it(self):
+        """M387 (a reviewer, 2026-12-23): an old commit past the kept period is put back on GitHub as the branch feature, while
+        feature/x, which stands in its way in the copy, goes. feature can come only after feature/x went, and until then the kept
+        name alone holds that commit in the copy: it was dropped all the same when the forge refused feature, and with feature gone
+        from GitHub again the copy had lost the commit. Now a branch or a tag counts as holding it only where the copy has that
+        name already, at a commit that holds it, and has it so after the sync too."""
+        from unittest import mock
+        with World(self) as w:
+            names = ("cut", "refused", "slow", "moves", "there")
+            for n in names:
+                self.project_with(w, n, "main", "feature/x", "was")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            old = {n: self.branches_of(w, n)[0]["was"] for n in names}
+            day, kept = time.strftime("%Y-%m-%d", time.gmtime()), "kept/2020-01-01/feature"
+            caches = {r["full_name"].split("/")[1]: os.path.join(w.p["cache"], g + ".git")
+                      for g, r in mirror.load_json(w.p["state"], {})["repos"].items()}
+
+            def on_github(n, **new):
+                for b, c in new.items():
+                    w.gh.git(f"someone/{n}", "update-ref", *(("-d",) if c is None else ()), "refs/heads/" + b.replace("__", "/"), *((c,) if c else ()))
+                w.gh.touch(f"someone/{n}")
+
+            def holds(n):
+                """The names in the copy that hold the old commit, as the forge's own folder has them."""
+                into = os.path.join(w.p["forge"], "data", "gitea-repositories", "mirror", f"someone--{n}.git")
+                out = subprocess.run(["git", "--git-dir", into, "for-each-ref", "--contains", old[n], "--format=%(refname)"],
+                                     capture_output=True, encoding="utf-8", text=True)
+                return [x[len("refs/heads/"):] for x in out.stdout.split()]
+            for n in names:
+                on_github(n, was=None)
+            self.assertEqual(w.sync()[0], 0)
+            for n in names:
+                w.forge_push(caches[n], f"someone--{n}", f"{old[n]}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+                self.assertEqual(holds(n), [kept], n)
+            for n in ("cut", "refused", "slow"):
+                on_github(n, feature__x=None, feature=old[n])
+            on_github("moves", main=old["moves"])                     # in the copy already, at a commit that does not hold it yet
+            on_github("there", feature__x=old["there"])
+            real = mirror.forge_call
+
+            def call(forge, cache, *args, **k):
+                n = next((x for x, c in caches.items() if c == cache), "")
+                if args[0] == "push" and any(x.endswith(":refs/heads/feature") for x in args):
+                    if n == "cut":
+                        raise RuntimeError("cut here")
+                    if n == "slow":
+                        raise subprocess.TimeoutExpired("git", 1)
+                    return subprocess.CompletedProcess(args, 1, "", "remote: error: not now\n")
+                return real(forge, cache, *args, **k)
+            with mock.patch.object(mirror, "forge_call", call):
+                rc, out = w.sync()
+            self.assertEqual((rc, out.count("problem: someone/")), (1, 3), out)
+            for n in names:
+                with self.subTest(n):
+                    self.assertIn(kept, holds(n))
+            # the next sync finds the commit under GitHub's name, or, where that is gone again, under the kept one
+            on_github("refused", feature=None)
+            for n in ("cut", "slow", "moves", "there"):
+                w.gh.touch(f"someone/{n}")
+            for _ in (1, 2):
+                rc, out = w.sync()
+                self.assertEqual(rc, 0, out)
+                for n in names:
+                    w.gh.touch(f"someone/{n}")
+            got = {n: [x for x in holds(n) if not x.startswith(f"kept/{day}/")] for n in names}
+            self.assertEqual(got, {"cut": ["feature"], "slow": ["feature"], "refused": [kept], "moves": ["main"], "there": ["feature/x"]})
+
+    def test_G5_2_a_name_the_forge_cannot_hold_is_no_reason_to_drop_an_old_commit(self):
+        """M120 (2026-12-23): a branch whose name is not UTF-8 text is not copied, and yet it
+        counted as holding a commit in the copy: an old commit past the kept period that is on GitHub under such a name alone was
+        dropped, and the copy held it no more. Seen with 0.1.3's code; it reads the same since 0.1.0."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            old = w.gh.commit("someone/alpha", {"b": b"2"}, branch="was")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            if not disk_holds(os.path.dirname(w.p["state"]), "a\udcffb"):
+                return                                               # such a branch cannot even be fetched here (a Mac's disk)
+            cache = next(os.path.join(w.p["cache"], d) for d in os.listdir(w.p["cache"]) if d.endswith(".git"))
+            day, kept = time.strftime("%Y-%m-%d", time.gmtime()), "kept/2020-01-01/was"
+            w.gh.plant("someone/alpha", "refs/heads/a\udcffb", "was")
+            w.gh.git("someone/alpha", "update-ref", "-d", "refs/heads/was")
+            w.gh.touch("someone/alpha")
+            self.assertEqual(w.sync()[0], 0)
+            w.forge_push(cache, "someone--alpha", f"{old}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+            w.gh.commit("someone/alpha", {"a": b"3"})
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.assertEqual({r: c for r, c in w.forge_refs("someone--alpha").items() if c == old}, {f"refs/heads/{kept}": old}, out)
+
     def test_G5_3_nothing_is_ever_written_to_github(self):
         src = fread(SCRIPT)
         self.assertNotRegex(src, r'"push"[^\n]*"github"', "the script has a push to GitHub")

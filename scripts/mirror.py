@@ -4376,7 +4376,9 @@ def keep_before_moving(cache, report, full, listed=None, deletes=True, shown=Non
 
 def drop_old_kept(cache, days):
     """G5.2: kept refs older than the kept period are dropped. With the period left at its default, a kept ref
-    that is the only ref reaching its commit stays."""
+    that is the only ref reaching its commit stays.
+    M387: a branch or tag of GitHub's reaches it only where the copy has that name already, at a commit that reaches it too: one
+    that is still to come can have to wait for another to go (push_into), and the forge can refuse it then, or a sync can end."""
     chosen = isinstance(days, (int, float)) and not isinstance(days, bool) and days >= 0
     limit = time.time() - (days if chosen else KEPT_DAYS) * 86400
     dropped = []
@@ -4386,9 +4388,9 @@ def drop_old_kept(cache, days):
             continue
         if not chosen:
             others = git(cache, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/heads", "refs/tags",
-                         "refs/kept").stdout
-            others = lines_of(others)
-            if not [r for r in others if r != ref]:
+                         "refs/forge/heads", "refs/forge/tags", "refs/kept").stdout
+            others = set(lines_of(others)) - {ref}
+            if not any(r.startswith("refs/kept") or "refs/forge/" + r[len("refs/"):] in others for r in others):
                 continue                                       # the only way to its commit: it stays
         if git(cache, "update-ref", "-d", ref, sha).returncode == 0:
             dropped.append(ref)
