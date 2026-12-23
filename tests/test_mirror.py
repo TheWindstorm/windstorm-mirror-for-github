@@ -9417,6 +9417,178 @@ class G6(unittest.TestCase):
                           "(Failed to connect to bus: No medium found). Run status from a terminal window of your own; "
                           "if this line comes back there, open an issue with this line", why)
 
+    def test_G6_84_setup_holds_the_syncs_lock_from_its_first_write(self):
+        """M423: setup holds the sync's lock before it writes anything, also in a new home, and lets it go at
+        its end. While another run of the skill holds it, a backup or a sync, setup waits a little, then stops with nothing
+        changed and one next step; once that run has ended meanwhile, setup goes on. The lock and the runs are real; what
+        setup asks the computer is a stand-in, and setup is stopped at its first writes. The same of setup --from."""
+        from unittest import mock
+        needs_a_command_that_runs()
+        for made_from in (None, "a backup"):
+            with self.subTest(made_from=made_from), Home() as h:
+                p = mirror.paths()
+                lock = os.path.join(p["data"], "sync.lock")
+                seen, args = [], types.SimpleNamespace(dry_run=False, from_file=made_from, use_this_folder=False)
+
+                def holds(what, ends):
+                    def stand_in(*a, **k):
+                        seen.append((what, os.path.exists(lock) and fread(lock) == str(os.getpid())))
+                        return ends
+                    return stand_in
+
+                def holds_then_stops(*a, **k):
+                    holds("its start", None)()
+                    raise SystemExit("stopped here")
+
+                def setup(wait=1):
+                    seen.clear()
+                    with contextlib.ExitStack() as at:
+                        for name, stand_in in (
+                                ("door_floor", lambda: ""), ("bus_floor", lambda p: ""), ("other_install_stop", lambda *a: None),
+                                ("home_is_not_ours", lambda *a, **k: None), ("setup_plan", lambda *a: []), ("git_out_of_service_reach", lambda: ""),
+                                ("linger_unchosen", lambda *a: False),
+                                ("claim", lambda *a, **k: None), ("folders_setup_makes", holds("the folders", [])),
+                                ("record_made_folders", lambda *a: None), ("SETUP_LOCK_WAIT", wait),
+                                ("backup_wrong", lambda f: ("", "")), ("restore_over_stop", lambda *a: ""),
+                                ("take_on_now", lambda: None), ("scratch", holds_then_stops),
+                                ("fetch_forge", holds("the forge's program", True)), ("own_forge_running", lambda p: False), ("app_ini", holds_then_stops)):
+                            at.enter_context(mock.patch.object(mirror, name, stand_in, create=True))
+                        try:
+                            rc, out = quiet(mirror.cmd_setup, args)
+                        except SystemExit as e:
+                            rc, out = 1, str(e)
+                    held, mirror._setup_held[0] = mirror._setup_held[0], False
+                    if held:
+                        mirror.drop_lock(p)
+                    return rc, out
+                rc, out = setup()
+                self.assertEqual((rc, seen[1:]), (1, [("the forge's program", True), ("its start", True)]), out)
+                rc, out = setup()
+                self.assertEqual((rc, seen), (1, [("the folders", True), ("the forge's program", True), ("its start", True)]), out)
+                for what, named in (("backup", "Backup"), ("setup", "Setup"), ("sync", "A sync")):
+                    other = run_of_the_skill(h.tmp, what)
+                    try:
+                        with open(lock, "w") as f:
+                            f.write(str(other.pid))
+                        before = left_in(p["data"])
+                        rc, out = setup()
+                        self.assertEqual((rc, seen, left_in(p["data"])), (3, [], before), out)
+                        self.assertRegex(out, rf"{named} is running since [^()]+ \(process {other.pid}\)\. Setup waits up to 1 seconds for it to end\.")
+                        self.assertIn(f" (process {other.pid}), and setup starts the forge only while no other command of "
+                                      "the mirror uses it or has it off. Nothing was changed. The one next step: run setup again when that "
+                                      "has ended: ", out)
+                        ends = threading.Timer(1, other.kill)
+                        ends.start()
+                        threading.Thread(target=other.wait, daemon=True).start()
+                        rc, out = setup(60)
+                        self.assertEqual((rc, len(seen)), (1, 3), out)
+                        if made_from and what == "sync":        # what that run left is read again, before the first write
+                            with open(lock, "w") as f:
+                                f.write(str(os.getppid()))
+                            real = mirror.setup_lock
+                            with mock.patch.object(mirror, "setup_lock", lambda *a, **k: mirror.write_file(p["state"], '{"port": 21000}', 0o600)
+                                                   or os.path.exists(lock) and os.remove(lock) or real(*a, **k)):
+                                rc, out = setup()
+                            self.assertEqual((rc, seen), (2, []), out)
+                            self.assertIn("This computer already has a forge of this skill", out)
+                    finally:
+                        other.kill()
+                        other.wait()
+
+    def test_G6_84_a_backup_that_setup_runs_into_is_whole_or_is_not_made(self):
+        """M423 (seen 2026-12-23 in a lab: setup started the forge under a backup's dump, a person's work went on in it, and 8
+        of 13 backups were cut while backup ended 0). Real Gitea, a real backup in a process of the skill's name: setup, run
+        while the dump runs, waits and starts no forge; the backup restores whole. And a forge that is started under the
+        dump all the same, by hand or by an older copy's setup: no backup is made, it says why, and the forge is up again."""
+        from unittest import mock
+        with World(self) as w:
+            G7.world_with_copies(self, w)
+            lock, folder = os.path.join(w.p["data"], "sync.lock"), os.path.join(w.home.tmp, "backups")
+            real, seen = mirror.gitea, []
+
+            def dump_with(meanwhile):
+                def stand_in(p, *a, **k):
+                    out = real(p, *a, **k)
+                    if a[0] == "dump":
+                        meanwhile()
+                    return out
+                return stand_in
+
+            def setup_runs():
+                with open(lock, "w") as f:          # the backup of this test is this very process: at the lock stands one of its own
+                    f.write(str(other.pid))
+                try:
+                    with mock.patch.object(mirror, "SETUP_LOCK_WAIT", 1):
+                        seen.append((*w.home.setup(), mirror.own_forge_running(w.p)))
+                finally:
+                    with open(lock, "w") as f:
+                        f.write(str(os.getpid()))
+            other = run_of_the_skill(w.home.tmp, "backup")
+            try:
+                with mock.patch.object(mirror, "gitea", dump_with(setup_runs)):
+                    rc, out = quiet(mirror.main, ["backup", folder])
+            finally:
+                other.kill()
+                other.wait()
+            self.assertEqual(rc, 0, out)
+            (code, said, forge), = seen
+            self.assertEqual((code, forge), (3, False), said)
+            self.assertRegex(said, rf"Backup is running since [^()]+ \(process {other.pid}\)\. Setup waits up to 1 seconds")
+            self.assertIn("and setup starts the forge only while no other command of the mirror uses it or has it off. Nothing was changed.", said)
+            other = run_of_the_skill(w.home.tmp, "setup")       # the other way round: a backup begun while setup runs
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(other.pid))
+                rc, out = quiet(mirror.main, ["backup", folder])
+                self.assertEqual((rc, len(os.listdir(folder))), (3, 1), out)
+                self.assertRegex(out, rf"No backup was made: setup is running since [^()]+ \(process {other.pid}\)\. Run backup again when it has ended\.")
+            finally:
+                other.kill()
+                other.wait()
+            rc, out = w.home.setup()                            # a lock whose process has ended shuts nobody out
+            self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(lock), "the lock outlived its run")
+            self.assertEqual(len(os.listdir(folder)), 1)
+            with mock.patch.object(mirror, "gitea", dump_with(lambda: w.home.start_forge(seconds=60))):
+                rc, out = quiet(mirror.main, ["backup", folder])
+            self.assertEqual((rc, len(os.listdir(folder))), (1, 1), out)
+            self.assertIn("So no backup was made: a backup of a running forge can be torn. Run backup again, and start neither the "
+                          "forge nor setup until it has ended.", out)
+            self.assertTrue(mirror.own_forge_running(w.p), out)
+
+    def test_G6_84_a_timed_sync_waits_for_setup_and_only_for_it(self):
+        """M423: setup switches the syncs' timer on while it still holds the lock, so a sync the timer starts then waits for
+        setup's end; a sync the person started, or a lock another command holds, ends with 3 at once, as before."""
+        from unittest import mock
+        needs_a_command_that_runs()
+        with Home() as h:
+            p, ran = mirror.paths(), []
+            os.makedirs(p["data"], exist_ok=True)
+            lock = os.path.join(p["data"], "sync.lock")
+            for what, args, waits in (("setup", ["--from-timer"], True), ("setup", [], False), ("backup", ["--from-timer"], False)):
+                with self.subTest(what=what, args=args):
+                    ran.clear()
+                    other = run_of_the_skill(h.tmp, what)
+                    try:
+                        with open(lock, "w") as f:
+                            f.write(str(other.pid))
+                        ends = threading.Timer(2, lambda: (other.kill(), other.wait()))
+                        if waits:
+                            ends.start()
+                        with mock.patch.object(mirror, "sync", lambda p, a: ran.append(1) or 0), \
+                                mock.patch.object(mirror, "after_timed_sync", lambda p: None), \
+                                mock.patch.object(mirror, "leave_holds", lambda *a, **k: None), \
+                                mock.patch.object(mirror, "claim", lambda *a, **k: None):
+                            t = time.monotonic()
+                            rc, out = quiet(mirror.cmd_sync, types.SimpleNamespace(from_timer=bool(args)))
+                            took = time.monotonic() - t
+                        ends.cancel()
+                        self.assertEqual((rc, ran), (0, [1]) if waits else (3, []), out)
+                        self.assertTrue(took > 1 if waits else took < 20, took)
+                    finally:
+                        other.kill()
+                        other.wait()
+
     def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
         """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
         code): a forge that could not start was started again and again under Restart=on-failure, so `enable --now`
