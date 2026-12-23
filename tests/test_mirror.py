@@ -9077,7 +9077,7 @@ class G5(unittest.TestCase):
         from unittest import mock
         with World(self) as w:
             for n, bs in {"alone": ("main", "kept"), "both": ("main", "side", "kept"), "opens": ("kept", "zeta"), "same": ("main", "side"),
-                          "waits": ("trunk", "vdev")}.items():
+                          "waits": ("trunk", "vdev"), "cut": ("kept", "main", "zeta"), "there": ("main", "side", "kept")}.items():
                 self.project_with(w, n, *bs)
                 w.gh.repos[f"someone/{n}"]["default_branch"] = bs[0]
             w.key_set()
@@ -9111,6 +9111,31 @@ class G5(unittest.TestCase):
             self.whole_and_kept(w, "opens", "trunk", [("kept", was["opens"][0]["kept"])])
             rc, out = w.sync()
             self.assertEqual((rc, "is kept as" in out), (0, False), out)
+            # ended between the old commit's new name and the move of the copy's default: the next sync ends it, and nothing is left
+            was["cut"], was["there"] = (self.branches_of(w, n) for n in ("cut", "there"))
+            self.assertEqual(was["cut"][1], "kept")
+            self.moved_on(w, "cut", "kept", None)
+            w.gh.repos["someone/cut"]["default_branch"] = "main"
+            w.gh.git("someone/cut", "update-ref", "refs/heads/main", was["cut"][0]["zeta"])        # rewritten
+            with mock.patch.object(mirror.Forge, "set_default", side_effect=KeyboardInterrupt), contextlib.suppress(KeyboardInterrupt):
+                w.sync()
+            old = was["cut"][0]["kept"]
+            self.assertEqual(self.branches_of(w, "cut"), ({**was["cut"][0], f"old-kept-{old[:8]}": old}, "kept"))
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.whole_and_kept(w, "cut", "main", [("kept", old), ("main", was["cut"][0]["main"])])
+            # another branch deleted while `kept` stands on GitHub: named, nothing moves; `kept` renamed there, and all is copied
+            w.gh.git("someone/there", "update-ref", "-d", "refs/heads/side")
+            w.gh.touch("someone/there")
+            rc, out = w.sync()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("problem: someone/there: " + mirror.KEPT_IS_A_BRANCH.format(name="kept"), out)
+            self.assertEqual(self.branches_of(w, "there"), was["there"])
+            w.gh.git("someone/there", "branch", "-m", "kept", "keep")
+            w.gh.touch("someone/there")
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            self.whole_and_kept(w, "there", "main", [("kept", was["there"][0]["kept"]), ("side", was["there"][0]["side"])])
             # a branch of GitHub's by the very name an old commit gets today: said, and nothing in the copy moves
             day = time.strftime("%Y-%m-%d", time.gmtime())
             w.gh.git("someone/same", "update-ref", "-d", "refs/heads/side")
