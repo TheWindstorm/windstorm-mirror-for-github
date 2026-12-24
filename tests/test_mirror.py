@@ -21505,6 +21505,8 @@ class G9(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertEqual([f for f in files if os.path.exists(f)], [], out)
             self.assertFalse(os.path.exists(usual), out)
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "mirror", "SKILL.md")).split())      # the lines the tool does not wrap: the agent does
+        self.assertIn("in front of every line you run or give the person, a printed one too: `WSM_HOME='<that folder>' python3 -I ...`", skill)
 
     def test_G9_4_leaving_waits_for_a_sync_ends_with_a_census_and_is_safe_twice(self):
         """Rule 8 (the family's): a person who wants to leave is never refused. A running sync is a wait that says
