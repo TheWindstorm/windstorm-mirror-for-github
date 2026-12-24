@@ -16,7 +16,7 @@ on Linux and macOS, `python3 -I <that path>`. After `setup`, the same script is 
 (macOS; that path holds a space, so in a command it is quoted, as the tool prints it); the timer runs that copy.
 
 A person can keep a second mirror in a folder of its own; then a command's first line says `WSM_HOME is set`. Put that
-folder, written out in full, in front of every line you run or give the person, a printed one too:
+folder, written out in full, in front of every line you run or give the person on Linux or a Mac, a printed one too:
 `WSM_HOME='<that folder>' python3 -I ...`. Without it the line means the mirror in the usual folders, and can change
 that one or take it off. Leave alone only a line that already begins with `WSM_HOME=` or `env`, or whose words say to
 unset it.
