@@ -11326,8 +11326,8 @@ class G6(unittest.TestCase):
                 sys.stdin = saved
             self.assertEqual(rc, 2, out)
             cmd = out.split("in a terminal window of their own, they run ", 1)[1].split(" and type the number")[0]
-            self.assertEqual(shlex.split(cmd), ["python3", "-I", p["script"], "uninstall", "--delete-copies"])
-            self.assertIn("command=own_command(p, \"uninstall\")", inspect.getsource(mirror.cmd_status))
+            self.assertEqual(words_after_settings(cmd), ["python3", "-I", p["script"], "uninstall", "--delete-copies"])
+            self.assertIn("command=in_this_home(own_command(p, \"uninstall\"))", inspect.getsource(mirror.cmd_status))
             self.assertIn("own_command(paths(), *map(shlex.quote, typed))", inspect.getsource(mirror.main))   # M247: the whole command
             self.assertNotIn("{script}", mirror.PLUGIN_GONE)
 
@@ -11373,7 +11373,7 @@ class G6(unittest.TestCase):
                 self.assertIn("once no copy of this skill is left on this computer, as you delete any folder of yours",
                               kept[0])
                 cmd = out.split("in a terminal window of their own, they run ", 1)[1].split(" and type the number")[0]
-                argv = shlex.split(cmd)
+                argv = words_after_settings(cmd)
                 self.assertEqual(argv[:3], ["python3", "-I", os.path.abspath(mirror.__file__)])
                 self.assertEqual(argv[3:], ["uninstall", "--delete-copies"])
                 sys.stdin = AtTerminal("7\n")                        # run as printed, at a terminal (not 0)
@@ -20841,7 +20841,7 @@ class G9(unittest.TestCase):
             st["plugin_registry"] = reg
             mirror.save_state(w.p, st)
             said = "plugin: " + mirror.PLUGIN_GONE.format(command=mirror.in_this_home(mirror.own_command(w.p, "uninstall")))
-            self.assertIn("To take it off: python3 -I " + w.p["script"] + " uninstall", said)
+            self.assertIn("To take it off: WSM_HOME=" + os.environ["WSM_HOME"] + " python3 -I " + w.p["script"] + " uninstall", said)
             registry({"version": 2, "plugins": {mirror.PLUGIN + "@thewindstorm": [row]}})
             rc, out = status()
             self.assertEqual(rc, 0, out)
@@ -22527,7 +22527,7 @@ class G6Words(unittest.TestCase):
                 "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
-        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
+        self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "in_this_home", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "lock_run", "lock_run_said", "said", "now", "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
                                          "systemd_not_now", "<in_it>"},
