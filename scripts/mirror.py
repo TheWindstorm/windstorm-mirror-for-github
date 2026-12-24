@@ -2727,6 +2727,8 @@ KEPT_IN_THE_WAY = ("the branch {name} was deleted on GitHub, and in the copy it 
                    "nothing else in the copy was changed, and the next sync tries again")
 OPENS_ELSEWHERE = ("the copy holds all that GitHub has, but does not open on GitHub's default branch yet: {why}; the next sync "
                    "tries again")
+LARGE_LACKING = "the copy holds every branch and tag GitHub has, but {why}; the next sync tries again"
+WHOLE_BUT = OPENS_ELSEWHERE.split("{")[0], LARGE_LACKING.split("{")[0]        # copied, with one thing still to say
 DEFAULT_STAYS = ("{old}, the default branch of this copy, was renamed or deleted on GitHub, and {why}. So {old} stays the copy's default "
                  "branch and nothing is deleted in the copy{rest}")
 KEPT_CLASH = ("GitHub holds {n} branch(es) named kept/... ({names}), the name this version gives the copy's own kept "
@@ -3496,7 +3498,8 @@ def cmd_key_set(args):
     if old_answer == "could not be read":       # M155: the person's own typed key replaces it, and that is said
         say(f"The key file it replaced could not be read ({old_why}); it holds the key you typed now.")
     s = load_settings(p)
-    s.setdefault("owners", {})[owner] = {"kind": kind}
+    asked = ((load_state(p).get("keys") or {}).get(owner.lower()) or {}).get("none_shown")      # M503: the person's word on that line
+    s.setdefault("owners", {})[owner] = {"kind": kind, **({"none_ok": asked} if asked else {})}
     write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
     say(f"The key for {owner} ({'your account' if kind == 'user' else 'organisation'}) is kept in "
         f"{key_path(p, owner)}, readable only by your account and this computer's administrators. It is used for {owner}'s repositories and nothing else.")
@@ -3521,8 +3524,8 @@ PRIVATE_AS_THIS_COMPUTER = ("The copy is as private as this computer. Anyone who
                             "read every project in it. Disk encryption, and who uses this computer, are yours.")
 NOT_COPIED = "Not copied in 0.1: GitHub's pull-request refs, releases, issues and wikis."
 FETCH_SPEC = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]
-# What the copy holds now, read back from the forge before each push: the copy's branches and tags, and the kept refs.
-FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/*", "+refs/heads/kept/*:refs/kept/*"]
+# What the copy holds now, read back from the forge before each push: its branches (the kept refs among them) and tags.
+FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/*"]
 # M132: what the line to put a copy back on GitHub pushes from the copy's folder: its branches (the kept refs among them,
 # as kept/... branches) and its tags, by name, with no plus, so nothing at the far side is taken away or forced.
 PUT_BACK_SPEC = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
@@ -3589,8 +3592,22 @@ def list_owner(owner, kind, key, floor=0, info=None):
             return None, (f"the listing of {owner} failed at page {page} ("
                           + (f"GitHub answered {code})" if code else "GitHub could not be reached)")), calls
         repos.extend(r for r in body if r.get("owner", {}).get("login", "").lower() == owner.lower())
+        if info is not None:                        # M503: whose the others are, as after the account got another name
+            info.setdefault("others", set()).update(r["owner"]["login"] for r in body if r.get("owner", {}).get("login", owner).lower() != owner.lower())
         url = next_link(headers)
     return repos, None, calls
+
+
+def all_gone_line(p, owner, n, others):
+    """M503 (G4.37): GitHub's list for this owner was read and shows none of the projects copied from it: said, with its step."""
+    if others:
+        return (f"{shown_as_is(owner)}: GitHub lists these projects under another name now: {shown_names(sorted(others))}. The account was renamed, "
+                f"so nothing of it is refreshed, and the copies stay as they are. The one next step: {own_command(p, 'key', 'set', sorted(others)[0])}"
+                " (the key you have will do)")
+    return (f"{shown_as_is(owner)}: GitHub's list for this key shows none of the {n} projects copied from it, so none is refreshed, and the copies stay "
+            f"as they are. If the account has another name now: {own_command(p, 'key', 'set', 'NEWNAME')}, with that name in the place of NEWNAME. If they "
+            "are gone on purpose (deleted on GitHub, or the key was given other projects): "
+            f"{own_command(p, 'key', 'set', owner)}, once more; the next sync then calls them gone and keeps their copies")
 
 
 def chosen(full, settings):
@@ -3973,13 +3990,13 @@ class Forge:
         self.key = got
         self.user = st.get("mirror_user", MIRROR_USER)
 
-    def call(self, method, path, body=None, auth=None):
+    def call(self, method, path, body=None, auth=None, api="/api/v1", kind="application/json"):
         if door(self.p, self.port) != "mine":    # G8.7: the key goes only to our own forge; on "none" nothing is
             return 0, {"message": f"nothing listens on 127.0.0.1:{self.port}"}   # sent (F1), as no answer
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(self.base + "/api/v1" + path, data=data, method=method,
+        req = urllib.request.Request(self.base + api + path, data=data, method=method,
                                      headers={"Authorization": auth or f"token {self.key}",
-                                              "Content-Type": "application/json",
+                                              "Content-Type": kind, "Accept": kind,
                                               "User-Agent": USER_AGENT})
         try:
             with forge_opener().open(req, timeout=30) as r:
@@ -4011,6 +4028,27 @@ class Forge:
         if code != 200 or not isinstance(body, dict):
             raise CouldNotRead(f"the forge could not be read ({self.why(code, body)})")
         return body if body.get("name", "").lower() == name.lower() else None
+
+    def lacks_large(self, cache, name):
+        """M502 (G4.36): the large files of the project in `cache` that this copy does not hold: [their numbers], asked of the forge
+        itself, by Git LFS's own question for a download; CouldNotRead where either could not be read."""
+        out = git(cache, "lfs", "ls-files", "--all", "--debug")
+        if out.returncode != 0:
+            raise CouldNotRead("which large files the project has could not be read")
+        got = re.findall(r"^filepath: .*\n(?:(?!filepath: ).*\n)*? +size: (\d+)\n(?:(?!filepath: ).*\n)*? +oid: sha256 ([0-9a-f]{64})$", out.stdout, re.M)
+        if len(got) != len(re.findall(r"^filepath: ", out.stdout, re.M)) or bool(got) != bool(out.stdout.strip()):      # another git lfs
+            raise CouldNotRead("git lfs did not list this project's large files in a form this tool knows")
+        want = [{"oid": oid, "size": int(size)} for size, oid in sorted(set(got)) if int(size)]
+        lacks = []
+        for i in range(0, len(want), 100):
+            code, body = self.call("POST", f"/{self.user}/{urllib.parse.quote(name)}.git/info/lfs/objects/batch", {"operation": "download",
+                                   "transfers": ["basic"], "objects": want[i:i + 100]}, "Basic " + base64.b64encode(
+                                       f"{self.user}:{self.key}".encode()).decode(), api="", kind="application/vnd.git-lfs+json")
+            if code != 200 or not isinstance(body, dict):
+                raise CouldNotRead(f"the forge could not be asked for the large files ({self.why(code, body)})")
+            has = {x.get("oid") for x in body.get("objects") or [] if (x.get("actions") or {}).get("download")}
+            lacks += [x["oid"] for x in want[i:i + 100] if x["oid"] not in has]
+        return sorted(lacks)
 
     @staticmethod
     def why(code, body):
@@ -4084,6 +4122,14 @@ def forge_call(forge, cache, *args, env=None, timeout=GIT_TIMEOUT):
     e = dict(forge.git_env(), **(env or {}))
     e.update(no_proxy=THIS_COMPUTER, NO_PROXY=THIS_COMPUTER)     # the call reaches only this computer
     return git(cache, *args, env=e, timeout=timeout)
+
+
+def forge_lfs(forge, cache, name, *args, **kw):
+    """M502 (G4.36): every git lfs that reads this copy's large files from the forge or puts them there. A project can name another
+    server for them, in its own .lfsconfig, and git lfs then goes there for every remote: the files went past the forge, and the copy was
+    called whole without them. What a command line says goes before that file."""
+    at = f"{forge.base}/{forge.user}/{name}.git/info/lfs"
+    return forge_call(forge, cache, "-c", f"lfs.url={at}", "-c", f"lfs.pushurl={at}", "lfs", *args, **kw)
 
 
 def forge_opener():
@@ -4165,9 +4211,27 @@ def has_git_lfs():
         return False
 
 
+def lfs_in_history(repo):
+    """M499 (G7.40): does any .gitattributes, in any folder of any commit, say that files are kept with Git LFS? `git lfs track` typed in a
+    folder writes the line there, and a project that has no large files any more still has them in its older commits. git goes
+    through the changes of these files alone, so it is quick (0.4 s of work for 32,000 commits). None where a read failed."""
+    out = git(repo, "-c", "log.showRoot=true", "log", "--all", "--full-history", "-m", "--format=", "--raw", "--no-abbrev", "--no-renames", "-z", "--",
+              ":(glob)**/.gitattributes")
+    if out.returncode != 0:
+        return None
+    for oid in sorted(set(re.findall(r":\d+ 1[02]0\d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0", out.stdout))):
+        got = git(repo, "cat-file", "blob", oid)
+        if got.returncode != 0:
+            return None
+        if "filter=lfs" in got.stdout:
+            return True
+    return False
+
+
 def uses_lfs(cache):
-    """Does any branch or tag tip say, in its top .gitattributes, that files are kept with Git LFS? Decided on the
-    file's bytes; a read that fails answers None, never no (M120: an error is never an absence)."""
+    """Does any branch or tag say, in a .gitattributes, that files are kept with Git LFS? The top one of each tip is read first, then
+    every other one of its history. Decided on the file's bytes; a read that fails answers None, never no (M120: an error is
+    never an absence)."""
     refs = git(cache, "for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)", "refs/heads", "refs/tags")
     if refs.returncode != 0:
         return None
@@ -4191,7 +4255,7 @@ def uses_lfs(cache):
             return None
         if "filter=lfs" in out.stdout:
             return True
-    return False
+    return lfs_in_history(cache)
 
 
 def refs_of(cache):
@@ -4528,6 +4592,70 @@ def not_as_listed_line(wrong, words=NOT_AS_LISTED):
     return words.format(n=len(shown), names=shown_names(shown))
 
 
+def kept_of_both(cache):
+    """M500 (G5.16): the old commits the copy in the forge keeps come into the tool's own git copy, and none that is only here goes: a
+    copy that was deleted in the forge, or lost them, is no word that they may go. Only drop_old_kept takes one away. The names
+    the forge did not show, or None where git did not take one. Two commits under one name are both kept. A name without a day's folder is
+    a person's own, made in the forge: it goes as they have it there."""
+    mine = refs_under(cache, "refs/kept")
+    there = {"refs/" + r[len("refs/forge/heads/"):]: s for r, s in refs_under(cache, "refs/forge/heads/kept/").items()}
+    for r in [r for r in mine if not kept_since(r) and there.get(r) != mine[r]] if refs_under(cache, "refs/forge/heads") else []:
+        if git(cache, "update-ref", "-d", r, mine.pop(r)).returncode != 0:
+            return None
+    for r, sha in sorted(there.items()):
+        old, n, aside = mine.get(r), 2, r
+        while old not in (None, sha) and (aside == r or {**there, **mine}.get(aside, old) != old):
+            aside, n = f"{r}-{n}", n + 1
+        for name, at in ((aside, old),) * (aside != r) + ((r, sha),) * (old != sha):
+            if git(cache, "update-ref", name, at).returncode != 0:
+                return None
+    return sorted(set(mine) - set(there))
+
+
+def kept_lacking(p, gid, held):
+    """M500: the old commits the tool's own git copy of a project keeps, by name, that the forge does not show (`held`: its branches as
+    just read). None of them where either could not be read: that is said elsewhere."""
+    cache = os.path.join(p["cache"], gid + ".git")
+    try:
+        mine = refs_under(cache, "refs/kept") if held is not None and os.path.isdir(cache) else {}
+    except NamesUnread:
+        return []
+    return [r[len("refs/"):] for r, s in sorted(mine.items()) if kept_since(r) and held.get("refs/heads/" + r[len("refs/"):]) != s]
+
+
+def copy_lost(p, forge, gid, rec):
+    """M500: whether the forge has no copy of this project any more, or one without an old commit the tool keeps, so that a project with
+    nothing new on GitHub is copied all the same. A read that failed is no yes."""
+    with contextlib.suppress(CouldNotRead):
+        cur = forge.by_id(rec["forge_id"])
+        return not cur or bool(kept_lacking(p, gid, {}) and kept_lacking(p, gid, forge_refs_of(forge, cur["name"])))
+    return False
+
+
+KEPT_NOT_THERE = ("{n} old commit(s) this tool keeps are not in the copy in your forge ({names}); the next sync puts them there from the "
+                  "tool's own git history")
+COPY_NOT_THERE = ("its copy is not in your forge any more; the next sync makes it again from GitHub and from the tool's own git history. To "
+                  "have it now: ")
+
+
+def send_large(forge, cache, name, limit, why):
+    """M502 (G4.36): the project's large files go into the copy, and the forge is asked which of them it lacks. An old commit that is kept can
+    need one that no branch or tag leads to, and `push --all` leaves those out: they go by their numbers. "" when the forge has them all;
+    else what is said at every sync until it has them. `why`: what the fetch from GitHub said."""
+    out = twice(lambda: forge_lfs(forge, cache, name, "push", "--all", "forge", timeout=limit))
+    if out is None or out.returncode != 0:
+        why = why or (f"the push of them took longer than {limit} s, and so did the retry" if out is None else "the forge did not take them: " + last_line(out.stderr))
+    try:
+        lacks = forge.lacks_large(cache, name)
+        here = [x for x in lacks if os.path.isfile(os.path.join(cache, "lfs", "objects", x[:2], x[2:4], x))]
+        for i in range(0, len(here), 100):
+            twice(lambda: forge_lfs(forge, cache, name, "push", "--object-id", "forge", *here[i:i + 100], timeout=limit))
+        lacks = forge.lacks_large(cache, name) if here else lacks
+    except CouldNotRead as e:
+        return f"whether it holds the large files could not be read: {e}"
+    return f"{len(lacks)} large file(s) of this project are not in it" + (f" ({why})" if why else "") if lacks else ""
+
+
 def push_specs(cache):
     """What one atomic push sends: every branch and tag as GitHub has it, every kept ref, and a delete for each
     branch, tag or kept ref the copy holds that is gone here (each one already kept, or dropped by G5.2)."""
@@ -4750,15 +4878,15 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     rec.update(seen_refs=seen if not wrong else (second if second is not None else first), seen_at=now_utc())
     if wrong:                                  # M123: the forge is not given a set GitHub does not list
         return not_as_listed_line(wrong)
-    lfs = None
+    lfs, large = None, ""                      # M502: why the copy lacks a large file, which never stops the rest of the project
     if not refs_of(cache):
         pass                                   # an empty repository has no large files to fetch or push
     elif has_git_lfs():
         out = twice(lambda: github_call(cache, url, "lfs", "fetch", "--all", "github", key=key, timeout=limit))
         if out is None:
-            return f"the large files took longer than {limit} s to fetch, and so did the retry"
-        if out.returncode != 0:
-            return "the large files could not be fetched: " + git_reason(out.stderr).replace(key, "<the key>")
+            large = f"the fetch of them took longer than {limit} s, and so did the retry"
+        elif out.returncode != 0:
+            large = "GitHub did not give them: " + git_reason(out.stderr).replace(key, "<the key>")
         lfs = True
     else:
         said = uses_lfs(cache)
@@ -4789,12 +4917,18 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
                    if r.startswith("refs/heads/kept/") and "refs/forge/heads/" + r[len("refs/heads/"):] in there)
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
+    lost = kept_of_both(cache)
+    if lost is None:
+        return "an old commit could not be kept, so the copy was not moved"
     held_by, fold = check.get("default_branch") or "", disk_folds_case(p, forge, check["name"])
     why, held_by = room_for_kept(forge, cache, rec, check["name"], held_by, fold, limit)
     if why:
         return why
     stays = default_stays(cache, held_by, gh.get("default_branch"), fold)
     moved = []                                  # M307: what is kept and why is said once the push has put it there
+    if lost:                                    # M500: said by the one sync that puts them there
+        moved.append(f"{full}: the copy in your forge did not hold {len(lost)} old commit(s) this tool keeps; put there from the "
+                     f"tool's own git history: {shown_names([written(r)[len('refs/'):] for r in lost])}")
     kept = keep_before_moving(cache, moved, full, rec.get("refs"), deletes=not stays, shown=shown)
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
@@ -4820,14 +4954,10 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
     if lfs:
-        out = twice(lambda: forge_call(forge, cache, "lfs", "push", "--all", "forge", timeout=limit))
-        if out is None:
-            return f"the large files took longer than {limit} s to push, and so did the retry"
-        if out.returncode != 0:
-            return "the large files could not be pushed into the forge: " + last_line(out.stderr)
+        large = send_large(forge, cache, check["name"], limit, large)
     said, opens = push_into(p, forge, cache, rec, gh, held_by, check["name"], moved, report, stays, fold, limit)
     if said:
-        return said + (f"; also: {opens}" if opens else "")
+        return said + "".join(f"; also: {x}" for x in (opens, large) if x)
     if dropped:
         report.append(f"{full}: {len(dropped)} kept ref(s) older than the kept period were dropped")
     back = forge_refs_of(forge, check["name"])                    # M123: the copy is the forge; read it back
@@ -4844,7 +4974,8 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     rec.update(full_name=full, forge_name=cur["name"] if cur else copy_name(full), refs=seen,
                last_good=now_utc(), fetched_from=fetched_from, pushed_at=gh.get("pushed_at"), problem="",
                lfs_missing=(lfs is False), left_out=sorted(r for r in seen if written_not_text(r)))
-    return OPENS_ELSEWHERE.format(why=opens) if opens else ""   # M392: said, and never in place of what was copied
+    # M392 and M502: said, and never in place of what was copied
+    return "; also: ".join(([LARGE_LACKING.format(why=large)] if large else []) + ([OPENS_ELSEWHERE.format(why=opens)] if opens else []))
 
 
 def cmd_config(args):
@@ -5756,7 +5887,7 @@ def sync(p, args):
     state = st.setdefault("repos", {})
     began = now_utc()
     found, problems, report, calls = {}, [], [], 0
-    complete = set()
+    complete, others = set(), {}
     for owner, meta in owners.items():
         kp = key_path(p, owner)
         answer, key = key_file_read(kp)
@@ -5781,7 +5912,8 @@ def sync(p, args):
             say_unsaved(unsaved)
             return 1 if unsaved else 0
         if repos is not None:
-            st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc()}
+            asked = ((st.get("keys") or {}).get(owner.lower()) or {}).get("none_shown")
+            st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc(), **({"none_shown": asked} if asked else {})}
         calls += n
         if repos is None:
             problems.append(f"{owner}: {why}; nothing was changed for {owner}")
@@ -5790,6 +5922,7 @@ def sync(p, args):
                     rec["problem"] = "cannot refresh: " + why
             continue
         complete.add(owner.lower())
+        others[owner.lower()] = info.get("others") or set()
         for r in repos:
             found[str(r["id"])] = (owner, key, r)
     picked, skipped = {}, []
@@ -5798,6 +5931,23 @@ def sync(p, args):
         (picked.__setitem__(gid, (owner, key, r)) if ok else skipped.append((r["full_name"], why)))
     # M257 (G6.44): the one count sync and status both give, kept as it was read here; saved with the state below
     st["github_list"] = {"at": now_utc(), "shown": len(found), "left_out": len(skipped), "owners": sorted(complete)}
+    read = set(complete)
+    for owner in sorted(owners):                    # M503: all of one owner's at once is no word that they are gone
+        low = owner.lower()
+        mine = [g for g, x in state.items() if (x.get("owner") or "").lower() == low and x.get("forge_id") and not x.get("gone_since")]
+        if low not in complete:
+            continue
+        asked = st["keys"][low].pop("none_shown", None)
+        new = {x.lower() for x in others[low]}      # the account's new name: once its key answers, what is not in that list either is gone
+        if not mine or any(g in found for g in mine) or new and new <= read or not new and (len(mine) == 1 or asked and owners[owner].get("none_ok") == asked):
+            continue
+        complete.discard(low)
+        if new and new <= {x.lower() for x in owners}:       # its key is here and its list was not read: that is said above, with its step
+            continue
+        st["keys"][low]["none_shown"] = asked or now_utc()
+        problems.append(all_gone_line(p, owner, len(mine), others[low]))
+        for g in mine:
+            state[g]["problem"] = "cannot refresh: " + problems[-1]
     if s.get("include") and not picked and found:
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "
@@ -5884,7 +6034,8 @@ def sync(p, args):
         if (not full_due and rec.get("forge_id") and not rec.get("problem") and rec.get("last_good")
                 and not rec.get("copying_since") and not (rec.get("lfs_missing") and lfs_here)
                 and rec.get("full_name") == r["full_name"] and r.get("pushed_at")
-                and rec.get("pushed_at") == r["pushed_at"] and r["pushed_at"] < rec.get("fetched_from", "")):
+                and rec.get("pushed_at") == r["pushed_at"] and r["pushed_at"] < rec.get("fetched_from", "")
+                and not copy_lost(p, forge, gid, rec)):
             unchanged += 1
             rec["unchanged_at"] = now_utc()         # M273: as good a time as a refresh, for the copy's age
             continue
@@ -5913,7 +6064,7 @@ def sync(p, args):
             why = UNFORESEEN
         rec.pop("copying_since", None)
         if why:
-            whole = why.startswith(OPENS_ELSEWHERE.split("{")[0])              # M392: copied, with one thing still to say
+            whole = why.startswith(WHOLE_BUT)              # M392: copied, with one thing still to say
             done += whole
             rec["problem"] = ("" if whole else "cannot refresh: ") + why
             problems.append(f"{r['full_name']}: {why}")
@@ -6840,7 +6991,7 @@ def copy_state(rec, forge_refs, max_age, last_sync=None, as_of=None, began=None)
     that stands still too: the project it is at is not a stopped one (M274)."""
     if rec.get("copying_since") and not (began and epoch_of(rec["copying_since"]) >= int(began)):     # not the one at work
         return False, f"a copy was stopped part-way at {rec['copying_since']}; the next sync does it again"
-    opens = (rec.get("problem") or "").startswith(OPENS_ELSEWHERE.split("{")[0])      # copied all the same: said once that is read
+    opens = (rec.get("problem") or "").startswith(WHOLE_BUT)      # copied all the same: said once that is read
     if rec.get("problem") and not opens:              # the reason, and since when the copy stands still (never "current")
         return False, (f"not refreshed since {rec['last_good']}; " if rec.get("last_good") else "") + rec["problem"]
     if not rec.get("last_good"):
@@ -7640,20 +7791,25 @@ def cmd_status(args):
             continue
         if rec.get("last_good"):
             copied += 1
+        gone = False                                # M500: said by the forge itself, never taken from a read that failed
         try:
             cur = forge.by_id(rec["forge_id"]) if up and rec.get("forge_id") else None
+            gone = bool(up and rec.get("forge_id") and not cur)
         except CouldNotRead:
             cur = None
         refs = forge_refs_of(forge, cur["name"]) if cur else None
         if rec.get("last_good") and refs is None:
             unreadable += 1
             if not shut:                            # G8.7: one line says why no copy was read; not one per copy
-                problems.append(f"{name}: its copy could not be read from the forge")
+                problems.append(f"{name}: " + (COPY_NOT_THERE + own_command(p, "sync") if gone else "its copy could not be read from the forge"))
             continue
         ok, why = copy_state(rec, refs, max_age, st.get("last_sync"), as_of, running and running[1])
         if not ok:
             behind += 1
             problems.append(f"{name}: {why}")
+        lacks = kept_lacking(p, gid, refs) if ok else []
+        if lacks:
+            problems.append(f"{name}: {KEPT_NOT_THERE.format(n=len(lacks), names=shown_names([written(x) for x in lacks]))}")
         if rec.get("lfs_missing"):
             no_lfs += 1
             problems.append(f"{name}: {LFS_NOT_IN_COPY}")
@@ -7862,7 +8018,7 @@ def clone_copy(forge, name, into):
     if uses_lfs(into):
         if not has_git_lfs():
             return "it holds large files, and git lfs is not installed here to check them"
-        out = forge_call(forge, into, "lfs", "fetch", "--all", "origin", env=ONLY_THIS_COMPUTER)
+        out = forge_lfs(forge, into, name, "fetch", "--all", "origin", env=ONLY_THIS_COMPUTER)
         if out.returncode != 0:
             return "its large files could not be fetched from the forge: " + last_line(out.stderr)
         out = forge_call(forge, into, "lfs", "fsck", env=ONLY_THIS_COMPUTER)
@@ -7921,11 +8077,15 @@ def cmd_restore(args):
                 continue
             mine = 0
             try:
-                have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
-                        if not r.startswith("refs/heads/kept/")}
+                held = refs_under(into, "refs/heads", "refs/tags")
+                have = {written(r): s for r, s in held.items() if not r.startswith("refs/heads/kept/")}
             except NamesUnread as e:                                       # M307: not a difference
                 unread.append(f"{name}: {e}")
                 continue
+            lacks = kept_lacking(p, gid, held)                             # M500
+            if lacks:
+                mine += 1
+                diffs.append(f"{name}: {KEPT_NOT_THERE.format(n=len(lacks), names=shown_names([written(x) for x in lacks]))}")
             seen = last_seen_list(rec) or {}                               # written(): the state's one form
             for ref in sorted(set(have) | set(seen)):
                 if have.get(ref) != seen.get(ref):
@@ -8007,7 +8167,7 @@ def restore_to(p, st, forge, url, repository):
                   "it). Then run these four lines in a terminal, one after the other, each only when the one before it went well, "
                   "in a folder with room for the whole project and with git lfs installed:")
             say(f"  git clone --mirror {forge.base}/{forge.user}/{copy_name(repository)}.git {here}")
-            say(f"  git --git-dir {here} lfs fetch --all origin")
+            say(f"  git --git-dir {here} -c lfs.url={forge.base}/{forge.user}/{copy_name(repository)}.git/info/lfs lfs fetch --all origin")
             say(f"  git --git-dir {here} lfs push --all {shlex.quote(url)}")
             say(f"  git --git-dir {here} push {shlex.quote(url)} {spec}")
             say("The first two ask for your own login to your forge, the last two for your own login to GitHub. They send every "
@@ -8067,6 +8227,8 @@ def restore_to(p, st, forge, url, repository):
             return 1
         if said and has_git_lfs():
             # Large files first, to the new home by its own name (git lfs would otherwise ask the forge).
+            # M502: and not to a server the project's own .lfsconfig names: git lfs reads that file by HEAD, which names nothing here now
+            run(["git", "--git-dir", into, "symbolic-ref", "HEAD", "refs/windstorm/no-branch"], env=mine)
             out = run(["git", "--git-dir", into, "lfs", "push", "--all", "home"], env=mine, timeout=3600)
             if out.returncode != 0:
                 say("The large files could not be put in the new home, so nothing else was pushed: "

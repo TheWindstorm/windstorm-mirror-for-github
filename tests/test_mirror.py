@@ -8333,6 +8333,7 @@ class G5(unittest.TestCase):
             self.assertEqual(w.sync()[0], 0)
             for n in names:
                 w.forge_push(caches[n], f"someone--{n}", f"{old[n]}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+                subprocess.run(["git", "--git-dir", caches[n], "update-ref", "-d", f"refs/kept/{day}/was"], check=True)      # M500: both places
                 self.assertEqual(holds(n), [kept], n)
             for n in ("cut", "refused", "slow"):
                 on_github(n, feature__x=None, feature=old[n])
@@ -8386,6 +8387,7 @@ class G5(unittest.TestCase):
             w.gh.touch("someone/alpha")
             self.assertEqual(w.sync()[0], 0)
             w.forge_push(cache, "someone--alpha", f"{old}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+            subprocess.run(["git", "--git-dir", cache, "update-ref", "-d", f"refs/kept/{day}/was"], check=True)              # M500: both places
             w.gh.commit("someone/alpha", {"a": b"3"})
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
@@ -8619,7 +8621,8 @@ class G5(unittest.TestCase):
             for name, (default, had, at) in stays.items():
                 self.whole_and_kept(w, name, at, [])
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
-            # an ordinary sync with new commits: the forge is asked no more than before (two reads by id, one list of names)
+            # an ordinary sync with new commits: the forge is asked no more than before (two reads by id, one list of names),
+            # and one read by id for the project with nothing new: is its copy still there (M500)
             for name, (default, had, at) in {**moves, **stays}.items():
                 w.gh.commit(f"someone/{name}", {"n": b"3"}, branch=had[-1] if name == "not-held" else default)
             real_id, real_refs, reads, lists = mirror.Forge.by_id, mirror.forge_refs_of, [], []
@@ -8628,7 +8631,7 @@ class G5(unittest.TestCase):
                     mock.patch.object(mirror.Forge, "by_id", lambda self, rid: reads.append(rid) or real_id(self, rid)), \
                     mock.patch.object(mirror, "forge_refs_of", lambda f, n: lists.append(n) or real_refs(f, n)):
                 rc, out = w.sync()
-            self.assertEqual((rc, asked, len(reads), len(lists)), (0, [], 18, 9), out)
+            self.assertEqual((rc, asked, len(reads), len(lists)), (0, [], 19, 9), out)
             # a first copy opens on GitHub's at once; one a person set by hand in the forge is set back at the next change
             self.project_with(w, "new", "a-topic", "develop")
             w.gh.repos["someone/new"]["default_branch"] = "develop"
@@ -13853,6 +13856,424 @@ class G7(unittest.TestCase):
             alpha = next(r for r in st["repos"].values() if r["full_name"] == "someone/alpha")
             self.assertIn("the push into the forge failed", alpha["problem"])
             self.assertEqual(alpha["seen_refs"], new)
+
+    def quiet_sync(self, w):
+        """Syncs until GitHub has nothing new for any project, so that the next one passes them all by."""
+        for _ in range(20):
+            rc, out = w.sync()
+            if " 0 copied now" in out:
+                return
+            time.sleep(0.5)
+        self.fail(out)
+
+    def test_G5_16_an_old_commit_the_forge_lost_comes_back_from_the_tools_own_history(self):
+        """M500: a copy was deleted in the forge, or lost its kept/ names. The next sync then took the old commits out of the tool's own git
+        history too, without a word: no name led to them any more, and every command ended 0."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.gh.commit("someone/alpha", {"b": b"work"}, branch="topic")
+            work = w.gh_refs("someone/alpha")["refs/heads/topic"]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            w.gh.git("someone/alpha", "update-ref", "-d", "refs/heads/topic")
+            w.gh.touch("someone/alpha")
+            self.assertEqual(w.sync()[0], 0)
+            name = next(r for r, s in w.forge_refs("someone--alpha").items() if s == work)
+            self.assertRegex(name, r"^refs/heads/kept/\d{4}-\d\d-\d\d/topic$")
+            forge = mirror.Forge(w.p, mirror.load_state(w.p))
+            cache = os.path.join(w.p["cache"], str(w.gh.repos["someone/alpha"]["id"]) + ".git")
+            for how in ("the copy", "its kept names"):
+                self.quiet_sync(w)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertNotIn("problem:", out)
+                if how == "the copy":
+                    self.assertEqual(forge.call("DELETE", "/repos/mirror/someone--alpha")[0], 204)
+                    said = "problem: someone/alpha: its copy is not in your forge any more; the next sync makes it again"
+                else:
+                    w.forge_push(cache, "someone--alpha", ":" + name)
+                    said = "problem: someone/alpha: 1 old commit(s) this tool keeps are not in the copy in your forge (" + name[len("refs/heads/"):] + ")"
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, said in out), (1, True), out)
+                self.assertEqual("To have it now: " in out, how == "the copy", out)
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual((rc, "are not in the copy in your forge (" in out or "its copy is not in the forge" in out), (1, True), out)
+                rc, out = w.sync()                               # GitHub has nothing new
+                self.assertEqual(rc, 0, out)
+                self.assertIn("did not hold 1 old commit(s) this tool keeps; put there from the tool's own git history: " + name[len("refs/heads/"):], out)
+                self.assertEqual(w.forge_refs("someone--alpha"), {**w.gh_refs("someone/alpha"), name: work})
+                w.gh.commit("someone/alpha", {"a": how.encode()})
+                rc, out = w.sync()
+                self.assertEqual((rc, "put there from" in out), (0, False), out)            # said once
+                self.assertEqual(w.forge_refs("someone--alpha"), {**w.gh_refs("someone/alpha"), name: work})
+                self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            # two commits under one kept name: the forge's own stays under it, and the tool's takes a free one
+            other = w.gh_refs("someone/alpha")["refs/heads/main"]
+            w.forge_push(cache, "someone--alpha", "+" + other + ":" + name)
+            w.gh.commit("someone/alpha", {"a": b"last"})
+            self.assertEqual(w.sync()[0], 0)
+            self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r}, {name: other, name + "-2": work})
+            # a person's own names there, one of them in the place of a day's folder: they come and go as the person has them in the forge
+            own = ["refs/heads/kept/2031-01-01", "refs/heads/kept/mine"]
+            for n, at in enumerate((work, other, "")):
+                w.forge_push(cache, "someone--alpha", *(f"+{at}:{r}" if at else ":" + r for r in own))
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertNotIn("old commit(s) this tool keeps", out)
+                w.gh.commit("someone/alpha", {"a": b"own%d" % n})
+                rc, out = w.sync()
+                self.assertEqual((rc, "put there from" in out), (0, False), out)
+                self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r},
+                                 {name: other, name + "-2": work, **({r: at for r in own} if at else {})})
+            # one that is to go for good: the README's way, typed; both places, or it comes back
+            typed, = re.findall(r"`git --git-dir FOLDER (update-ref -d refs/)kept/<date>/<name>`", fread(os.path.join(ROOT, "README.md")))
+            self.assertEqual([d for d in os.listdir(w.p["cache"]) if "someone--alpha.git" in fread(os.path.join(w.p["cache"], d, "config"))], [os.path.basename(cache)])
+            gone = name[len("refs/heads/"):] + "-2"
+            w.forge_push(cache, "someone--alpha", ":refs/heads/" + gone)
+            self.assertEqual(w.sync()[0], 0)
+            self.assertIn("refs/heads/" + gone, w.forge_refs("someone--alpha"))
+            w.forge_push(cache, "someone--alpha", ":refs/heads/" + gone)
+            subprocess.run(["git", "--git-dir", cache, *(typed + gone).split()], check=True, capture_output=True)
+            for _ in range(2):
+                w.gh.commit("someone/alpha", {"a": os.urandom(4).hex().encode()})
+                self.assertEqual(w.sync()[0], 0)
+                self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r}, {name: other})
+            self.assertEqual([quiet(mirror.main, x)[0] for x in (["status"], ["restore", "--check"])], [0, 0])
+
+    def test_G4_36_large_files_go_into_the_copy_whatever_server_the_project_names_for_them(self):
+        """M502: a project can name another server for its large files, in its own .lfsconfig. Git LFS then sent what was meant for the copy in
+        the forge there too, and the copy was called whole without them."""
+        from unittest import mock
+        import base64, hashlib
+        held, asked = {}, []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def send(self, data, kind="application/vnd.git-lfs+json"):
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                asked.append((self.command, self.path, str(self.headers), ""))
+                self.send(held[self.path.rsplit("/", 1)[1]], "application/octet-stream")
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                asked.append((self.command, self.path, str(self.headers), body))
+                put = json.loads(body).get("operation") == "upload"          # it has them all: an upload is told that nothing is to be sent
+                self.send(json.dumps({"transfer": "basic", "objects": [dict(oid=o["oid"], size=o["size"], **({} if put else {"actions": {
+                    "download": {"href": f"http://{self.headers['Host']}/o/{o['oid']}"}}})) for o in json.loads(body).get("objects", [])]}).encode())
+
+        def lacking(w, *data):
+            """Those of the files that the forge's own folder of large files does not hold."""
+            top = os.path.join(w.p["forge"], "data", "lfs")
+            there = {os.path.relpath(os.path.join(d, x), top).replace(os.sep, "") for d, _, names in os.walk(top) for x in names}
+            return {hashlib.sha256(x).hexdigest() for x in data} - there
+
+        if not mirror.has_git_lfs():
+            raise unittest.SkipTest("no git lfs here")
+        line = b"*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with World(self) as w:
+                files = [os.urandom(100_000 + n) for n in range(3)]
+                for n, (name, at) in enumerate((("other", f"http://127.0.0.1:{srv.server_port}/their/lfs"), ("own", os.environ["WSM_GITHUB_GIT"] + "/someone/own.git/info/lfs"))):
+                    held[hashlib.sha256(files[n]).hexdigest()] = files[n]
+                    w.gh.add_repo("someone", name)
+                    w.gh.commit(f"someone/{name}", {".gitattributes": line, ".lfsconfig": f"[lfs]\n\turl = {at}\n".encode(), "big.bin": w.gh.lfs_file(files[n])},
+                                branch="master")                  # the branch of the tool's own git copy, so that git lfs reads the file there
+                    w.gh.repos[f"someone/{name}"]["default_branch"] = "master"
+                    w.gh.git(f"someone/{name}", "symbolic-ref", "HEAD", "refs/heads/master")
+                w.key_set()
+                rc, out = w.first_sync()
+                self.assertEqual((rc, lacking(w, *files[:2])), (0, set()), "the forge does not hold the large files: " + out)
+                self.assertTrue([x for x in asked if "download" in x[3]], "the premise: the project's own server was asked for its file")
+                self.assertEqual([x for x in asked if "upload" in x[3]], [], "what is meant for the copy went to the other server")
+                self.assertEqual(w.gh.writes(), [])
+                srv.shutdown()
+                srv.server_close()
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual((rc, "2 whole" in out), (0, True), out)
+                # the new home: an empty repository of the person's own, in a real Gitea
+                person, word = mirror.load_state(w.p)["person"], fread(w.p["password"]).strip()
+                login = "Basic " + base64.b64encode(f"{person}:{word}".encode()).decode()
+                ask = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/user/repos", method="POST", data=json.dumps({"name": "new", "private": True}).encode(),
+                                             headers={"Content-Type": "application/json", "Authorization": login})
+                with urllib.request.urlopen(ask, timeout=30) as made:
+                    self.assertEqual(made.status, 201)
+                home = f"http://localhost:{w.port}/{person}/new.git"
+                with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.http://localhost:{w.port}/.extraheader",
+                                                  "GIT_CONFIG_VALUE_0": "Authorization: " + login}):
+                    rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/other"])
+                    self.assertEqual(rc, 0, out)
+                    root = tempfile.mkdtemp(prefix="wsm-home-")
+                    TEMPS.append(root)
+                    subprocess.run(["git", "clone", "-q", home, root + "/new"], check=True, capture_output=True, env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"))
+                    subprocess.run(["git", "-C", root + "/new", "-c", f"lfs.url={home}/info/lfs", "lfs", "fetch"], check=True, capture_output=True)
+                    oid = hashlib.sha256(files[0]).hexdigest()
+                    self.assertEqual(fread_bytes(os.path.join(root, "new", ".git", "lfs", "objects", oid[:2], oid[2:4], oid)), files[0])
+                # a push into the forge that ends well and sends nothing, however that came about, is no copy
+                w.gh.commit("someone/own", {"big.bin": w.gh.lfs_file(files[2])}, branch="master")
+                real = mirror.forge_call
+                with mock.patch.object(mirror, "forge_call", lambda forge, cache, *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+                                       if "lfs" in a and "push" in a else real(forge, cache, *a, **k)):
+                    rc, out = w.sync()
+                self.assertEqual((rc, "problem: someone/own: the copy holds every branch and tag GitHub has, but 1 large file(s) of this project are not in it; the "
+                                      "next sync tries again" in out), (1, True), out)
+                # a git lfs that lists them in another form, or as none at all in words, is a read that failed, never "none"
+                git = mirror.git
+                for form in (lambda x: x.replace("    size: ", "   bytes: "), lambda x: x.replace("filepath: ", "name: "), lambda x: '{"files": []}\n',
+                             lambda x: x.replace("size: ", "size ", 1)):
+                    def other(cache, *a, **k):
+                        out = git(cache, *a, **k)
+                        if "ls-files" in a:
+                            self.assertTrue(out.stdout.startswith("filepath: "), out.stdout)      # the premise: the form of this git lfs
+                            out.stdout = form(out.stdout)
+                        return out
+                    with mock.patch.object(mirror, "git", other):
+                        rc, out = w.sync()
+                    self.assertEqual((rc, "problem: someone/own: the copy holds every branch and tag GitHub has, but whether it holds the large files could not be read: git lfs "
+                                                  "did not list this project's large files in a form this tool knows" in out), (1, True), out)
+                with mock.patch.object(mirror, "forge_opener", mock.Mock(side_effect=OSError("away"))):
+                    with self.assertRaises(mirror.CouldNotRead):
+                        mirror.Forge(w.p, mirror.load_state(w.p)).lacks_large(os.path.join(w.p["cache"], str(w.gh.repos["someone/own"]["id"]) + ".git"), "someone--own")
+                rc, out = w.sync()
+                self.assertEqual((rc, lacking(w, files[2])), (0, set()), out)
+                key = fread(w.p["mirror_key"]).strip()
+                for secret in (w.gh.key, key, "Authorization", base64.b64encode(f"x-access-token:{w.gh.key}".encode()).decode()[:-4],
+                               base64.b64encode(f"mirror:{key}".encode()).decode()[:-4]):
+                    self.assertEqual([x[:2] for x in asked if secret.lower() in " ".join(x).lower()], [], "a login of the skill's reached the other server")
+        finally:
+            srv.server_close()
+
+    def test_G4_36_a_large_file_that_cannot_go_into_the_copy_never_stops_the_project(self):
+        """M502 with M500: the old commit that is kept stays, and the project goes on. A large file that only a kept commit needs is sent
+        too, also into a copy made again; one that GitHub does not give, or the forge does not take, is named, and no branch, no new commit and
+        no old commit waits for it."""
+        from unittest import mock
+        import hashlib
+        if not mirror.has_git_lfs():
+            raise unittest.SkipTest("no git lfs here")
+        line = b"*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        old, new, later, real = b"old" * 9000, b"new" * 9000, b"later" * 9000, mirror.forge_call
+        number = {x: hashlib.sha256(x).hexdigest() for x in (old, new, later)}
+        with World(self) as w:
+            full, cache, kept = {}, {}, {}
+            for n in ("now", "after"):                   # git lfs is here from the start; it is installed after the old commit was kept
+                full[n] = "someone/" + n
+                w.gh.add_repo("someone", n)
+                w.gh.commit(full[n], {"a": b"1"})
+                kept[n] = w.gh.commit(full[n], {".gitattributes": line, "big.bin": w.gh.lfs_file(old)})
+                cache[n] = os.path.join(w.p["cache"], str(w.gh.repos[full[n]]["id"]) + ".git")
+            w.key_set()
+
+            def lacks(n):
+                return mirror.Forge(w.p, mirror.load_state(w.p)).lacks_large(cache[n], "someone--" + n)
+
+            def holds(n, out):
+                """The copy has all that GitHub has, and the old commit too."""
+                there = w.forge_refs("someone--" + n)
+                self.assertEqual({r: s for r, s in there.items() if "/kept/" not in r}, w.gh_refs(full[n]), out)
+                self.assertIn(kept[n], [s for r, s in there.items() if "/kept/" in r], out)
+            with mock.patch.object(mirror, "has_git_lfs", lambda: False):
+                w.first_sync()
+                w.gh.git(full["after"], "update-ref", "refs/heads/main", w.gh.git(full["after"], "rev-parse", "main~1").strip())
+                w.sync()
+            rc, out = w.sync()
+            self.assertEqual((rc, lacks("now")), (0, []), out)
+            w.gh.git(full["now"], "update-ref", "refs/heads/main", w.gh.git(full["now"], "rev-parse", "main~1").strip())
+            rc, out = w.sync()
+            self.assertEqual((rc, lacks("now"), lacks("after")), (0, [], []), out)
+            top = os.path.join(w.p["forge"], "data", "lfs")
+            forge = mirror.Forge(w.p, mirror.load_state(w.p))
+            for n in full:                               # the copy is deleted in the forge, and the file with it: all of it comes back
+                holds(n, out)
+                self.assertEqual(forge.call("DELETE", f"/repos/mirror/someone--{n}")[0], 204)
+            for d, _, names in os.walk(top):
+                for x in names:
+                    os.unlink(os.path.join(d, x))
+            rc, out = w.sync()
+            self.assertEqual((rc, lacks("now"), lacks("after")), (0, [], []), out)
+            for n in full:
+                holds(n, out)
+                w.gh.commit(full[n], {"b": b"new work"})
+            rc, out = w.sync()
+            self.assertEqual(rc, 0, out)
+            holds("now", out)
+            # one that GitHub does not give; one more, which the forge does not take: named, and all else goes on
+            words = "problem: someone/now: the copy holds every branch and tag GitHub has, but {} large file(s) of this project are not in it ({}"
+            w.gh.commit(full["now"], {".gitattributes": line, "new.bin": w.gh.lfs_file(new)})
+            del w.gh.lfs[number[new]]
+
+            def refuses(forge, cache, *a, **k):
+                return subprocess.CompletedProcess(a, 2, "", "no room\n") if "lfs" in a and "push" in a else real(forge, cache, *a, **k)
+            for k, (call, said) in enumerate(((real, "GitHub did not give them: "), (real, "GitHub did not give them: "), (refuses, "the forge did not take them: no room"))):
+                if call is refuses:
+                    w.gh.lfs[number[new]] = new
+                w.gh.commit(full["now"], {"c": b"%d" % k, **({"later.bin": w.gh.lfs_file(later)} if call is refuses else {})})
+                with mock.patch.object(mirror, "forge_call", call):
+                    rc, out = w.sync()
+                self.assertEqual((rc, words.format(1 + (call is refuses), said) in out), (1, True), out)
+                holds("now", out)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, words.format(1 + (call is refuses), said) in out), (1, True), out)
+            rc, out = w.sync()                           # GitHub has nothing new: the files are tried again all the same
+            self.assertEqual((rc, lacks("now")), (0, []), out)
+            holds("now", out)
+            self.assertEqual([quiet(mirror.main, x)[0] for x in (["status"], ["restore", "--check"])], [0, 0])
+
+    def test_G4_37_an_owner_whose_projects_all_went_at_once_is_a_problem_with_its_step(self):
+        """M503: an account got another name on GitHub. Every project of it was then called gone, every command ended 0, and nothing was
+        copied any more until a person looked."""
+        from unittest import mock
+        with World(self) as w:
+            for n in ("alpha", "beta", "gamma", "left", "out"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"f": n.encode()})
+            w.gh.add_repo("acme", "x", owner_type="Organization")                   # another owner, whose projects go on being copied
+            w.gh.commit("acme/x", {"f": b"x"})
+            w.key_set()
+            self.assertEqual(w.key_set("acme")[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            self.assertEqual(quiet(mirror.main, ["config", "exclude", "*/left", "*/out"])[0], 0)       # copied once, then left out
+
+            def gone():
+                return sorted(x["full_name"] for x in mirror.load_state(w.p)["repos"].values() if x.get("gone_since"))
+
+            w.gh.delete("someone/gamma")                                      # one of them: as it was before
+            rc, out = w.sync()
+            self.assertEqual((rc, gone(), "problem:" in out), (0, ["someone/gamma"], False), out)
+            here, held = dict(w.gh.repos), w.forge_refs("someone--alpha")
+            os.rename(os.path.join(w.gh.root, "someone"), os.path.join(w.gh.root, "someone-new"))       # the account's new name
+            w.gh.repos.clear()
+            w.gh.repos["acme/x"] = here.pop("acme/x")
+            for r in here.values():
+                r["owner"]["login"], r["full_name"] = "someone-new", "someone-new/" + r["name"]
+                w.gh.repos[r["full_name"]] = r
+            w.gh.login = "someone-new"
+            w.gh.commit("someone-new/alpha", {"b": b"new work"})
+            said = "someone: GitHub lists these projects under another name now: someone-new."
+            for args in ((), ("--from-timer",)):
+                w.gh.commit("acme/x", {"f": os.urandom(4).hex().encode()})
+                asked = len(w.gh.log)
+                rc, out = w.sync(*args)
+                self.assertEqual((rc, "problem: " + said in out, gone()), (1, True, ["someone/gamma"]), out)
+                self.assertEqual(len([x for x in w.gh.log[asked:] if "/user/repos" in str(x)]), 1, w.gh.log[asked:])
+                self.assertEqual(w.forge_refs("acme--x"), w.gh_refs("acme/x"))
+                self.assertIn(mirror.own_command(w.p, "key", "set", "someone-new"), out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, out.count(said)), (1, 2), out)              # each of the two projects, with its step
+            self.assertEqual(w.forge_refs("someone--alpha"), held)
+            st = mirror.load_state(w.p)                                       # two days of it: a session's line, and a hold, say it too
+            for r in (x for x in st["repos"].values() if x["full_name"] in ("someone/alpha", "someone/beta")):
+                r.update(last_good=mirror.stamp_of(time.time() - 2 * 86400), unchanged_at="")
+            self.assertIn("2 of your copies are not refreshed", "; ".join(mirror.wrong_for_a_day(w.p, st, time.time())))
+            if hasattr(mirror, "holds_now"):
+                self.assertEqual(mirror.holds_now(w.p, st, False, time.time())["copies"][0], 2)
+            self.assertEqual(w.key_set("someone-new")[0], 0)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            self.assertEqual(w.forge_refs("someone-new--alpha"), w.gh_refs("someone-new/alpha"))
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            # the two left out bear the old name still; they go on GitHub: gone, as any other, and no step is asked for that was taken
+            for how in ("the new name's list is not read", "a sync before this cure asked for it", "0.1.4 left the state so"):
+                st = mirror.load_state(w.p)
+                for x in (x for x in st["repos"].values() if x["full_name"] in ("someone/left", "someone/out")):
+                    self.assertEqual(x["owner"], "someone")
+                    x.update(gone_since="", problem="cannot refresh: GitHub lists these projects under another name now" if "asked" in how else "")
+                st["keys"]["someone"].pop("none_shown", None)
+                if "asked" in how:
+                    st["keys"]["someone"]["none_shown"] = mirror.now_utc()
+                mirror.save_state(w.p, st)
+                for n in ("left", "out"):
+                    if f"someone-new/{n}" in w.gh.repos:
+                        w.gh.delete("someone-new/" + n)
+                if how == "the new name's list is not read":
+                    listed = mirror.list_owner
+                    with mock.patch.object(mirror, "list_owner", lambda owner, *a: (None, "it could not be read", 1) if owner == "someone-new" else listed(owner, *a)):
+                        rc, out = w.sync()
+                    self.assertEqual((rc, "another name" in out, "someone-new: it could not be read" in out, gone()), (1, False, True, ["someone/gamma"]), out)
+                    continue
+                for _ in range(2):
+                    rc, out = w.sync()
+                    self.assertEqual((rc, "problem:" in out, gone()), (0, False, ["someone/gamma", "someone/left", "someone/out"]), out)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, "note: someone/left: " + mirror.GONE_WORDS in out), (0, True), out)
+                self.assertTrue(w.forge_refs("someone--left"))
+            was = ["someone/gamma", "someone/left", "someone/out"]
+            # none shown and no other name: a problem too, until the person's word on it
+            for n in ("alpha", "beta"):
+                w.gh.delete("someone-new/" + n)
+            said = "problem: someone-new: GitHub's list for this key shows none of the 2 projects copied from it"
+            for _ in range(2):
+                rc, out = w.sync()
+                self.assertEqual((rc, said in out, gone()), (1, True, was), out)
+            self.assertIn("once more; the next sync then calls them gone and keeps their copies", out)
+            self.assertEqual(w.key_set("someone-new")[0], 0)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out, gone()), (0, False, ["someone-new/alpha", "someone-new/beta", *was]), out)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            self.assertTrue(w.forge_refs("someone-new--alpha"))
+
+    def test_G7_40_large_files_named_in_a_folder_or_in_older_commits_are_copied_and_given_back(self):
+        """M499: whether a project has large files was read from the top .gitattributes of each tip alone. One in a folder, or in older
+        commits, was no large file to restore --to, to the printed way back to GitHub, or to a computer without Git LFS."""
+        from unittest import mock
+        import base64, hashlib
+        if not mirror.has_git_lfs():
+            raise unittest.SkipTest("no git lfs here")
+        with World(self) as w:
+            line, files = b"*.bin filter=lfs diff=lfs merge=lfs -text\n", [os.urandom(100_000 + n) for n in range(2)]
+            for n in ("folder", "older", "none"):
+                w.gh.add_repo("someone", n)
+            w.gh.commit("someone/folder", {"art/.gitattributes": line, "art/big.bin": w.gh.lfs_file(files[0])})
+            w.gh.commit("someone/older", {".gitattributes": line, "big.bin": w.gh.lfs_file(files[1])})
+            w.gh.commit("someone/older", {".gitattributes": b"*.txt text\n", "big.bin": b"small now"})
+            w.gh.commit("someone/none", {"art/.gitattributes": b"*.txt text\n", "a.txt": b"filter=lfs"})
+            w.key_set()
+            top = os.path.join(w.p["forge"], "data", "lfs")
+
+            def there(folder):
+                return {os.path.relpath(os.path.join(d, x), folder).replace(os.sep, "")[-64:] for d, _, names in os.walk(folder) for x in names}
+            want = {hashlib.sha256(x).hexdigest() for x in files}
+            with mock.patch.object(mirror, "has_git_lfs", lambda: False):
+                rc, out = w.first_sync()
+                self.assertEqual((rc, there(top) & want), (0, set()), out)
+                for cmd in (["status"], ["restore", "--check"]):
+                    rc, said = quiet(mirror.main, cmd)
+                    self.assertEqual((rc, [f"someone/{n}: {mirror.LFS_NOT_IN_COPY}" in said for n in ("folder", "older", "none")]), (1, [True, True, False]), said)
+                self.assertIn("2 copies without its large files", out)
+            rc, out = w.sync()                                # Git LFS is there now, and GitHub has nothing new
+            self.assertEqual((rc, there(top) & want), (0, want), out)
+            for cmd in (["status"], ["restore", "--check"]):
+                self.assertEqual(quiet(mirror.main, cmd)[0], 0)
+            person, word = mirror.load_state(w.p)["person"], fread(w.p["password"]).strip()       # their login, not the skill's
+            login = "Basic " + base64.b64encode(f"{person}:{word}".encode()).decode()
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.http://localhost:{w.port}/.extraheader",
+                                              "GIT_CONFIG_VALUE_0": "Authorization: " + login}):
+                for n, data in zip(("folder", "older"), files):
+                    ask = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/user/repos", method="POST", data=json.dumps({"name": n, "private": True}).encode(),
+                                                 headers={"Content-Type": "application/json", "Authorization": login})
+                    with urllib.request.urlopen(ask, timeout=30) as made:
+                        self.assertEqual(made.status, 201)
+                    home = f"http://localhost:{w.port}/{person}/{n}.git"
+                    rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/" + n])
+                    self.assertEqual(rc, 0, out)
+                    root = tempfile.mkdtemp(prefix="wsm-home-")
+                    TEMPS.append(root)
+                    subprocess.run(["git", "clone", "-q", "--bare", home, root + "/new"], check=True, capture_output=True)
+                    subprocess.run(["git", "--git-dir", root + "/new", "lfs", "fetch", "--all"], check=True, capture_output=True)
+                    self.assertEqual(there(root + "/new/lfs/objects"), {hashlib.sha256(data).hexdigest()}, n)
+            for n, lines in (("folder", 4), ("older", 4), ("none", 1)):
+                rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/" + n])
+                self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, lines), out)
 
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
