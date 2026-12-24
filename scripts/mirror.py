@@ -3498,7 +3498,8 @@ def cmd_key_set(args):
     if old_answer == "could not be read":       # M155: the person's own typed key replaces it, and that is said
         say(f"The key file it replaced could not be read ({old_why}); it holds the key you typed now.")
     s = load_settings(p)
-    s.setdefault("owners", {})[owner] = {"kind": kind}
+    asked = ((load_state(p).get("keys") or {}).get(owner.lower()) or {}).get("none_shown")      # M503: the person's word on that line
+    s.setdefault("owners", {})[owner] = {"kind": kind, **({"none_ok": asked} if asked else {})}
     write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
     say(f"The key for {owner} ({'your account' if kind == 'user' else 'organisation'}) is kept in "
         f"{key_path(p, owner)}, readable only by your account and this computer's administrators. It is used for {owner}'s repositories and nothing else.")
@@ -3591,8 +3592,22 @@ def list_owner(owner, kind, key, floor=0, info=None):
             return None, (f"the listing of {owner} failed at page {page} ("
                           + (f"GitHub answered {code})" if code else "GitHub could not be reached)")), calls
         repos.extend(r for r in body if r.get("owner", {}).get("login", "").lower() == owner.lower())
+        if info is not None:                        # M503: whose the others are, as after the account got another name
+            info.setdefault("others", set()).update(r["owner"]["login"] for r in body if r.get("owner", {}).get("login", owner).lower() != owner.lower())
         url = next_link(headers)
     return repos, None, calls
+
+
+def all_gone_line(p, owner, n, others):
+    """M503 (G4.37): GitHub's list for this owner was read and shows none of the projects copied from it: said, with its step."""
+    if others:
+        return (f"{shown_as_is(owner)}: GitHub lists these projects under another name now: {shown_names(sorted(others))}. The account was renamed, "
+                f"so nothing of it is refreshed, and the copies stay as they are. The one next step: {own_command(p, 'key', 'set', sorted(others)[0])}"
+                " (the key you have will do)")
+    return (f"{shown_as_is(owner)}: GitHub's list for this key shows none of the {n} projects copied from it, so none is refreshed, and the copies stay "
+            f"as they are. If the account has another name now: {own_command(p, 'key', 'set', 'NEWNAME')}, with that name in the place of NEWNAME. If they "
+            "are gone on purpose (deleted on GitHub, or the key was given other projects): "
+            f"{own_command(p, 'key', 'set', owner)}, once more; the next sync then calls them gone and keeps their copies")
 
 
 def chosen(full, settings):
@@ -5852,7 +5867,7 @@ def sync(p, args):
     state = st.setdefault("repos", {})
     began = now_utc()
     found, problems, report, calls = {}, [], [], 0
-    complete = set()
+    complete, others = set(), {}
     for owner, meta in owners.items():
         kp = key_path(p, owner)
         answer, key = key_file_read(kp)
@@ -5877,7 +5892,8 @@ def sync(p, args):
             say_unsaved(unsaved)
             return 1 if unsaved else 0
         if repos is not None:
-            st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc()}
+            asked = ((st.get("keys") or {}).get(owner.lower()) or {}).get("none_shown")
+            st.setdefault("keys", {})[owner.lower()] = {"expires": info.get("expires", ""), "seen": now_utc(), **({"none_shown": asked} if asked else {})}
         calls += n
         if repos is None:
             problems.append(f"{owner}: {why}; nothing was changed for {owner}")
@@ -5886,6 +5902,7 @@ def sync(p, args):
                     rec["problem"] = "cannot refresh: " + why
             continue
         complete.add(owner.lower())
+        others[owner.lower()] = info.get("others") or set()
         for r in repos:
             found[str(r["id"])] = (owner, key, r)
     picked, skipped = {}, []
@@ -5894,6 +5911,23 @@ def sync(p, args):
         (picked.__setitem__(gid, (owner, key, r)) if ok else skipped.append((r["full_name"], why)))
     # M257 (G6.44): the one count sync and status both give, kept as it was read here; saved with the state below
     st["github_list"] = {"at": now_utc(), "shown": len(found), "left_out": len(skipped), "owners": sorted(complete)}
+    read = set(complete)
+    for owner in sorted(owners):                    # M503: all of one owner's at once is no word that they are gone
+        low = owner.lower()
+        mine = [g for g, x in state.items() if (x.get("owner") or "").lower() == low and x.get("forge_id") and not x.get("gone_since")]
+        if low not in complete:
+            continue
+        asked = st["keys"][low].pop("none_shown", None)
+        new = {x.lower() for x in others[low]}      # the account's new name: once its key answers, what is not in that list either is gone
+        if not mine or any(g in found for g in mine) or new and new <= read or not new and (len(mine) == 1 or asked and owners[owner].get("none_ok") == asked):
+            continue
+        complete.discard(low)
+        if new and new <= {x.lower() for x in owners}:       # its key is here and its list was not read: that is said above, with its step
+            continue
+        st["keys"][low]["none_shown"] = asked or now_utc()
+        problems.append(all_gone_line(p, owner, len(mine), others[low]))
+        for g in mine:
+            state[g]["problem"] = "cannot refresh: " + problems[-1]
     if s.get("include") and not picked and found:
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "

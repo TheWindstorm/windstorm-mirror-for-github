@@ -14085,6 +14085,101 @@ class G7(unittest.TestCase):
             holds("now", out)
             self.assertEqual([quiet(mirror.main, x)[0] for x in (["status"], ["restore", "--check"])], [0, 0])
 
+    def test_G4_37_an_owner_whose_projects_all_went_at_once_is_a_problem_with_its_step(self):
+        """M503: an account got another name on GitHub. Every project of it was then called gone, every command ended 0, and nothing was
+        copied any more until a person looked."""
+        from unittest import mock
+        with World(self) as w:
+            for n in ("alpha", "beta", "gamma", "left", "out"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"f": n.encode()})
+            w.gh.add_repo("acme", "x", owner_type="Organization")                   # another owner, whose projects go on being copied
+            w.gh.commit("acme/x", {"f": b"x"})
+            w.key_set()
+            self.assertEqual(w.key_set("acme")[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            self.assertEqual(quiet(mirror.main, ["config", "exclude", "*/left", "*/out"])[0], 0)       # copied once, then left out
+
+            def gone():
+                return sorted(x["full_name"] for x in mirror.load_state(w.p)["repos"].values() if x.get("gone_since"))
+
+            w.gh.delete("someone/gamma")                                      # one of them: as it was before
+            rc, out = w.sync()
+            self.assertEqual((rc, gone(), "problem:" in out), (0, ["someone/gamma"], False), out)
+            here, held = dict(w.gh.repos), w.forge_refs("someone--alpha")
+            os.rename(os.path.join(w.gh.root, "someone"), os.path.join(w.gh.root, "someone-new"))       # the account's new name
+            w.gh.repos.clear()
+            w.gh.repos["acme/x"] = here.pop("acme/x")
+            for r in here.values():
+                r["owner"]["login"], r["full_name"] = "someone-new", "someone-new/" + r["name"]
+                w.gh.repos[r["full_name"]] = r
+            w.gh.login = "someone-new"
+            w.gh.commit("someone-new/alpha", {"b": b"new work"})
+            said = "someone: GitHub lists these projects under another name now: someone-new."
+            for args in ((), ("--from-timer",)):
+                w.gh.commit("acme/x", {"f": os.urandom(4).hex().encode()})
+                asked = len(w.gh.log)
+                rc, out = w.sync(*args)
+                self.assertEqual((rc, "problem: " + said in out, gone()), (1, True, ["someone/gamma"]), out)
+                self.assertEqual(len([x for x in w.gh.log[asked:] if "/user/repos" in str(x)]), 1, w.gh.log[asked:])
+                self.assertEqual(w.forge_refs("acme--x"), w.gh_refs("acme/x"))
+                self.assertIn(mirror.own_command(w.p, "key", "set", "someone-new"), out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, out.count(said)), (1, 2), out)              # each of the two projects, with its step
+            self.assertEqual(w.forge_refs("someone--alpha"), held)
+            st = mirror.load_state(w.p)                                       # two days of it: a session's line, and a hold, say it too
+            for r in (x for x in st["repos"].values() if x["full_name"] in ("someone/alpha", "someone/beta")):
+                r.update(last_good=mirror.stamp_of(time.time() - 2 * 86400), unchanged_at="")
+            self.assertIn("2 of your copies are not refreshed", "; ".join(mirror.wrong_for_a_day(w.p, st, time.time())))
+            if hasattr(mirror, "holds_now"):
+                self.assertEqual(mirror.holds_now(w.p, st, False, time.time())["copies"][0], 2)
+            self.assertEqual(w.key_set("someone-new")[0], 0)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            self.assertEqual(w.forge_refs("someone-new--alpha"), w.gh_refs("someone-new/alpha"))
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            # the two left out bear the old name still; they go on GitHub: gone, as any other, and no step is asked for that was taken
+            for how in ("the new name's list is not read", "a sync before this cure asked for it", "0.1.4 left the state so"):
+                st = mirror.load_state(w.p)
+                for x in (x for x in st["repos"].values() if x["full_name"] in ("someone/left", "someone/out")):
+                    self.assertEqual(x["owner"], "someone")
+                    x.update(gone_since="", problem="cannot refresh: GitHub lists these projects under another name now" if "asked" in how else "")
+                st["keys"]["someone"].pop("none_shown", None)
+                if "asked" in how:
+                    st["keys"]["someone"]["none_shown"] = mirror.now_utc()
+                mirror.save_state(w.p, st)
+                for n in ("left", "out"):
+                    if f"someone-new/{n}" in w.gh.repos:
+                        w.gh.delete("someone-new/" + n)
+                if how == "the new name's list is not read":
+                    listed = mirror.list_owner
+                    with mock.patch.object(mirror, "list_owner", lambda owner, *a: (None, "it could not be read", 1) if owner == "someone-new" else listed(owner, *a)):
+                        rc, out = w.sync()
+                    self.assertEqual((rc, "another name" in out, "someone-new: it could not be read" in out, gone()), (1, False, True, ["someone/gamma"]), out)
+                    continue
+                for _ in range(2):
+                    rc, out = w.sync()
+                    self.assertEqual((rc, "problem:" in out, gone()), (0, False, ["someone/gamma", "someone/left", "someone/out"]), out)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, "note: someone/left: " + mirror.GONE_WORDS in out), (0, True), out)
+                self.assertTrue(w.forge_refs("someone--left"))
+            was = ["someone/gamma", "someone/left", "someone/out"]
+            # none shown and no other name: a problem too, until the person's word on it
+            for n in ("alpha", "beta"):
+                w.gh.delete("someone-new/" + n)
+            said = "problem: someone-new: GitHub's list for this key shows none of the 2 projects copied from it"
+            for _ in range(2):
+                rc, out = w.sync()
+                self.assertEqual((rc, said in out, gone()), (1, True, was), out)
+            self.assertIn("once more; the next sync then calls them gone and keeps their copies", out)
+            self.assertEqual(w.key_set("someone-new")[0], 0)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out, gone()), (0, False, ["someone-new/alpha", "someone-new/beta", *was]), out)
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            self.assertTrue(w.forge_refs("someone-new--alpha"))
+
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
             self.world_with_copies(w, lfs=True)
