@@ -14275,6 +14275,212 @@ class G7(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/" + n])
                 self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, lines), out)
 
+    def test_G7_41_restore_gives_the_project_that_is_there_and_an_older_one_by_its_own_name(self):
+        """M501: a project was deleted on GitHub and made anew under the same name. restore --to with that name gave the older one, and
+        the newer one could not be had by any name."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"the first one"})
+            old = w.gh_refs("someone/alpha")
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            number = w.gh.repos["someone/alpha"]["id"]
+            w.gh.delete("someone/alpha")
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"the second one"})
+            new = w.gh_refs("someone/alpha")
+            self.assertNotEqual(old, new)
+            self.assertEqual(w.sync()[0], 0)
+            aside = f"someone--alpha--was-{number}"
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, f"; its copy is kept under the name {aside}" in out), (0, True), out)
+            root = tempfile.mkdtemp(prefix="wsm-home-")
+            TEMPS.append(root)
+            for n, (name, refs) in enumerate((("someone/alpha", new), ("someone--alpha", new), (aside, old), (aside.upper(), old))):
+                home = bare_home(root, f"home{n}")
+                rc, out = quiet(mirror.main, ["restore", "--to", home, name])
+                self.assertEqual((rc, git_all_refs(home)), (0, refs), (name, out))
+                rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", name])
+                line = next(x for x in out.splitlines() if x.startswith("  git "))
+                self.assertIn(f"/{(aside if refs == old else 'someone--alpha')}.git push ", line)
+            w.gh.delete("someone/alpha")                      # both gone now: the name means the one that went last
+            self.assertEqual(w.sync()[0], 0)
+            home = bare_home(root, "last")
+            self.assertEqual((quiet(mirror.main, ["restore", "--to", home, "someone/alpha"])[0], git_all_refs(home)), (0, new))
+            self.assertEqual(quiet(mirror.main, ["restore", "--to", bare_home(root, "none"), "someone--alpha--was-1"])[0], 2)
+            # made anew once more, and its first copy fails: the older one is not sent in its place, on neither road
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"the third one"})
+            bare = os.path.join(w.gh.root, "someone", "alpha.git")
+            os.rename(bare, bare + ".away")
+            self.assertEqual(w.sync()[0], 1)
+            home = bare_home(root, "third")
+            for to in (home, "https://github.com/someone/new.git"):
+                rc, out = quiet(mirror.main, ["restore", "--to", to, "someone/alpha"])
+                self.assertEqual((rc, git_all_refs(home)), (2, {}), out)
+                self.assertIn("Nothing was sent. The project that has the name someone/alpha on GitHub now has no copy yet", out)
+                self.assertNotIn("  git ", out)
+            self.assertIn(": run sync, which makes it if your lists do not leave it out. In your forge, the copies of projects with that name: ", out)
+            lies = re.search(r"with that name: (\S+), " + re.escape(aside) + r"\. To have one", out).group(1)
+            self.assertEqual((quiet(mirror.main, ["restore", "--to", home, lies])[0], git_all_refs(home)), (0, new))
+            os.rename(bare + ".away", bare)
+            # the record is lost, the copy is there: the line for GitHub says that it goes by the name alone
+            kept = dict(mirror.load_state(w.p))             # a plain dict: written whole, not only what a run changed
+            mirror.save_state(w.p, {**kept, "repos": {}})
+            rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/alpha"])
+            self.assertEqual((rc, "No project someone/alpha is on record here. What follows sends the copy that lies in your forge under "
+                              "the name someone--alpha: look what is in it" in out, "/someone--alpha.git push " in out), (2, True, True), out)
+            mirror.save_state(w.p, kept)
+            # a forge that does not answer: said, for a name without a slash too
+            w.home.forge_follows = False
+            stop_forge(w.home)
+            for name in ("someone/alpha", "someone--alpha"):
+                rc, out = quiet(mirror.main, ["restore", "--to", bare_home(root, "off-" + name[7:9].strip("/-")), name])
+                self.assertEqual((rc, "Nothing was pushed" in out), (1, True), out)
+
+    def test_G7_41_a_name_that_another_project_took_by_a_rename_gives_that_project(self):
+        """M501: alpha got another name on GitHub and a new project took alpha; beta was deleted and gamma got the name beta. After the sync
+        each name gives the project that has it now, by both roads."""
+        with World(self) as w:
+            for n in ("alpha", "beta", "gamma"):
+                w.gh.add_repo("someone", n)
+                w.gh.commit(f"someone/{n}", {"a": f"the first {n}".encode()})
+            was = {n: w.gh_refs(f"someone/{n}") for n in ("alpha", "beta", "gamma")}
+            number = w.gh.repos["someone/beta"]["id"]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            w.gh.rename("someone/alpha", "delta")
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"another alpha"})
+            w.gh.delete("someone/beta")
+            w.gh.rename("someone/gamma", "beta")
+            self.assertEqual(w.sync()[0], 0)
+            root = tempfile.mkdtemp(prefix="wsm-home-")
+            TEMPS.append(root)
+            for name, refs in (("someone/alpha", w.gh_refs("someone/alpha")), ("someone/delta", was["alpha"]),
+                               ("someone/beta", was["gamma"]), (f"someone--beta--was-{number}", was["beta"])):
+                home = bare_home(root, name.replace("/", "--"))
+                rc, out = quiet(mirror.main, ["restore", "--to", home, name])
+                self.assertEqual((rc, git_all_refs(home)), (0, refs), (name, out))
+                rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", name])
+                self.assertIn(f"/{name.replace('/', '--')}.git push ", next(x for x in out.splitlines() if x.startswith("  git ")))
+            w.gh.rename("someone/beta", "epsilon")          # and on: nobody has the name beta now; the deleted one had it last
+            self.assertEqual(w.sync()[0], 0)
+            home = bare_home(root, "last-beta")
+            self.assertEqual((quiet(mirror.main, ["restore", "--to", home, "someone/beta"])[0], git_all_refs(home)), (0, was["beta"]))
+            rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/beta"])
+            self.assertIn(f"/someone--beta--was-{number}.git push ", next((x for x in out.splitlines() if x.startswith("  git ")), out))
+
+    def test_G7_41_a_name_whose_project_is_not_copied_or_not_known_sends_nothing(self):
+        """M501, found by reviewers of the cure: two projects had one name, and the last sync did not come to its end. World a: deleted, made
+        anew, and the sync stops at the new one's first copy. World b: another project took the name of a deleted one, was copied, and the sync
+        stops at the project after it. World c: as b, then both are gone in one sync, by a clock that moves while it runs. World d: the
+        project got a name on GitHub that the include list leaves out, a new one has the old name, and its first copy fails. World e: as a,
+        and the sync stops at a project before the new one, so that nothing but GitHub's list knows of it."""
+        from unittest import mock
+        real = mirror.copy_one
+
+        def stops_at(gid):
+            def one(p, forge, key, rec, r, *rest, **more):
+                if str(r["id"]) == str(gid):
+                    raise mirror.HardStop("the forge refused the copy (planted)")
+                return real(p, forge, key, rec, r, *rest, **more)
+            return mock.patch.object(mirror, "copy_one", one)
+
+        def moves():
+            ticks = []
+
+            def later():
+                ticks.append(1)
+                return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + len(ticks)))
+            return mock.patch.object(mirror, "now_utc", later)
+
+        for world in "abcde":
+            with self.subTest(world=world), World(self) as w:
+                for n in ("gamma", "omega", "zeta"):
+                    w.gh.add_repo("someone", n)
+                    w.gh.commit(f"someone/{n}", {"a": f"the first {n}".encode()})
+                old, number = w.gh_refs("someone/omega"), w.gh.repos["someone/omega"]["id"]
+                w.key_set()
+                self.assertEqual(quiet(mirror.main, ["config", "include", "someone/gamma", "someone/omega", "someone/zeta"])[0], 0)
+                self.assertEqual(w.first_sync()[0], 0)
+                if world == "d":
+                    w.gh.rename("someone/omega", "elsewhere")
+                else:
+                    w.gh.delete("someone/omega")
+                time.sleep(1.1)                    # pushed_at has whole seconds
+                if world in "ade":
+                    w.gh.add_repo("someone", "omega")
+                    w.gh.commit("someone/omega", {"a": b"another omega"})
+                else:
+                    w.gh.rename("someone/gamma", "omega")
+                stop = {"a": "someone/omega", "e": "someone/gamma"}.get(world, "someone/zeta")
+                if stop != "someone/omega":
+                    w.gh.commit(stop, {"b": b"more"})
+                    w.gh.touch(stop)
+                new = w.gh_refs("someone/omega")
+                self.assertNotEqual(old, new)
+                bare = os.path.join(w.gh.root, "someone", "omega.git")
+                if world == "d":
+                    os.rename(bare, bare + ".away")
+                    self.assertEqual(w.sync()[0], 1)
+                    os.rename(bare + ".away", bare)
+                else:
+                    with stops_at(w.gh.repos[stop]["id"]):
+                        self.assertEqual(w.sync()[0], 1)
+                if world == "c":
+                    w.gh.delete("someone/omega")
+                    with moves():
+                        self.assertEqual(w.sync()[0], 0)
+                both = [r.get("gone_since") or "" for r in mirror.load_state(w.p)["repos"].values() if r["full_name"] == "someone/omega"]
+                self.assertEqual((len(both), any(both)), (1 if world == "e" else 2, world == "c"), both)          # the world is there
+                root = tempfile.mkdtemp(prefix="wsm-home-")
+                TEMPS.append(root)
+
+                def asked(name="someone/omega"):
+                    home = bare_home(root, f"home{len(os.listdir(root))}")
+                    rc, out = quiet(mirror.main, ["restore", "--to", home, name])
+                    return rc, git_all_refs(home), out
+
+                def nothing_is_sent(says, copies):
+                    rc, refs, out = asked()
+                    rc2, out2 = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/omega"])
+                    self.assertEqual((rc, refs, rc2, "  git " in out2), (2, {}, 2, False), out + out2)
+                    for x in (out, out2):
+                        self.assertIn(f"Nothing was sent. {says}", x)
+                    lie = re.search(r"with that name: (.*)\. To have one", out).group(1).split(", ")
+                    sent = [asked(name)[:2] for name in lie]             # the way out that the stop prints, typed
+                    self.assertEqual(sorted(sent, key=str), sorted(((0, refs) for refs in copies), key=str), out)
+
+                no_copy = "The project that has the name someone/omega on GitHub now has no copy yet"
+                not_known = "More than one project is on record here under the name someone/omega"
+                if world == "c":
+                    nothing_is_sent(not_known, [old, new])
+                    continue
+                if world == "b":
+                    self.assertEqual(asked()[:2], (0, new))
+                else:
+                    nothing_is_sent(no_copy, [old])
+                if world == "e":                    # the next sync cannot read GitHub's list, and the one after it is shown an empty one:
+                    w.gh.fail_page = ("/user/repos", 1)              # whose the name is stays known from the last list that said it
+                    self.assertEqual(w.sync()[0], 1)
+                    w.gh.fail_page = None
+                    nothing_is_sent(no_copy, [old])
+                    there = dict(w.gh.repos)
+                    w.gh.repos.clear()
+                    self.assertEqual(w.sync()[0], 1)
+                    w.gh.repos.update(there)
+                    nothing_is_sent(no_copy, [old])
+                if world != "e":                    # the record of a version that did not keep the names: the two records alone
+                    kept = dict(mirror.load_state(w.p))
+                    mirror.save_state(w.p, {**kept, "github_list": {k: v for k, v in kept["github_list"].items() if k != "names"}})
+                    nothing_is_sent(not_known, [old, new] if world == "b" else [old])
+                    mirror.save_state(w.p, kept)
+                    self.assertEqual("names" in mirror.load_state(w.p)["github_list"], True)
+                self.assertEqual(w.sync()[0], 0)                     # and the other way out: a sync that ends
+                for name, refs in (("someone/omega", new), (f"someone--omega--was-{number}", old)):
+                    self.assertEqual(asked(name)[:2], (0, refs), name)
+
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
             self.world_with_copies(w, lfs=True)

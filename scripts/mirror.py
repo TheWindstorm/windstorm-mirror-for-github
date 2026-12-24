@@ -329,7 +329,8 @@ def state_wrong(st):
     v = st.get("github_list")                       # M257: the count sync kept, which status reads
     if v is not None and not (isinstance(v, dict) and isinstance(v.get("owners"), list) and
                               all(isinstance(x, str) for x in v["owners"]) and
-                              all(isinstance(v.get(k), int) for k in ("shown", "left_out"))):
+                              all(isinstance(v.get(k), int) for k in ("shown", "left_out")) and
+                              isinstance(v.get("names", {}), dict) and all(isinstance(x, str) for x in v.get("names", {}).values())):
         return "'github_list' entry"
     return None
 
@@ -5930,6 +5931,7 @@ def sync(p, args):
         ok, why = chosen(r["full_name"], s)
         (picked.__setitem__(gid, (owner, key, r)) if ok else skipped.append((r["full_name"], why)))
     # M257 (G6.44): the one count sync and status both give, kept as it was read here; saved with the state below
+    names = (st.get("github_list") or {}).get("names") or {}
     st["github_list"] = {"at": now_utc(), "shown": len(found), "left_out": len(skipped), "owners": sorted(complete)}
     read = set(complete)
     for owner in sorted(owners):                    # M503: all of one owner's at once is no word that they are gone
@@ -5948,6 +5950,9 @@ def sync(p, args):
         problems.append(all_gone_line(p, owner, len(mine), others[low]))
         for g in mine:
             state[g]["problem"] = "cannot refresh: " + problems[-1]
+    # M501: whose each name is, by this list; for an owner whose list was not read now, or showed none at all, as the last one had it
+    st["github_list"]["names"] = {**{n: g for n, g in names.items() if n.split("/")[0] not in complete},
+                                  **{r["full_name"].lower(): gid for gid, (_, _, r) in found.items()}}
     if s.get("include") and not picked and found:
         say("The include list matches no repository GitHub shows; the sync stops rather than copy everything. Check "
             "the names (owner/name, as GitHub shows them) with config include, or clear the list with config "
@@ -6071,9 +6076,10 @@ def sync(p, args):
         else:
             done += 1
         save_state(p, st)
+    gone = now_utc()                         # M501: one time for all that this sync finds gone, so that none of them reads as the later one
     for gid, rec in state.items():
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
-            rec["gone_since"] = now_utc()
+            rec["gone_since"] = gone
             report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
     st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
@@ -7784,7 +7790,12 @@ def cmd_status(args):
     for gid, rec in sorted((st.get("repos") or {}).items(), key=lambda x: (x[1].get("full_name") or "").lower()):
         name = rec.get("full_name") or gid
         if rec.get("gone_since"):
-            notes.append(f"note: {name}: {GONE_WORDS} since {rec['gone_since']}; its copy is kept")
+            under = ""
+            with contextlib.suppress(CouldNotRead):         # M501: another project has that name now, so its copy lies under another
+                cur = forge.by_id(rec["forge_id"]) if up and rec.get("forge_id") else None
+                if cur and cur["name"].lower() != copy_name(name).lower():
+                    under = f" under the name {shown_as_is(cur['name'])}"
+            notes.append(f"note: {name}: {GONE_WORDS} since {rec['gone_since']}; its copy is kept{under}")
             continue
         if not chosen(name, s)[0]:                  # M391: left out after it was copied: by your own word, no problem
             left += 1
@@ -8124,6 +8135,34 @@ def last_seen_list(rec):
     return rec.get("seen_refs") or rec.get("refs") or {}
 
 
+def copy_asked_for(st, forge, typed):
+    """M501 (G7.41): the record of the project `typed` names and None; or, where nothing may be sent for that name, the names its projects'
+    copies lie under in the forge, beside the record that has no copy yet, or beside None where nothing says which project is meant. A project
+    deleted on GitHub and made anew leaves two records with one name: the name means the one GitHub's list gave it to at the last sync, also
+    one that stopped part way; with none there, the one that went last."""
+    repos = st.get("repos") or {}
+    recs = list(repos.values())
+    if "/" not in typed:
+        with contextlib.suppress(CouldNotRead):     # a forge that does not answer is said by restore_to
+            under = forge.by_name(typed)
+            if under:
+                return next((r for r in recs if r.get("forge_id") == under["id"]), None), None
+        return next((r for r in recs if (r.get("forge_name") or "").lower() == typed.lower()), None), None
+    named = sorted((r for r in recs if (r.get("full_name") or "").lower() == typed.lower()),
+                   key=lambda r: r.get("gone_since") or "9999", reverse=True)
+    has = ((st.get("github_list") or {}).get("names") or {}).get(typed.lower())
+    if has:
+        now = repos.get(has) or {}
+        named = [now] + [r for r in named if r is not now]
+    if not named:
+        return None, None
+    one = has or len(named) == 1 or (named[0].get("gone_since") or "") != (named[1].get("gone_since") or "")
+    if one and (named[0].get("forge_id") or not any(r.get("forge_id") for r in named)):
+        return named[0] or None, None
+    copies = [forge.by_id(r["forge_id"]) for r in named if r.get("forge_id")]
+    return named[0] if one else None, [c["name"] for c in copies if c]
+
+
 def restore_to(p, st, forge, url, repository):
     """G7.3: one copy, every branch and tag, into a new home the person names; never GitHub (INV1)."""
     if not repository:
@@ -8134,6 +8173,24 @@ def restore_to(p, st, forge, url, repository):
     # that this tool does not print as it is. The restore itself uses them as they are.
     to, who = shown_as_is(url), shown_as_is(repository)
     note = "" if shows_as_is(url) and shows_as_is(repository) else f" ({SHOWN_CHANGED})"
+    try:
+        rec, lie = copy_asked_for(st, forge, repository)
+        cur = forge.by_id(rec["forge_id"]) if rec and rec.get("forge_id") else None
+    except CouldNotRead as e:
+        say(f"The copy of {who}{note} could not be read: {e}. Nothing was pushed; try again when the forge answers.")
+        return 1
+    if lie is not None:
+        names = ", ".join(shown_as_is(x) for x in lie)
+        say("Nothing was sent. "
+            + (f"More than one project is on record here under the name {who}{note}, and which of them is meant is not known. "
+               "If the last sync did not end, run sync, then ask again" if rec is None else
+               f"The project that last had the name {who}{note} on GitHub was never copied" if rec.get("gone_since") else
+               f"The project that has the name {who}{note} on GitHub now has no copy yet: run sync, which makes it if your lists do "
+               "not leave it out") + "."
+            + (f" In your forge, the copies of projects with that name: {names}. To have one of them, give restore --to its name there." if names else ""))
+        return 2
+    # the line for GitHub names the copy where it lies now: another project's can lie under this name since
+    stem = cur["name"] if cur else copy_name(repository) if "/" in repository and not rec else ""
     low = url.lower()
     host = (urllib.parse.urlsplit(url).hostname or re.sub(r"^[^@]*@([^:/]+).*$", r"\1", url)).lower()
     if any(h == host or host.endswith("." + h) for h in github_hosts()) or "github.com" in low:
@@ -8147,7 +8204,7 @@ def restore_to(p, st, forge, url, repository):
         # The line pushes branches and tags by name, never --mirror and never with a plus (the maintainer's ruling,
         # 2026-11-27): --mirror would take away every name of a repository that holds names the copy lacks and write
         # over the rest; this form takes nothing away, and git refuses each name it cannot only move forward.
-        folder = forge_folder(p, forge, copy_name(repository)) if "/" in repository else ""
+        folder = forge_folder(p, forge, stem) if stem else ""
         if not folder or not shows_as_is(folder):
             say("This skill never writes to GitHub, so it will not restore there. "
                 + ("The copy's own folder in your forge could not be found" if not folder else
@@ -8155,6 +8212,9 @@ def restore_to(p, st, forge, url, repository):
                 + ", so no line is given to put it back there yourself. Run status to see the copies the forge holds, "
                   "and name one of them as owner/name.")
             return 2
+        if not cur:                                 # the record can be lost with the disk's state file, and the copy still be there
+            say(f"No project {who}{note} is on record here. What follows sends the copy that lies in your forge under the name {stem}: "
+                "look what is in it before you send it.")
         large = uses_lfs(folder)
         if large is not False:                      # M450 (G7.25): Gitea keeps large files apart from the copy's folder
             here = "put-back.git"
@@ -8169,8 +8229,8 @@ def restore_to(p, st, forge, url, repository):
                   "the project back on GitHub yourself, make a new, empty repository there (made with no README or licence file in "
                   "it). Then run these four lines in a terminal, one after the other, each only when the one before it went well, "
                   "in a folder with room for the whole project and with git lfs installed:")
-            say(f"  git clone --mirror {forge.base}/{forge.user}/{copy_name(repository)}.git {here}")
-            say(f"  git --git-dir {here} -c lfs.url={forge.base}/{forge.user}/{copy_name(repository)}.git/info/lfs lfs fetch --all origin")
+            say(f"  git clone --mirror {forge.base}/{forge.user}/{stem}.git {here}")
+            say(f"  git --git-dir {here} -c lfs.url={forge.base}/{forge.user}/{stem}.git/info/lfs lfs fetch --all origin")
             say(f"  git --git-dir {here} -c lfs.url={large_at} -c lfs.pushurl={large_at} lfs push --all {shlex.quote(url)}")
             say(f"  git --git-dir {here} push {shlex.quote(url)} {spec}")
             say("The first two ask for your own login to your forge, the last two for your own login to GitHub. They send every "
@@ -8188,14 +8248,6 @@ def restore_to(p, st, forge, url, repository):
             "copy. Where that repository already holds a name of the copy's, git refuses that name and says so, "
             "unless the change only moves a branch forward; nothing there is taken away.")
         return 2
-    rec = next((r for r in (st.get("repos") or {}).values()
-                if (r.get("full_name") or "").lower() == repository.lower()
-                or (r.get("forge_name") or "").lower() == repository.lower()), None)
-    try:
-        cur = forge.by_id(rec["forge_id"]) if rec and rec.get("forge_id") else None
-    except CouldNotRead as e:
-        say(f"The copy of {who}{note} could not be read: {e}. Nothing was pushed; try again when the forge answers.")
-        return 1
     if not cur:
         say(f"There is no copy of {who}{note} in the forge. Run status to see the copies it holds, and name one "
             "of them as owner/name.")
