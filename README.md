@@ -488,7 +488,8 @@ says it cannot open the file, and nothing is changed. The copy you ran setup fro
 a Mac, from the folder you downloaded the skill into: `python3 -I scripts/mirror.py uninstall`), and it changes
 nothing more.
 `uninstall --delete-copies`, run in a terminal window of your own, deletes that folder too, but only
-after you type how many copies it holds. Every copy goes, with everything inside it, and the forge's own database with
+after you type how many copies it holds. Where the mirror's record of its copies (`state.json`) or the forge's database
+is not there or cannot be read, as with a disk that is not connected, it changes nothing and says which. Every copy goes, with everything inside it, and the forge's own database with
 whatever was written in the forge, such as issues and notes, and what you added to a copy in the forge yourself. While a
 project you made in the forge is in there, or a file put there by hand, this command changes nothing and names it: move
 it out of that folder first. To open a project's folder, clone it with git into a new folder, and check that your files
