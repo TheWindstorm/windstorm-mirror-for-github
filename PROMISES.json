@@ -5457,6 +5457,22 @@
    "stand_in": "GitHub and the service manager; the forge, its accounts, the copies and the folders are real",
    "seen": "2026-12-23, in the dress of a guest kit on Linux (GitHub and the service manager as stand-ins, the real Gitea; log sha256 92966a7a63801ff3), with the code of 427a35ac3169f8eb884f882e9cbd151030d6b3d7: uninstall of a second mirror, in a shell that could not reach systemd, changed nothing and printed a line to run again that named no folder. Typed in a terminal without WSM_HOME, it took the first mirror, the one in the usual folder, off that computer, with its service files and its GitHub key; its copies stayed. With the code of 0.1.3 and of 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652), the same evening, in a namespace of its own with GitHub a stand-in and the real Gitea (logs sha256 4560b6813ae0da44 and d41d6d7840e4b3bd): both mirrors taken off with uninstall, their copies kept; the line that uninstall of the second one printed for deleting its copies, typed without WSM_HOME, asked for the number of the first one's copies, named its folder, and deleted all 3; with one mirror's services on, it stopped and changed nothing. Kind: LOSES. Not seen on a person's computer.",
    "promise": "Where WSM_HOME is set, each line uninstall prints for later or for the person's own window sets it itself, so that in any terminal the line means the same folder."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "moved_why": "",
+   "id": "M533",
+   "codon": "G3.36",
+   "test": "test_G3_36_on_a_mac_the_timers_sync_finds_git_lfs_where_its_own_installer_puts_it",
+   "stand_in": "GitHub, the service manager, the system's name and the folders a Mac's launchd gives; the forge, Git LFS and the copy are real",
+   "seen": "2026-12-24, read in the code of 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and looked at in part on a Mac (Intel, macOS 13.7.8): a job that launchd started there had only /usr/bin, /bin, /usr/sbin and /sbin to look in (log sha256 d8d5a306073b3411). git lfs's own installer puts it in /usr/local/bin, Homebrew on Apple silicon in /opt/homebrew/bin. So the timer's sync copied projects without their large files on a Mac that has git lfs, and said that git lfs was not installed; a sync typed in a terminal brought them. Then seen whole, 2026-12-24, on the same kind of Mac (Intel, macOS 13.7.8), in a job that launchd started, with git lfs's own program laid in /usr/local/bin for the time of the look (log sha256 f7d7959095ba88da): before the cure the sync left the one large file out and said that git lfs was not installed; with the cure the same sync put it into the copy, byte for byte; with no git lfs on that Mac the cured tool says that it was not found. The forge, git, git lfs and launchd were real, GitHub was a stand-in. Not seen: git lfs put there by its own installer or by Homebrew, a Mac with Apple silicon, a person logged in at the Mac's screen, the real GitHub. Kind: FALSE.",
+   "promise": "On a Mac the timer's sync finds git lfs where its own installer or Homebrew puts it, so large files go into the copy without a sync typed by hand. The two folders come after all the others, so git stays the one it was. Where git lfs is not found, the tool says that it was not found, on every system."
   }
  ],
  "declined": []

@@ -2639,6 +2639,20 @@ SERVICE_PATHS = {"linux": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
                  "darwin": "/usr/bin:/bin:/usr/sbin:/sbin"}
 
 
+# M533 (G3.36): where git lfs's own installer and Homebrew put it on a Mac; launchd's folders hold neither
+MAC_LAST_FOLDERS = ("/usr/local/bin", "/opt/homebrew/bin")
+
+
+def look_in_the_macs_folders_too():
+    """M533 (G3.36): a job launchd starts, as the timer's sync is, looks in launchd's four folders only, so it copied projects
+    without their large files on a Mac that has git lfs. On a Mac the two others come after all the folders already there, for
+    this process and what it starts: git stays the one it was."""
+    if system()[0] != "darwin":
+        return
+    here = (os.environ.get("PATH") or os.defpath).split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(here + [d for d in MAC_LAST_FOLDERS if d not in here])
+
+
 def service_path():
     """G1.8: the PATH the forge's service and the sync timer run with: on Linux the person's own service
     manager's (read-only), on a Mac launchd's own for a launch agent."""
@@ -2711,7 +2725,7 @@ def git_missing_sentence():
             f"then run setup again{setup_with()}.")
 
 
-LFS_NOT_IN_COPY = ("its large files are NOT in the copy, because git lfs was not installed when it was copied; "
+LFS_NOT_IN_COPY = ("its large files are NOT in the copy, because git lfs was not found when it was copied; "
                    "install git lfs, and the next sync copies them")
 LFS_UNREAD = ("whether it keeps files with Git LFS could not be read from its .gitattributes, so its copy was not "
               "refreshed; the next sync tries again")
@@ -2762,7 +2776,7 @@ UNFORESEEN = ("the tool met something in this project it was not built for, so i
 
 
 def lfs_missing():
-    return ("git lfs is not installed here, so projects with large files are copied without them until it is "
+    return ("git lfs was not found here, so projects with large files are copied without them until it is "
             f"({install_words('git-lfs')}; setup and sync find it by themselves once it is installed).")
 
 
@@ -3229,6 +3243,7 @@ OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 PERSON_SETTINGS = ("WSM_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME")     # named in the README; said when they move a folder
 HOST_FACTS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",           # bus_floor: whether each is set, never its value
               "SUDO_UID",                                              # root_door (M177): the number sudo came from
+              "PATH",                                                  # M533: the folders programs are looked for in
               "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED")  # nobody_there (M272): whether a person reads it
 OWN_MARKERS = ()                                                       # none
 TEST_SETTINGS = ("WSM_GITHUB_API", "WSM_GITHUB_GIT", "WSM_PAGE_SIZE", "WSM_GITEA_BASE")
@@ -8028,7 +8043,7 @@ def clone_copy(forge, name, into):
         return "the copy could not be cloned from the forge: " + last_line(out.stderr)
     if uses_lfs(into):
         if not has_git_lfs():
-            return "it holds large files, and git lfs is not installed here to check them"
+            return "it holds large files, and git lfs was not found here to check them"
         out = forge_lfs(forge, into, name, "fetch", "--all", "origin", env=ONLY_THIS_COMPUTER)
         if out.returncode != 0:
             return "its large files could not be fetched from the forge: " + last_line(out.stderr)
@@ -11092,6 +11107,7 @@ def main(argv=None):
             "then, run it on Linux or a Mac.")
         return 3
     take_what_comes_in()            # G6.38 (M222), before any command reads what the person types or pipes in
+    look_in_the_macs_folders_too()  # G3.36 (M533), before any command starts a program
     # Rule 28: whatever umask it was started with (000 in some containers and job runners), nothing the tool or the
     # forge it starts makes can be written by other accounts; the person's own read bits are left as they are.
     os.umask(os.umask(0o022) | 0o022)

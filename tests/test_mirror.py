@@ -2823,7 +2823,7 @@ class G1(unittest.TestCase):
                 rc, out = h.setup("--dry-run")
             finally:
                 mirror.has_git_lfs = lfs
-            self.assertIn("git lfs is not installed here", out)
+            self.assertIn("git lfs was not found here", out)
 
         # Every install command the tool names was run exactly as printed on a fresh system: it is in the plan's table.
         # (Seen: the plain apt lines fail on fresh Ubuntu and Debian images; brew failed on an older Mac.)
@@ -5767,6 +5767,69 @@ class G3(unittest.TestCase):
             self.assertEqual(w.sync("--from-timer")[0], 0)
             self.assertNotIn("none_chosen", mirror.load_state(w.p))
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
+
+    def test_G3_36_on_a_mac_the_timers_sync_finds_git_lfs_where_its_own_installer_puts_it(self):
+        """M533: launchd gives the timer's sync four folders to look in, and git lfs lies in none of them, so that sync made the
+        copy without its large files and said git lfs was not installed. The tool looks in the two others last, on a Mac only."""
+        if not mirror.has_git_lfs():
+            if os.environ.get("WSM_REQUIRE_GITEA"):
+                raise AssertionError("git lfs is needed for this test in CI")
+            raise unittest.SkipTest("no git lfs here")
+        saved_path = os.environ["PATH"]
+        saved_folders = getattr(mirror, "MAC_LAST_FOLDERS", None)
+        few, own = tempfile.mkdtemp(prefix="wsm-few-"), tempfile.mkdtemp(prefix="wsm-lfs-")
+        TEMPS.extend((few, own))
+        for d in saved_path.split(os.pathsep):              # launchd's folders: every program this computer has, without git lfs
+            for n in os.listdir(d) if os.path.isdir(d) else []:
+                if n != "git-lfs" and not os.path.lexists(os.path.join(few, n)):
+                    os.symlink(os.path.join(d, n), os.path.join(few, n))
+        os.symlink(shutil.which("git-lfs"), os.path.join(own, "git-lfs"))
+        data = os.urandom(200_000)
+        try:
+            with World(self) as w:
+                w.gh.add_repo("someone", "big")
+                w.gh.commit("someone/big", {".gitattributes": b"*.bin filter=lfs diff=lfs merge=lfs -text\n",
+                                            "blob.bin": w.gh.lfs_file(data)})
+                w.key_set()
+                mirror.MAC_LAST_FOLDERS = (own,)
+                os.environ["PATH"] = few
+                self.assertFalse(mirror.has_git_lfs(), "the control: git lfs is found without the two folders")
+                self.assertEqual(quiet(mirror.main, ["sync", "--announce"])[0], 0)
+                self.assertFalse(mirror.has_git_lfs(), "this computer is no Mac, and a folder was added")
+                with stood_in_system(("darwin", "x86_64")):
+                    rc, out = w.first_sync()
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("large files", out)
+                req = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/repos/mirror/someone--big/media/blob.bin",
+                                             headers={"Authorization": f"token {fread(w.p['mirror_key']).strip()}"})
+                self.assertEqual(urllib.request.urlopen(req, timeout=10).read(), data)
+        finally:
+            os.environ["PATH"] = saved_path
+            if saved_folders is None:
+                del mirror.MAC_LAST_FOLDERS
+            else:
+                mirror.MAC_LAST_FOLDERS = saved_folders
+
+    def test_G3_36_the_two_folders_come_last_and_once_and_on_a_mac_only(self):
+        """M533: launchd's own folders stay first, so git stays the one it was; a folder that is there already is not named twice."""
+        saved_path, saved_system = os.environ["PATH"], mirror.system
+        four, two = mirror.SERVICE_PATHS["darwin"], "/usr/local/bin:/opt/homebrew/bin"
+        cases = (("darwin", four, four + ":" + two), ("darwin", four + ":" + two, four + ":" + two),
+                 ("darwin", "/opt/homebrew/bin:" + four, "/opt/homebrew/bin:" + four + ":/usr/local/bin"),
+                 ("darwin", None, os.defpath + ":" + two), ("darwin", "", os.defpath + ":" + two),
+                 ("linux", four, four), ("linux", None, None))
+        try:
+            for kind, was, then in cases:
+                with self.subTest(system=kind, path=was):
+                    mirror.system = lambda kind=kind: (kind, "arm64")
+                    os.environ.pop("PATH", None)
+                    if was is not None:
+                        os.environ["PATH"] = was
+                    mirror.look_in_the_macs_folders_too()
+                    mirror.look_in_the_macs_folders_too()
+                    self.assertEqual(os.environ.get("PATH"), then)
+        finally:
+            os.environ["PATH"], mirror.system = saved_path, saved_system
 
     def test_G3_5_what_is_left_out_is_chosen_and_listed(self):
         with World(self) as w:
