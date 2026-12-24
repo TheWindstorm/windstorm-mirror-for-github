@@ -14180,6 +14180,59 @@ class G7(unittest.TestCase):
             self.assertEqual((rc, "problem:" in out), (0, False), out)
             self.assertTrue(w.forge_refs("someone-new--alpha"))
 
+    def test_G7_40_large_files_named_in_a_folder_or_in_older_commits_are_copied_and_given_back(self):
+        """M499: whether a project has large files was read from the top .gitattributes of each tip alone. One in a folder, or in older
+        commits, was no large file to restore --to, to the printed way back to GitHub, or to a computer without Git LFS."""
+        from unittest import mock
+        import base64, hashlib
+        if not mirror.has_git_lfs():
+            raise unittest.SkipTest("no git lfs here")
+        with World(self) as w:
+            line, files = b"*.bin filter=lfs diff=lfs merge=lfs -text\n", [os.urandom(100_000 + n) for n in range(2)]
+            for n in ("folder", "older", "none"):
+                w.gh.add_repo("someone", n)
+            w.gh.commit("someone/folder", {"art/.gitattributes": line, "art/big.bin": w.gh.lfs_file(files[0])})
+            w.gh.commit("someone/older", {".gitattributes": line, "big.bin": w.gh.lfs_file(files[1])})
+            w.gh.commit("someone/older", {".gitattributes": b"*.txt text\n", "big.bin": b"small now"})
+            w.gh.commit("someone/none", {"art/.gitattributes": b"*.txt text\n", "a.txt": b"filter=lfs"})
+            w.key_set()
+            top = os.path.join(w.p["forge"], "data", "lfs")
+
+            def there(folder):
+                return {os.path.relpath(os.path.join(d, x), folder).replace(os.sep, "")[-64:] for d, _, names in os.walk(folder) for x in names}
+            want = {hashlib.sha256(x).hexdigest() for x in files}
+            with mock.patch.object(mirror, "has_git_lfs", lambda: False):
+                rc, out = w.first_sync()
+                self.assertEqual((rc, there(top) & want), (0, set()), out)
+                for cmd in (["status"], ["restore", "--check"]):
+                    rc, said = quiet(mirror.main, cmd)
+                    self.assertEqual((rc, [f"someone/{n}: {mirror.LFS_NOT_IN_COPY}" in said for n in ("folder", "older", "none")]), (1, [True, True, False]), said)
+                self.assertIn("2 copies without its large files", out)
+            rc, out = w.sync()                                # Git LFS is there now, and GitHub has nothing new
+            self.assertEqual((rc, there(top) & want), (0, want), out)
+            for cmd in (["status"], ["restore", "--check"]):
+                self.assertEqual(quiet(mirror.main, cmd)[0], 0)
+            person, word = mirror.load_state(w.p)["person"], fread(w.p["password"]).strip()       # their login, not the skill's
+            login = "Basic " + base64.b64encode(f"{person}:{word}".encode()).decode()
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.http://localhost:{w.port}/.extraheader",
+                                              "GIT_CONFIG_VALUE_0": "Authorization: " + login}):
+                for n, data in zip(("folder", "older"), files):
+                    ask = urllib.request.Request(f"http://127.0.0.1:{w.port}/api/v1/user/repos", method="POST", data=json.dumps({"name": n, "private": True}).encode(),
+                                                 headers={"Content-Type": "application/json", "Authorization": login})
+                    with urllib.request.urlopen(ask, timeout=30) as made:
+                        self.assertEqual(made.status, 201)
+                    home = f"http://localhost:{w.port}/{person}/{n}.git"
+                    rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/" + n])
+                    self.assertEqual(rc, 0, out)
+                    root = tempfile.mkdtemp(prefix="wsm-home-")
+                    TEMPS.append(root)
+                    subprocess.run(["git", "clone", "-q", "--bare", home, root + "/new"], check=True, capture_output=True)
+                    subprocess.run(["git", "--git-dir", root + "/new", "lfs", "fetch", "--all"], check=True, capture_output=True)
+                    self.assertEqual(there(root + "/new/lfs/objects"), {hashlib.sha256(data).hexdigest()}, n)
+            for n, lines in (("folder", 4), ("older", 4), ("none", 1)):
+                rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/" + n])
+                self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, lines), out)
+
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
             self.world_with_copies(w, lfs=True)

@@ -4211,9 +4211,27 @@ def has_git_lfs():
         return False
 
 
+def lfs_in_history(repo):
+    """M499 (G7.40): does any .gitattributes, in any folder of any commit, say that files are kept with Git LFS? `git lfs track` typed in a
+    folder writes the line there, and a project that has no large files any more still has them in its older commits. git goes
+    through the changes of these files alone, so it is quick (0.4 s of work for 32,000 commits). None where a read failed."""
+    out = git(repo, "-c", "log.showRoot=true", "log", "--all", "--full-history", "-m", "--format=", "--raw", "--no-abbrev", "--no-renames", "-z", "--",
+              ":(glob)**/.gitattributes")
+    if out.returncode != 0:
+        return None
+    for oid in sorted(set(re.findall(r":\d+ 1[02]0\d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0", out.stdout))):
+        got = git(repo, "cat-file", "blob", oid)
+        if got.returncode != 0:
+            return None
+        if "filter=lfs" in got.stdout:
+            return True
+    return False
+
+
 def uses_lfs(cache):
-    """Does any branch or tag tip say, in its top .gitattributes, that files are kept with Git LFS? Decided on the
-    file's bytes; a read that fails answers None, never no (M120: an error is never an absence)."""
+    """Does any branch or tag say, in a .gitattributes, that files are kept with Git LFS? The top one of each tip is read first, then
+    every other one of its history. Decided on the file's bytes; a read that fails answers None, never no (M120: an error is
+    never an absence)."""
     refs = git(cache, "for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)", "refs/heads", "refs/tags")
     if refs.returncode != 0:
         return None
@@ -4237,7 +4255,7 @@ def uses_lfs(cache):
             return None
         if "filter=lfs" in out.stdout:
             return True
-    return False
+    return lfs_in_history(cache)
 
 
 def refs_of(cache):

@@ -5357,7 +5357,7 @@
    "moved_why": "",
    "id": "M499",
    "codon": "G7.40",
-   "test": "",
+   "test": "test_G7_40_large_files_named_in_a_folder_or_in_older_commits_are_copied_and_given_back",
    "stand_in": "GitHub and the service manager; a computer without Git LFS is that answer given for the program; the forge, Git LFS, the copies and the new homes are real",
    "seen": "2026-12-23, found by a reader of the code and run in the suite's own home with 0.1.3 (d4f0d0dae24b3bc7e5eabee9866262e07e1a13b9), 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and 0.1.6's line before this cure (afed6b3c1736d78c6774df51a3de6f8c09f1f441), GitHub and systemd as stand-ins, the real Gitea: a project whose .gitattributes lies in a folder, as git lfs track writes it there, or whose older commits alone have large files. restore --to made a new home without them, said restored and ended 0; the printed way back to GitHub was the line that leaves them behind, without a word. On a computer without Git LFS the copy had none of them, and sync, status and restore --check ended 0 and said nothing of it. Kind: LOSES. Not seen on a person's computer.",
    "promise": "A project keeps large files where any .gitattributes says so, in any folder and in any commit of its branches and tags. Such a copy without its large files is always called that, by sync, status and restore --check; the next sync after Git LFS is installed copies them, at the latest the daily full pass. restore --to takes them along, and the printed way back to GitHub does too."
