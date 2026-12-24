@@ -2125,7 +2125,7 @@ class G1(unittest.TestCase):
                     self.assertNotIn("is off this computer", out)
                     line = [l for l in out.splitlines() if l.startswith("Not now: ")]
                     self.assertEqual(len(line), 1, out)
-                    step = mirror.own_command(p, "uninstall")
+                    step = mirror.in_this_home(mirror.own_command(p, "uninstall"))
                     self.assertTrue(line[0].endswith(f". Nothing was removed. Run uninstall again in a minute: {step}"))
                     self.assertIn("launchd still had the sync's job 1 s after it was told to take it off", line[0])
                     self.assertIn("launchd still had the forge's job 1 s after it was told to take it off" if
@@ -2134,7 +2134,7 @@ class G1(unittest.TestCase):
                 h.tearing.clear()                              # launchd lets go; the step, exactly as printed
                 h.gone |= {mirror.LAUNCHD_LABEL, mirror.SYNC_LABEL}
                 h.loaded.clear()
-                args = shlex.split(step)
+                args = words_after_settings(step)
                 self.assertEqual(args[:3], ["python3", "-I", p["script"]])
                 rc, out = quiet(mirror.main, args[3:])
                 self.assertEqual(rc, 0, out)
@@ -2231,7 +2231,7 @@ class G1(unittest.TestCase):
                     mirror.claim(x)
                 kept += [p["unit"], os.path.join(base, mirror.SYNC_UNIT + ".service"),
                          os.path.join(base, mirror.SYNC_UNIT + ".timer"), os.path.join(p["data"], mirror.MADE_RECORD)]
-                step = mirror.own_command(p, "uninstall")
+                step = mirror.in_this_home(mirror.own_command(p, "uninstall"))
                 # (1) no user bus in this shell: nothing is read, so nothing is removed, and where to run it is said
                 h.user_bus = False
                 rc, out = quiet(mirror.main, ["uninstall"])
@@ -2267,7 +2267,7 @@ class G1(unittest.TestCase):
                 self.assertEqual(rc, 3, out)
                 self.assertEqual([x for x in kept if not os.path.exists(x)], [], "something was removed")
                 self.assertIn("systemd still had the forge's service deactivating 1 s after it was told to stop it", out)
-                back = mirror.own_command(p, "setup")
+                back = mirror.in_this_home(mirror.own_command(p, "setup"))
                 # static is systemd's own answer for the sync's service, which has no install section: said as that
                 # answer, never as a read that failed
                 self.assertIn("the sync's service: stopped, for restarts systemd answers: static", out)
@@ -2339,7 +2339,7 @@ class G1(unittest.TestCase):
                     self.assertTrue(l.endswith(": " + cmd), l)
                 self.assertNotIn("in a minute", out)
                 # the step on, as printed, with the person's setting still in place: the same answer, nothing removed
-                rc2, out2 = quiet(mirror.main, shlex.split(step)[3:])
+                rc2, out2 = quiet(mirror.main, words_after_settings(step)[3:])
                 self.assertEqual(rc2, 3, out2)
                 self.assertEqual([x for x in kept if not os.path.exists(x)], [], "a file was removed")
                 # (4b) the refused unit is the one named: a refusal on the sync's timer names the timer (the timer's
@@ -2375,7 +2375,7 @@ class G1(unittest.TestCase):
                 # (3) systemd stops them; the step, exactly as printed
                 h.stopping.clear()
                 h.stop_reads = 0
-                args = shlex.split(step)
+                args = words_after_settings(step)
                 self.assertEqual(args[:3], ["python3", "-I", p["script"]])
                 rc, out = quiet(mirror.main, args[3:])
                 self.assertEqual(rc, 0, out)
@@ -2405,7 +2405,7 @@ class G1(unittest.TestCase):
                     mirror.write_file(x, "{}\n")
                     mirror.claim(x)
                 kept += [p["unit"], os.path.join(p["data"], mirror.MADE_RECORD)]
-                step, back = mirror.own_command(p, "uninstall"), mirror.own_command(p, "setup")
+                step, back = mirror.in_this_home(mirror.own_command(p, "uninstall")), mirror.in_this_home(mirror.own_command(p, "setup"))
                 timer = mirror.SYNC_UNIT + ".timer"
 
                 def leave(*more):
@@ -2440,7 +2440,7 @@ class G1(unittest.TestCase):
                          f"Once nothing starts the forge again, run uninstall again: {step}", last]
                 self.assertEqual(leave(), named)
                 # the step as printed, with the keeper still there: the same words, and never "in a minute"
-                self.assertEqual(leave(*shlex.split(step)[4:]), named)
+                self.assertEqual(leave(*words_after_settings(step)[4:]), named)
                 # (2) systemd names none, has no such property (before 249), or names one that does not run: what
                 # could have done it, no unit, and no word that systemd names none
                 h.units_up.discard(keeper)
@@ -2480,7 +2480,7 @@ class G1(unittest.TestCase):
                 h.stopping.clear()
                 h.started_again, h.stop_reads, h.upheld_by, h.upheld_late = None, 0, "", False
                 h.units_up |= {mirror.SERVICE, timer}
-                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                rc, out = quiet(mirror.main, words_after_settings(step)[3:])
                 self.assertEqual(rc, 0, out)
                 self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
         finally:
@@ -2507,7 +2507,7 @@ class G1(unittest.TestCase):
                     mirror.claim(x)
                 h.units_up |= {mirror.SERVICE, mirror.SYNC_UNIT + ".timer", keeper}
                 h.started_again, h.stopped_reads, h.upheld_by = 483, 1, keeper
-                step, before, asked = mirror.own_command(p, "uninstall"), tree(h.tmp), len(h.calls)
+                step, before, asked = mirror.in_this_home(mirror.own_command(p, "uninstall")), tree(h.tmp), len(h.calls)
                 rc, out = quiet(mirror.main, ["uninstall"])
                 self.assertNotIn("Gone now", out)
                 self.assertEqual(rc, 3, out)
@@ -2528,7 +2528,7 @@ class G1(unittest.TestCase):
                 # a named unit that does not run keeps nothing up; with it stopped, the step as printed goes on
                 h.units_up.discard(keeper)
                 h.started_again = None
-                rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                rc, out = quiet(mirror.main, words_after_settings(step)[3:])
                 self.assertEqual(rc, 0, out)
                 self.assertFalse(os.path.exists(p["unit"]) or os.path.exists(p["script"]), out)
         finally:
@@ -2586,7 +2586,7 @@ class G1(unittest.TestCase):
                                 person_starts()
                         h.at_timer_read, h.at_reload = starts, reloads
                         asked = len(h.calls)
-                        step = mirror.own_command(p, "uninstall", *flags)
+                        step = mirror.in_this_home(mirror.own_command(p, "uninstall", *flags))
                         terminal, sys.stdin = sys.stdin, AtTerminal("no number\n")
                         try:
                             rc, out = quiet(mirror.main, ["uninstall", *flags])
@@ -2634,12 +2634,12 @@ class G1(unittest.TestCase):
                         self.assertEqual(lines[1:-1], [f"To go on leaving: {find}", f"Then run uninstall again: {step}"]
                                          if case != "not read" else [f"To go on leaving: run uninstall again: {step}"])
                         self.assertEqual(lines[-1], "To have the mirror running as before instead, run setup again, which keeps "
-                                         f"every copy: {mirror.setup_again(p)}")
+                                         f"every copy: {mirror.in_this_home(mirror.setup_again(p))}")
                         h.stopping.clear()
                         h.stop_reads, h.show_answer = 0, None
                         h.units_up.discard(mirror.SERVICE)
                         if not flags:
-                            rc, out = quiet(mirror.main, shlex.split(step)[3:])
+                            rc, out = quiet(mirror.main, words_after_settings(step)[3:])
                             self.assertEqual(rc, 0, out)
                             self.assertFalse(os.path.exists(p["script"]) or os.path.exists(p["bin"]), out)
                             self.assertTrue(os.path.exists(copy))
@@ -5018,6 +5018,15 @@ def run_of_the_skill(tmp, *argv, text=SLEEPS):
                 break
         time.sleep(0.01)
     return pr
+
+
+def words_after_settings(line):
+    """A printed command's words from `python3` on: a line for a home that WSM_HOME names sets it in front (M513), as this test's own does."""
+    words = shlex.split(line)
+    while "=" in words[0]:
+        name, _, value = words.pop(0).partition("=")
+        assert os.environ.get(name) == value, line
+    return words
 
 
 def quiet(fn, *args):
@@ -7433,7 +7442,7 @@ class G4(unittest.TestCase):
                                    (["backup", os.path.join(h.tmp, "kept")],
                                     f"No backup was made: {why}. Run backup again when it has ended."),
                                    (["uninstall"], f"Not now: {why}; then run uninstall again. Nothing was removed. "
-                                                   f"The command: {mirror.own_command(p, 'uninstall')}")):
+                                                   f"The command: {mirror.in_this_home(mirror.own_command(p, 'uninstall'))}")):
                     rc, out = quiet(mirror.main, args)
                     self.assertEqual(rc, 3, out)
                     self.assertEqual(out.splitlines()[-1], said)
@@ -7549,7 +7558,7 @@ class G4(unittest.TestCase):
                 self.assertEqual((shown.returncode, "mirror.py" in shown.stdout, "a program of another kind" in shown.stdout), (0, False, True))
                 self.assertEqual((rc, out.strip().splitlines()[-1]),
                                  (3, f"Not now: {stays}; then run uninstall again. Nothing was removed. The command: "
-                                     + mirror.own_command(p, "uninstall")))
+                                     + mirror.in_this_home(mirror.own_command(p, "uninstall"))))
                 self.assertNotIn("Waiting", out)                           # nothing is waited for that nobody saw run
                 self.assertTrue(os.path.exists(p["forge"]))
                 self.assertEqual(fread(lock), str(pid))
@@ -7824,7 +7833,7 @@ class G4(unittest.TestCase):
                 said = (f"{lock} could not be read (Permission denied), so what it is is not known: it was left alone and no "
                         f"sync started. It may be the lock of a sync that runs now. The one next step: {show} shows whose "
                         "it is and who may read it; let your account read it, and the skill tells what it is")
-                again = mirror.own_command(p, "uninstall")
+                again = mirror.in_this_home(mirror.own_command(p, "uninstall"))
                 for argv, words in (
                         (["sync"], f"{said}; then run sync again."),
                         (["sync", "--from-timer"], f"{said}; then run sync again."),
@@ -18106,7 +18115,7 @@ class G9(unittest.TestCase):
                             os.makedirs(kept)
                             os.rename(forge, os.path.join(kept, os.path.basename(forge)))   # the step, as printed
                             again = out.rsplit("then run uninstall again: ", 1)[1].strip()
-                            self.assertEqual(again, mirror.own_command(p, "uninstall"))
+                            self.assertEqual(again, mirror.in_this_home(mirror.own_command(p, "uninstall")))
                             rc, out = quiet(mirror.main, ["uninstall"])
                             self.assertEqual(rc, 0, out)
                             self.assertNotIn(mirror.SERVICE, h.units_up, out)
@@ -19673,7 +19682,7 @@ class G9(unittest.TestCase):
         computer. What stayed, and why, is named above"). Each thing that stayed is named with why and the one next
         step, the exit is 1, no closing line says the mirror is off, and the step taken and uninstall run again
         leave nothing of it."""
-        mine = lambda p: mirror.own_command(p, "uninstall")
+        mine = lambda p: mirror.in_this_home(mirror.own_command(p, "uninstall"))
         with self.subTest("a real mode: the program's folder"), self.made_world() as w:
             p = w.p
             d = os.path.dirname(p["bin"])
@@ -19707,7 +19716,7 @@ class G9(unittest.TestCase):
                 rc, out = self.leave("--delete-copies")
                 found, then = self.not_removed(out)
                 self.assertEqual((rc, list(found), os.path.exists(p["forge"])), (1, [key], False), out)
-                self.assertTrue(then.endswith(mirror.own_command(p, "uninstall", "--delete-copies")), then)
+                self.assertTrue(then.endswith(mirror.in_this_home(mirror.own_command(p, "uninstall", "--delete-copies"))), then)
                 self.assertNotIn("because it holds what is not the skill's", out)
                 self.assertIn(f"The folder of copies stays at {p['data']}, because it holds the record of what the skill "
                               "did here; in it now: ", out)
@@ -20831,7 +20840,7 @@ class G9(unittest.TestCase):
             st = mirror.load_json(w.p["state"], {})
             st["plugin_registry"] = reg
             mirror.save_state(w.p, st)
-            said = "plugin: " + mirror.PLUGIN_GONE.format(command=mirror.own_command(w.p, "uninstall"))
+            said = "plugin: " + mirror.PLUGIN_GONE.format(command=mirror.in_this_home(mirror.own_command(w.p, "uninstall")))
             self.assertIn("To take it off: python3 -I " + w.p["script"] + " uninstall", said)
             registry({"version": 2, "plugins": {mirror.PLUGIN + "@thewindstorm": [row]}})
             rc, out = status()
@@ -21057,7 +21066,7 @@ class G9(unittest.TestCase):
                                  r"folder is still there, with the record of what the skill did here", last)
                 self.assertTrue(gone, out)
                 self.assertEqual(int(gone.group(1)), 2 - mirror.copies_on_disk(p), out)
-                again = mirror.own_command(p, "uninstall", "--delete-copies")
+                again = mirror.in_this_home(mirror.own_command(p, "uninstall", "--delete-copies"))
                 # the number only where it is asked again: in D the forge's folder is gone, so none is
                 self.assertTrue(last.endswith(f"hen run the same command again{'' if world == 'D' else ' and type 2'}: "
                                               f"{again}"), out)
@@ -21438,6 +21447,65 @@ class G9(unittest.TestCase):
                     self.assertNotIn(kept, out)
                 self.assertTrue(os.path.isdir(holder), out)
 
+    def as_printed(self, out):
+        """Take the step a stop printed, letter for letter: the line that makes a link, if there is one, in a shell; then the
+        command after "run as printed: ", in this process, with what stands before it set. (code, words, the command)."""
+        for line in out.splitlines():
+            if line.startswith("  ln -s "):
+                self.assertEqual(subprocess.run(line, shell=True).returncode, 0, line)
+        words = shlex.split(out.split("run as printed: ")[-1].splitlines()[0])
+        env = dict(os.environ)
+        if words[:3] == ["env", "-u", "WSM_HOME"]:
+            words = words[3:]
+            env.pop("WSM_HOME")
+        while "=" in words[0]:
+            k, _, v = words.pop(0).partition("=")
+            env[k] = v
+        self.assertEqual(words[:2], ["python3", "-I"], out)
+        self.assertTrue(os.path.isfile(words[2]), out)
+        saved, sys.stdin = sys.stdin, AtTerminal("1\n")
+        before = dict(os.environ)
+        try:
+            os.environ.clear()
+            os.environ.update(env)
+            return (*quiet(mirror.main, words[3:]), words[3:])
+        finally:
+            sys.stdin = saved
+            os.environ.clear()
+            os.environ.update(before)
+
+    def test_G9_88_a_line_uninstall_prints_names_the_folder_it_is_for(self):
+        """M513 (seen 2026-12-23 in a dress of a guest kit): uninstall of a second mirror, typed where systemd could not be reached, changed
+        nothing and printed a line without that mirror's folder. Typed in a terminal without WSM_HOME, the line took the first mirror, the one
+        in the account's usual folder, off this computer: its service files and its GitHub key went."""
+        from unittest import mock
+        with World(self) as w:
+            files = mirror.service_files(w.p)
+            for flags in ([], ["--delete-copies"]):
+                w.home.user_bus = False
+                saved, sys.stdin = sys.stdin, AtTerminal("0\n")
+                try:
+                    rc, out = quiet(mirror.main, ["uninstall", *flags])
+                finally:
+                    w.home.user_bus, sys.stdin = True, saved
+                self.assertEqual(rc, 3, out)
+                line = re.search(r"a terminal at the screen: (.*)$", out, re.M)[1]
+                self.assertEqual(shlex.split(line)[0], "WSM_HOME=" + os.environ["WSM_HOME"], out)
+                self.assertEqual([f for f in files if not os.path.isfile(f)], [], out)
+            rc, out = quiet(mirror.main, ["uninstall", "--delete-copies"])      # no terminal here, as where an agent types it: the person's own
+            self.assertEqual(rc, 2, out)                                        # window gets the line, and there WSM_HOME is not set
+            needs = re.search(r"window of their own, they run (.*) and type the number of copies", out)[1]
+            self.assertEqual(shlex.split(needs)[0], "WSM_HOME=" + os.environ["WSM_HOME"], out)
+            line = line.replace(" --delete-copies", "")
+            stop_forge(w.home)
+            with mock.patch.dict(os.environ):
+                os.environ.pop("WSM_HOME")
+                usual = mirror.paths()["data"]
+                rc, out, _ = self.as_printed("run as printed: " + line)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual([f for f in files if os.path.exists(f)], [], out)
+            self.assertFalse(os.path.exists(usual), out)
+
     def test_G9_4_leaving_waits_for_a_sync_ends_with_a_census_and_is_safe_twice(self):
         """Rule 8 (the family's): a person who wants to leave is never refused. A running sync is a wait that says
         what holds it and the one next step; the last thing printed says what is gone and what is kept; run twice,
@@ -21486,8 +21554,8 @@ class G9(unittest.TestCase):
                              + r"\d+\.\d MB" + re.escape("), with the record of what the skill did here and the forge's own "
                                                        "data: its database (") + ".+?"
                              + re.escape(". Only your account and this computer's administrators can read it (mode "
-                                         "700). It is yours; delete it only when you are sure, with: python3 -I "
-                                         f"{running} uninstall --delete-copies, in a terminal window of your own (it asks "
+                                         "700). It is yours; delete it only when you are sure, with: "
+                                         f"WSM_HOME={shlex.quote(os.environ['WSM_HOME'])} python3 -I {running} uninstall --delete-copies, in a terminal window of your own (it asks "
                                          "you to type the number of copies), or, once no copy of this skill is left on "
                                          "this computer, as you delete any folder of yours. Setup run again later finds "
                                          "this folder and goes on from it: the mirror account gets a new key, and your "

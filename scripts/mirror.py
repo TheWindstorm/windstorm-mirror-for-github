@@ -1155,7 +1155,7 @@ def backup_instead(p):
              "run this same command from the skill's plugin or downloaded folder.")
     return ["To have the backup instead, uninstall comes first. It takes this mirror's service off this computer, and the "
             "GitHub keys, the forge's password and the copy of the skill kept here may go with it; the copies stay in this "
-            f"folder. Run: {own_command(p, 'uninstall')}",
+            f"folder. Run: {in_this_home(own_command(p, 'uninstall'))}",
             "Then set WSM_HOME to a folder of your own that does not exist yet (it stays set for every later command), and "
             + again]
 
@@ -3153,7 +3153,7 @@ def systemd_not_now(p, units, again):
                f"To go on leaving: run uninstall again in a minute: {again}")
     return ("Not now: " + "; ".join(why) + ". As systemd reads them now: " + "; ".join(now) + ". No file of the "
             "mirror was removed." + "".join(" " + x for x in own) + "\n" + on_word + "\nTo have the mirror running "
-            f"as before instead, run setup again, which keeps every copy: {setup_again(p)}")
+            f"as before instead, run setup again, which keeps every copy: {in_this_home(setup_again(p))}")
 
 
 _setup_held = [False]           # M159: setup holds the sync's lock (main lets it go when setup ends)
@@ -5951,7 +5951,7 @@ def sync(p, args):
            "cannot hold" if left_out else ""))
     say(NOT_COPIED)
     if plugin_removed(st):
-        gone = PLUGIN_GONE.format(command=own_command(p, "uninstall"))
+        gone = PLUGIN_GONE.format(command=in_this_home(own_command(p, "uninstall")))
         say(gone)
     say_unsaved(unsaved)
     return 0 if not problems and not unsaved else 1
@@ -6148,6 +6148,13 @@ def own_command(p, *args):
     """G6.12 (M60, M144): a command for the person to run, with a copy of this skill that is there (tool_copy), as it
     runs when pasted whole into a shell: the path is quoted (on a Mac it holds a space, 'Application Support')."""
     return " ".join(["python3", "-I", shlex.quote(tool_copy(p) or p["script"]), *args])
+
+
+def in_this_home(line):
+    """A command printed for later, or for the person's own window: where WSM_HOME is set the line sets it too (M513). In another terminal the same
+    words would work on the mirror in the account's usual folder."""
+    home = os.environ.get("WSM_HOME")
+    return line if not home or not line.startswith("python3 ") else f"WSM_HOME={shlex.quote(os.path.abspath(home))} {line}"
 
 
 def plugin_place(here):
@@ -7747,7 +7754,7 @@ def cmd_status(args):
     if epoch_of(st.get("github_wait_until")) > time.time():
         notes.append(f"github: {spent_line(st)}")
     if plugin_removed(st):
-        notes.append("plugin: " + PLUGIN_GONE.format(command=own_command(p, "uninstall")))
+        notes.append("plugin: " + PLUGIN_GONE.format(command=in_this_home(own_command(p, "uninstall"))))
     for x in problems:
         say(f"problem: {x}")
     say(release_words(__file__))
@@ -9472,7 +9479,7 @@ def cmd_uninstall(args):
         say(other)
         return 2
     if args.delete_copies and not sys.stdin.isatty():
-        line = own_command(p, "uninstall", "--delete-copies")
+        line = in_this_home(own_command(p, "uninstall", "--delete-copies"))
         say("Needs you: deleting the copies cannot be undone, so the person does it themselves: in a terminal "
             f"window of their own, they run {line} and type the number of copies. Nothing was changed.")
         return 2
@@ -9512,11 +9519,11 @@ def cmd_uninstall(args):
             if ok:                                  # M423: a setup it waited for has written both since
                 record, st, lost = records()
         if isinstance(why, LockLeft):               # M321
-            again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+            again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
             say(f"{why}; then run uninstall again. Nothing was removed. The command: {again}")
             return why.code
         if ok is None:
-            again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+            again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
             say(f"Not now: {why}; then run uninstall again. Nothing was removed. The command: {again}")
             return 3
         if not ok:
@@ -9552,7 +9559,7 @@ def cmd_uninstall(args):
             held = {label: launchd_held(label) for label, _, _ in both} if limit else {}
             unread_jobs = [f"{words} ({label})" for label, _, words in both if limit and held[label] is None]
             if unread_jobs:
-                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                 say("Not now: whether launchd holds " + " and ".join(unread_jobs) + ", and what "
                     + ("it runs" if len(unread_jobs) == 1 else "they run") + f", could not be read, and {limit[1]} "
                     f"could not be read either ({limit[2]}), so uninstall cannot show what is this home's. Nothing "
@@ -9578,7 +9585,7 @@ def cmd_uninstall(args):
                                 f"launchd still had {words} {waited:.0f} s after it was told to take it off"
                                 if answer == "there" else f"whether launchd let go of {words} could not be read "
                                 f"(launchctl print answered code {code})")
-                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                 say("Not now: " + "; ".join(said) + f". Nothing was removed. Run uninstall again in a minute: {again}")
                 return 3
             for plist, _, _, _, _ in jobs:
@@ -9599,7 +9606,7 @@ def cmd_uninstall(args):
                 held = {which: systemd_parsed(unit) for which, unit, _, _, _ in both}
                 unread_units = [f"{words} ({unit})" for which, unit, _, words, _ in both if held[which] is None]
                 if unread_units:
-                    again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                    again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                     say("Not now: what systemd runs for " + " and ".join(unread_units) + " could not be read, and "
                         f"{limit[1]} could not be read either ({limit[2]}), so uninstall cannot show what is this "
                         f"home's. Nothing was removed and nothing was taken off. The one next step: move {limit[1]} "
@@ -9619,7 +9626,7 @@ def cmd_uninstall(args):
                                           f"whether systemd still runs {words} ({unit}) could not be read "
                                           f"(systemctl --user answered {said})")
                 if unseen:
-                    again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                    again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                     say("Not now: " + "; ".join(unseen) + "; systemd shows no start line for "
                         + ("it" if len(unseen) == 1 else "them") + f", and {limit[1]} could not be read either "
                         f"({limit[2]}), so uninstall cannot show whose "
@@ -9653,7 +9660,7 @@ def cmd_uninstall(args):
             # stop, and a read that fell between the two would say stopped: nothing is told off, nothing removed.
             keepers = kept_up_by(SERVICE) if only is None or None in only else []
             if keepers:
-                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                 say(f"Not now: systemd names what keeps the forge up, and starts the forge again after every stop: "
                     f"{', '.join(keepers)}. Nothing was stopped and nothing was removed.\nTo go on leaving: "
                     f"{keepers_step(keepers)}\nThen run uninstall again: {again}")
@@ -9664,7 +9671,7 @@ def cmd_uninstall(args):
                 for words, answer, waited, what in units:
                     if answer == "unread":
                         no_bus = no_bus or bool(NO_USER_BUS.search(what))
-                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                 if no_bus:
                     # G1.18: with no user bus nothing reached systemd, so nothing was changed: these words stay
                     for words, answer, waited, what in units:
@@ -9687,7 +9694,7 @@ def cmd_uninstall(args):
             # M256 (G1.37): read once more before anything else goes; no copy goes under a forge that runs
             started, stands = forge_off_again() if only is None or None in only else (False, "")
             if stands:
-                again = own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else []))
+                again = in_this_home(own_command(p, "uninstall", *(["--delete-copies"] if args.delete_copies else [])))
                 say("Not now: " + ("something on this computer started the forge again after it was stopped, and "
                                    if started else "") + stands + ". "
                     + (f"Gone: {', '.join(removed)}. Nothing else was removed" if removed else "Nothing was removed")
@@ -9696,7 +9703,7 @@ def cmd_uninstall(args):
                        f"computer that is not the skill's) and take that off.\nThen run uninstall again: {again}" if started
                        else f"To go on leaving: run uninstall again: {again}")
                     + "\nTo have the mirror running as before instead, run setup again, which keeps every copy: "
-                    + setup_again(p))
+                    + in_this_home(setup_again(p)))
                 return 3
             if started:
                 say("Something on this computer started the forge again while uninstall took its service files. It was "
@@ -9848,7 +9855,7 @@ def stuck_lines(p, stuck, flags=()):
     if changed:
         lines.append(f"In those names, {SHOWN_CHANGED}.")
     it = "it" if len(stuck) == 1 else "them"
-    lines.append(f"Then run uninstall again, which takes {it}: {own_command(p, 'uninstall', *flags)}" if tool_copy(p) else
+    lines.append(f"Then run uninstall again, which takes {it}: {in_this_home(own_command(p, 'uninstall', *flags))}" if tool_copy(p) else
                  f"Then delete {it} yourself, as you delete any file of yours: no copy of this skill is left on this "
                  "computer that could.")
     return lines
@@ -10237,7 +10244,7 @@ def mount_stop(p, st):
     return (f"Not deleted: the folder of copies is still at {p['data']}: {why}. The one next step: {step}. "
             + ("" if found is None else "If you made that folder yourself, move it out of the mirror's folder then, with "
                "what is in it. ")
-            + "After that, run the same command again: " + own_command(p, "uninstall", "--delete-copies"))
+            + "After that, run the same command again: " + in_this_home(own_command(p, "uninstall", "--delete-copies")))
 
 
 def copies_link(p):
@@ -10282,8 +10289,8 @@ def link_stop(p, st):
             f"The one next step: {first}look in {shown_as_is(to or x)} yourself, delete " + ("those files" if large else "the mirror's copies")
             + " there as any folder of yours, "
             "and take the link away; the rest then goes with the same command again: "
-            + own_command(p, "uninstall", "--delete-copies") + "\nTo take the mirror off and keep the copies where they are: "
-            + own_command(p, "uninstall"))
+            + in_this_home(own_command(p, "uninstall", "--delete-copies")) + "\nTo take the mirror off and keep the copies where they are: "
+            + in_this_home(own_command(p, "uninstall")))
 
 
 BACKUP_NAME = re.compile(r"windstorm-mirror-backup-\d{8}T\d{6}Z\.tar\.gz(\.part)?")     # make_backup's own names
@@ -10375,7 +10382,7 @@ def not_the_mirrors_stop(p, st, gone):
     found, unread = not_the_mirrors(p, st)
     if not found and not unread:
         return ""
-    again, plain = own_command(p, "uninstall", "--delete-copies"), own_command(p, "uninstall")
+    again, plain = in_this_home(own_command(p, "uninstall", "--delete-copies")), in_this_home(own_command(p, "uninstall"))
     lines, names = ["No copy was deleted. What uninstall took away before this is named above." if gone else
                     "Nothing was changed."], [x for x, _ in found] + [unread_at(p, e) for e in unread]
     if found:
@@ -10431,7 +10438,7 @@ def not_deleted_line(p, e, before, n):
                     f"({type(e).__name__}); the rest of the folder is still there, with the record of what the skill "
                     "did here. The one next step: run the same command again"
                     + (f" and type {n}" if asked else "") + "; it leaves that where it is and finishes: "
-                    + own_command(p, "uninstall", "--delete-copies"))
+                    + in_this_home(own_command(p, "uninstall", "--delete-copies")))
     else:
         at, why, step = refusal_words(p, e)
     shown, changed = shown_one(at)
@@ -10445,7 +10452,7 @@ def not_deleted_line(p, e, before, n):
             f"{why}. {went[0].upper() + went[1:]}; the rest of the folder is still there, with the record of what the "
             "skill did here. The one next step: "
             + step_then(step, "run the same command again" + (f" and type {n}" if asked else "") + ": "
-                        + own_command(p, "uninstall", "--delete-copies")))
+                        + in_this_home(own_command(p, "uninstall", "--delete-copies"))))
 
 
 def take_service_file(p, f, removed, left, refused):
@@ -10757,7 +10764,7 @@ def uninstall_census(p, removed, linger_said, n, st=None, record="read", foreign
         # tool was read there (uninstall run from the own copy itself), only what was read: the own copy is gone, and
         # another copy only as an "if" (the maintainer's ruling, 11-25: no new read is made for it)
         how = ("with: uninstall --delete-copies" if path_there(p["script"]) is not False else
-               f"with: {own_command(p, 'uninstall', '--delete-copies')}, in a terminal window of your own (it asks "
+               f"with: {in_this_home(own_command(p, 'uninstall', '--delete-copies'))}, in a terminal window of your own (it asks "
                "you to type the number of copies), or, once no copy of this skill is left on this computer, as you "
                "delete any folder of yours" if tool_copy(p) else
                "as you delete any folder of yours; the skill's own copy is gone now, and if another copy of this skill "

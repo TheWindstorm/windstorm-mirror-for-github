@@ -406,6 +406,7 @@ reaches several owners, and a classic key that can read private repositories can
 | G9.41 | Where the system refuses a removal the tool makes (uninstall, upgrade-forge), the words name the first thing it refused, with that refusal's reason and the one next step, on every Python the tool runs on. They never name the folder above it with a reason that is untrue there. (M309) | `test_G9_41_a_refused_removal_is_named_by_the_first_thing_refused_on_every_python` |
 | G9.53 | A link on the way to the copies (at the forge's folder, at one of the two folders below it, at the folder of the copies or of their large files) stops uninstall --delete-copies before the number is asked, exit 1, nothing changed; the link, where it leads and what lies there are named, with the one next step, also where nothing is there now or it could not be read. No copy behind a link is ever said to be gone. (M380) | `test_G9_53_a_link_on_the_way_to_the_copies_stops_their_delete_before_the_number` |
 | G9.60 | Uninstall, where it waited for another command of the mirror, reads its record again before it counts, says or writes anything of it, so a project a sync copied meanwhile is one of the copies (M445). | `test_G9_60_an_uninstall_that_waited_for_a_sync_counts_what_that_sync_copied` |
+| G9.88 | Each line uninstall prints for later, or for the person's own window, sets WSM_HOME where it was set, so that in any terminal it means the same folder and never another mirror's (M513). | `test_G9_88_a_line_uninstall_prints_names_the_folder_it_is_for` |
 
 ### G10 The skill an agent follows
 
