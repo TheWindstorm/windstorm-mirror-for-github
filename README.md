@@ -522,10 +522,10 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     happened, make the backup again. Your copies from GitHub were whole in each such backup we could restore (row
     M423);
   - on a Mac, the automatic sync does not find git lfs, so large files can be missing from those copies. Until
-    0.1.5, type `sync` yourself in a terminal after you change such files. The message that git lfs is not installed
-    can be wrong there (row M533). Read in the code; on one Mac (Intel), a Mac that carries Apple's developer tools,
-    a job started in the same way in a test account looked only in the system's own four folders; not seen with git
-    lfs installed;
+    0.1.5, type `sync` yourself in a terminal once after your first copy, and again each time after you change such
+    files. The message that git lfs is not installed can be wrong there (row M533). Read in the code; on one Mac
+    (Intel), a Mac that carries Apple's developer tools, a job started in the same way in a test account looked only
+    in the system's own four folders; not seen with git lfs installed;
   - large files (Git LFS) can be missing, and nothing says so. The mirror looks for their mark, `filter=lfs`, only
     in the `.gitattributes` at the top of a project's branches and tags. Where the mark stands only in a subfolder,
     or only in older commits: with git lfs on this computer your forge holds the large files, but `restore --to`
