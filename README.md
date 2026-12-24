@@ -370,6 +370,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     to 0.1.2 it was seen, above). The road that always works: look at `status`
     first, as the changelog's line on updating says, then Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
+  Every fault we know in 0.1.4 stands in one list, [docs/KNOWN-0.1.4.md](docs/KNOWN-0.1.4.md).
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
 
