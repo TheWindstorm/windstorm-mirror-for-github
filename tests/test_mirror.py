@@ -14525,10 +14525,13 @@ class G7(unittest.TestCase):
         """M450 (2026-12-23, found by a reader who ran the line): the one line to put a copy back on GitHub pushed from the copy's
         folder in the forge. Gitea keeps large files apart from it, so they stayed behind and nothing said so. Now such a
         project gets four lines, which are run here as printed, with the person's own login to the forge added and an empty repository in a
-        real Gitea as the new home; a fresh clone of that home has the large file."""
+        real Gitea as the new home; a fresh clone of that home has the large file. M502: and they go to that home where the project's own .lfsconfig names
+        another server, for all of git lfs or for its pushes."""
         from unittest import mock
         with World(self) as w:
             self.world_with_copies(w, lfs=True)
+            w.gh.commit("someone/beta", {".lfsconfig": b"[lfs]\n\turl = http://127.0.0.1:9/other\n\tpushurl = http://127.0.0.1:9/pushes\n"})
+            self.assertEqual(w.sync()[0], 0)
             url = "https://github.com/someone/new.git"
             rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/beta"])
             self.assertEqual(rc, 2, out)
@@ -14556,10 +14559,14 @@ class G7(unittest.TestCase):
             again = os.path.join(root, "again")
             subprocess.run(["git", "clone", "-q", home, again], check=True, capture_output=True, env=env)
             subprocess.run(["git", "-C", again, "lfs", "install", "--local"], check=True, capture_output=True, env=env)
-            subprocess.run(["git", "-C", again, "lfs", "pull"], check=True, capture_output=True, env=env)
+            subprocess.run(["git", "-C", again, "-c", f"lfs.url={home}/info/lfs", "lfs", "pull"], check=True, capture_output=True, env=env)
             self.assertEqual(fread_bytes(os.path.join(again, "big.bin")), b"L" * 300_000)
             sent = subprocess.run(["git", "ls-remote", home], check=True, capture_output=True, encoding="utf-8", env=env).stdout
             self.assertEqual({r: h for h, r in (x.split("\t") for x in sent.splitlines()) if r != "HEAD"}, w.gh_refs("someone/beta"))
+            for typed, at in (("https://github.com/someone/new", url + "/info/lfs"), ("https://github.com/someone/new.git/", url + "/info/lfs"),
+                              ("git@github.com:someone/new.git",) * 2, ("ssh://git@github.com/someone/new.git",) * 2):
+                out = quiet(mirror.main, ["restore", "--to", typed, "someone/beta"])[1]
+                self.assertIn(f" -c lfs.url={at} -c lfs.pushurl={at} lfs push --all {typed}\n", out)
             # a copy with no large files keeps its one line; one whose files could not be read gets the four
             rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/alpha"])
             self.assertEqual((rc, len([x for x in out.splitlines() if x.startswith("  ")])), (2, 1), out)

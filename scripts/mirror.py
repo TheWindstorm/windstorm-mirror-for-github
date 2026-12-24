@@ -8159,6 +8159,9 @@ def restore_to(p, st, forge, url, repository):
         if large is not False:                      # M450 (G7.25): Gitea keeps large files apart from the copy's folder
             here = "put-back.git"
             spec = " ".join(shlex.quote(x) for x in PUT_BACK_SPEC)
+            # M502: with no address said, git lfs asks the server the project's own .lfsconfig names, not the one in the line; the form is git
+            # lfs's own: beneath an https address, and for ssh the address itself
+            large_at = shlex.quote(re.sub(r"(\.git)?/*$", ".git/info/lfs", url, count=1) if low.startswith("http") else url)
             say("This skill never writes to GitHub, so it will not restore there. "
                 + ("This project keeps large files with Git LFS." if large else
                    "Whether this project keeps large files with Git LFS could not be read, so these lines take them along.")
@@ -8168,7 +8171,7 @@ def restore_to(p, st, forge, url, repository):
                   "in a folder with room for the whole project and with git lfs installed:")
             say(f"  git clone --mirror {forge.base}/{forge.user}/{copy_name(repository)}.git {here}")
             say(f"  git --git-dir {here} -c lfs.url={forge.base}/{forge.user}/{copy_name(repository)}.git/info/lfs lfs fetch --all origin")
-            say(f"  git --git-dir {here} lfs push --all {shlex.quote(url)}")
+            say(f"  git --git-dir {here} -c lfs.url={large_at} -c lfs.pushurl={large_at} lfs push --all {shlex.quote(url)}")
             say(f"  git --git-dir {here} push {shlex.quote(url)} {spec}")
             say("The first two ask for your own login to your forge, the last two for your own login to GitHub. They send every "
                 "large file, then every branch and tag of the copy, with its kept refs, and change nothing in the copy. Where that "
