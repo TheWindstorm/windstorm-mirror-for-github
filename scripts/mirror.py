@@ -3521,8 +3521,8 @@ PRIVATE_AS_THIS_COMPUTER = ("The copy is as private as this computer. Anyone who
                             "read every project in it. Disk encryption, and who uses this computer, are yours.")
 NOT_COPIED = "Not copied in 0.1: GitHub's pull-request refs, releases, issues and wikis."
 FETCH_SPEC = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]
-# What the copy holds now, read back from the forge before each push: the copy's branches and tags, and the kept refs.
-FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/*", "+refs/heads/kept/*:refs/kept/*"]
+# What the copy holds now, read back from the forge before each push: its branches (the kept refs among them) and tags.
+FORGE_SPEC = ["+refs/heads/*:refs/forge/heads/*", "+refs/tags/*:refs/forge/tags/*"]
 # M132: what the line to put a copy back on GitHub pushes from the copy's folder: its branches (the kept refs among them,
 # as kept/... branches) and its tags, by name, with no plus, so nothing at the far side is taken away or forced.
 PUT_BACK_SPEC = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"]
@@ -4526,6 +4526,52 @@ def not_as_listed_line(wrong, words=NOT_AS_LISTED):
     return words.format(n=len(shown), names=shown_names(shown))
 
 
+def kept_of_both(cache):
+    """M500 (G5.16): the old commits the copy in the forge keeps come into the tool's own git copy, and none that is only here goes: a
+    copy that was deleted in the forge, or lost them, is no word that they may go. Only drop_old_kept takes one away. The names
+    the forge did not show, or None where git did not take one. Two commits under one name are both kept. A name without a day's folder is
+    a person's own, made in the forge: it goes as they have it there."""
+    mine = refs_under(cache, "refs/kept")
+    there = {"refs/" + r[len("refs/forge/heads/"):]: s for r, s in refs_under(cache, "refs/forge/heads/kept/").items()}
+    for r in [r for r in mine if not kept_since(r) and there.get(r) != mine[r]] if refs_under(cache, "refs/forge/heads") else []:
+        if git(cache, "update-ref", "-d", r, mine.pop(r)).returncode != 0:
+            return None
+    for r, sha in sorted(there.items()):
+        old, n, aside = mine.get(r), 2, r
+        while old not in (None, sha) and (aside == r or {**there, **mine}.get(aside, old) != old):
+            aside, n = f"{r}-{n}", n + 1
+        for name, at in ((aside, old),) * (aside != r) + ((r, sha),) * (old != sha):
+            if git(cache, "update-ref", name, at).returncode != 0:
+                return None
+    return sorted(set(mine) - set(there))
+
+
+def kept_lacking(p, gid, held):
+    """M500: the old commits the tool's own git copy of a project keeps, by name, that the forge does not show (`held`: its branches as
+    just read). None of them where either could not be read: that is said elsewhere."""
+    cache = os.path.join(p["cache"], gid + ".git")
+    try:
+        mine = refs_under(cache, "refs/kept") if held is not None and os.path.isdir(cache) else {}
+    except NamesUnread:
+        return []
+    return [r[len("refs/"):] for r, s in sorted(mine.items()) if kept_since(r) and held.get("refs/heads/" + r[len("refs/"):]) != s]
+
+
+def copy_lost(p, forge, gid, rec):
+    """M500: whether the forge has no copy of this project any more, or one without an old commit the tool keeps, so that a project with
+    nothing new on GitHub is copied all the same. A read that failed is no yes."""
+    with contextlib.suppress(CouldNotRead):
+        cur = forge.by_id(rec["forge_id"])
+        return not cur or bool(kept_lacking(p, gid, {}) and kept_lacking(p, gid, forge_refs_of(forge, cur["name"])))
+    return False
+
+
+KEPT_NOT_THERE = ("{n} old commit(s) this tool keeps are not in the copy in your forge ({names}); the next sync puts them there from the "
+                  "tool's own git history")
+COPY_NOT_THERE = ("its copy is not in your forge any more; the next sync makes it again from GitHub and from the tool's own git history. To "
+                  "have it now: ")
+
+
 def push_specs(cache):
     """What one atomic push sends: every branch and tag as GitHub has it, every kept ref, and a delete for each
     branch, tag or kept ref the copy holds that is gone here (each one already kept, or dropped by G5.2)."""
@@ -4787,12 +4833,18 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
                    if r.startswith("refs/heads/kept/") and "refs/forge/heads/" + r[len("refs/heads/"):] in there)
     if clash:
         return KEPT_CLASH.format(n=len(clash), names=shown_names([written(r)[len("refs/heads/"):] for r in clash]))
+    lost = kept_of_both(cache)
+    if lost is None:
+        return "an old commit could not be kept, so the copy was not moved"
     held_by, fold = check.get("default_branch") or "", disk_folds_case(p, forge, check["name"])
     why, held_by = room_for_kept(forge, cache, rec, check["name"], held_by, fold, limit)
     if why:
         return why
     stays = default_stays(cache, held_by, gh.get("default_branch"), fold)
     moved = []                                  # M307: what is kept and why is said once the push has put it there
+    if lost:                                    # M500: said by the one sync that puts them there
+        moved.append(f"{full}: the copy in your forge did not hold {len(lost)} old commit(s) this tool keeps; put there from the "
+                     f"tool's own git history: {shown_names([written(r)[len('refs/'):] for r in lost])}")
     kept = keep_before_moving(cache, moved, full, rec.get("refs"), deletes=not stays, shown=shown)
     if kept is None:
         return "an old commit could not be kept, so the copy was not moved"
@@ -5882,7 +5934,8 @@ def sync(p, args):
         if (not full_due and rec.get("forge_id") and not rec.get("problem") and rec.get("last_good")
                 and not rec.get("copying_since") and not (rec.get("lfs_missing") and lfs_here)
                 and rec.get("full_name") == r["full_name"] and r.get("pushed_at")
-                and rec.get("pushed_at") == r["pushed_at"] and r["pushed_at"] < rec.get("fetched_from", "")):
+                and rec.get("pushed_at") == r["pushed_at"] and r["pushed_at"] < rec.get("fetched_from", "")
+                and not copy_lost(p, forge, gid, rec)):
             unchanged += 1
             rec["unchanged_at"] = now_utc()         # M273: as good a time as a refresh, for the copy's age
             continue
@@ -7631,20 +7684,25 @@ def cmd_status(args):
             continue
         if rec.get("last_good"):
             copied += 1
+        gone = False                                # M500: said by the forge itself, never taken from a read that failed
         try:
             cur = forge.by_id(rec["forge_id"]) if up and rec.get("forge_id") else None
+            gone = bool(up and rec.get("forge_id") and not cur)
         except CouldNotRead:
             cur = None
         refs = forge_refs_of(forge, cur["name"]) if cur else None
         if rec.get("last_good") and refs is None:
             unreadable += 1
             if not shut:                            # G8.7: one line says why no copy was read; not one per copy
-                problems.append(f"{name}: its copy could not be read from the forge")
+                problems.append(f"{name}: " + (COPY_NOT_THERE + own_command(p, "sync") if gone else "its copy could not be read from the forge"))
             continue
         ok, why = copy_state(rec, refs, max_age, st.get("last_sync"), as_of, running and running[1])
         if not ok:
             behind += 1
             problems.append(f"{name}: {why}")
+        lacks = kept_lacking(p, gid, refs) if ok else []
+        if lacks:
+            problems.append(f"{name}: {KEPT_NOT_THERE.format(n=len(lacks), names=shown_names([written(x) for x in lacks]))}")
         if rec.get("lfs_missing"):
             no_lfs += 1
             problems.append(f"{name}: {LFS_NOT_IN_COPY}")
@@ -7912,11 +7970,15 @@ def cmd_restore(args):
                 continue
             mine = 0
             try:
-                have = {written(r): s for r, s in refs_under(into, "refs/heads", "refs/tags").items()
-                        if not r.startswith("refs/heads/kept/")}
+                held = refs_under(into, "refs/heads", "refs/tags")
+                have = {written(r): s for r, s in held.items() if not r.startswith("refs/heads/kept/")}
             except NamesUnread as e:                                       # M307: not a difference
                 unread.append(f"{name}: {e}")
                 continue
+            lacks = kept_lacking(p, gid, held)                             # M500
+            if lacks:
+                mine += 1
+                diffs.append(f"{name}: {KEPT_NOT_THERE.format(n=len(lacks), names=shown_names([written(x) for x in lacks]))}")
             seen = last_seen_list(rec) or {}                               # written(): the state's one form
             for ref in sorted(set(have) | set(seen)):
                 if have.get(ref) != seen.get(ref):

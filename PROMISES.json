@@ -5373,7 +5373,7 @@
    "moved_why": "",
    "id": "M500",
    "codon": "G5.16",
-   "test": "",
+   "test": "test_G5_16_an_old_commit_the_forge_lost_comes_back_from_the_tools_own_history",
    "stand_in": "GitHub and the service manager; the forge, its copies and the tool's own git history are real, and the copy is deleted by the forge's own call",
    "seen": "2026-12-23, found by a reader of the code and run in the suite's own home with 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and with 0.1.6's line before this cure (afed6b3c1736d78c6774df51a3de6f8c09f1f441), GitHub and systemd as stand-ins, the real Gitea: main was rewritten on GitHub, so the old commit was kept. The copy was then deleted in the forge. The tool's own git history still had the old commit; the next sync that copied the project took it away there too, since the forge did not show it, said \"1 copied now, 0 problem(s)\" and ended 0, and status and restore --check ended 0. No name led to the commit any more. The same where only the kept/ names had gone from the copy; status and restore --check did not say it. Of the deleted copy status said only that it could not be read. Kind: LOSES. Not seen on a person's computer.",
    "promise": "An old commit the skill keeps is never dropped because the forge does not show it: the next sync puts it back into the copy from the skill's own git history, and says so once, also for a project with nothing new on GitHub. Only the kept period ends one. Until then status and restore --check name each one the copy lacks and end 1, and status says of a copy that is not in the forge any more that the next sync makes it again, with the line that does it now."

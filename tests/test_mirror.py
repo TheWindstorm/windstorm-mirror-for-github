@@ -8324,6 +8324,7 @@ class G5(unittest.TestCase):
             self.assertEqual(w.sync()[0], 0)
             for n in names:
                 w.forge_push(caches[n], f"someone--{n}", f"{old[n]}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+                subprocess.run(["git", "--git-dir", caches[n], "update-ref", "-d", f"refs/kept/{day}/was"], check=True)      # M500: both places
                 self.assertEqual(holds(n), [kept], n)
             for n in ("cut", "refused", "slow"):
                 on_github(n, feature__x=None, feature=old[n])
@@ -8377,6 +8378,7 @@ class G5(unittest.TestCase):
             w.gh.touch("someone/alpha")
             self.assertEqual(w.sync()[0], 0)
             w.forge_push(cache, "someone--alpha", f"{old}:refs/heads/{kept}", f":refs/heads/kept/{day}/was")
+            subprocess.run(["git", "--git-dir", cache, "update-ref", "-d", f"refs/kept/{day}/was"], check=True)              # M500: both places
             w.gh.commit("someone/alpha", {"a": b"3"})
             rc, out = w.sync()
             self.assertEqual(rc, 0, out)
@@ -8610,7 +8612,8 @@ class G5(unittest.TestCase):
             for name, (default, had, at) in stays.items():
                 self.whole_and_kept(w, name, at, [])
             self.assertEqual(quiet(mirror.main, ["status"])[0], 0)
-            # an ordinary sync with new commits: the forge is asked no more than before (two reads by id, one list of names)
+            # an ordinary sync with new commits: the forge is asked no more than before (two reads by id, one list of names),
+            # and one read by id for the project with nothing new: is its copy still there (M500)
             for name, (default, had, at) in {**moves, **stays}.items():
                 w.gh.commit(f"someone/{name}", {"n": b"3"}, branch=had[-1] if name == "not-held" else default)
             real_id, real_refs, reads, lists = mirror.Forge.by_id, mirror.forge_refs_of, [], []
@@ -8619,7 +8622,7 @@ class G5(unittest.TestCase):
                     mock.patch.object(mirror.Forge, "by_id", lambda self, rid: reads.append(rid) or real_id(self, rid)), \
                     mock.patch.object(mirror, "forge_refs_of", lambda f, n: lists.append(n) or real_refs(f, n)):
                 rc, out = w.sync()
-            self.assertEqual((rc, asked, len(reads), len(lists)), (0, [], 18, 9), out)
+            self.assertEqual((rc, asked, len(reads), len(lists)), (0, [], 19, 9), out)
             # a first copy opens on GitHub's at once; one a person set by hand in the forge is set back at the next change
             self.project_with(w, "new", "a-topic", "develop")
             w.gh.repos["someone/new"]["default_branch"] = "develop"
@@ -13811,6 +13814,88 @@ class G7(unittest.TestCase):
             alpha = next(r for r in st["repos"].values() if r["full_name"] == "someone/alpha")
             self.assertIn("the push into the forge failed", alpha["problem"])
             self.assertEqual(alpha["seen_refs"], new)
+
+    def quiet_sync(self, w):
+        """Syncs until GitHub has nothing new for any project, so that the next one passes them all by."""
+        for _ in range(20):
+            rc, out = w.sync()
+            if " 0 copied now" in out:
+                return
+            time.sleep(0.5)
+        self.fail(out)
+
+    def test_G5_16_an_old_commit_the_forge_lost_comes_back_from_the_tools_own_history(self):
+        """M500: a copy was deleted in the forge, or lost its kept/ names. The next sync then took the old commits out of the tool's own git
+        history too, without a word: no name led to them any more, and every command ended 0."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.gh.commit("someone/alpha", {"b": b"work"}, branch="topic")
+            work = w.gh_refs("someone/alpha")["refs/heads/topic"]
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+            w.gh.git("someone/alpha", "update-ref", "-d", "refs/heads/topic")
+            w.gh.touch("someone/alpha")
+            self.assertEqual(w.sync()[0], 0)
+            name = next(r for r, s in w.forge_refs("someone--alpha").items() if s == work)
+            self.assertRegex(name, r"^refs/heads/kept/\d{4}-\d\d-\d\d/topic$")
+            forge = mirror.Forge(w.p, mirror.load_state(w.p))
+            cache = os.path.join(w.p["cache"], str(w.gh.repos["someone/alpha"]["id"]) + ".git")
+            for how in ("the copy", "its kept names"):
+                self.quiet_sync(w)
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertNotIn("problem:", out)
+                if how == "the copy":
+                    self.assertEqual(forge.call("DELETE", "/repos/mirror/someone--alpha")[0], 204)
+                    said = "problem: someone/alpha: its copy is not in your forge any more; the next sync makes it again"
+                else:
+                    w.forge_push(cache, "someone--alpha", ":" + name)
+                    said = "problem: someone/alpha: 1 old commit(s) this tool keeps are not in the copy in your forge (" + name[len("refs/heads/"):] + ")"
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, said in out), (1, True), out)
+                self.assertEqual("To have it now: " in out, how == "the copy", out)
+                rc, out = quiet(mirror.main, ["restore", "--check"])
+                self.assertEqual((rc, "are not in the copy in your forge (" in out or "its copy is not in the forge" in out), (1, True), out)
+                rc, out = w.sync()                               # GitHub has nothing new
+                self.assertEqual(rc, 0, out)
+                self.assertIn("did not hold 1 old commit(s) this tool keeps; put there from the tool's own git history: " + name[len("refs/heads/"):], out)
+                self.assertEqual(w.forge_refs("someone--alpha"), {**w.gh_refs("someone/alpha"), name: work})
+                w.gh.commit("someone/alpha", {"a": how.encode()})
+                rc, out = w.sync()
+                self.assertEqual((rc, "put there from" in out), (0, False), out)            # said once
+                self.assertEqual(w.forge_refs("someone--alpha"), {**w.gh_refs("someone/alpha"), name: work})
+                self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            # two commits under one kept name: the forge's own stays under it, and the tool's takes a free one
+            other = w.gh_refs("someone/alpha")["refs/heads/main"]
+            w.forge_push(cache, "someone--alpha", "+" + other + ":" + name)
+            w.gh.commit("someone/alpha", {"a": b"last"})
+            self.assertEqual(w.sync()[0], 0)
+            self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r}, {name: other, name + "-2": work})
+            # a person's own names there, one of them in the place of a day's folder: they come and go as the person has them in the forge
+            own = ["refs/heads/kept/2031-01-01", "refs/heads/kept/mine"]
+            for n, at in enumerate((work, other, "")):
+                w.forge_push(cache, "someone--alpha", *(f"+{at}:{r}" if at else ":" + r for r in own))
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertNotIn("old commit(s) this tool keeps", out)
+                w.gh.commit("someone/alpha", {"a": b"own%d" % n})
+                rc, out = w.sync()
+                self.assertEqual((rc, "put there from" in out), (0, False), out)
+                self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r},
+                                 {name: other, name + "-2": work, **({r: at for r in own} if at else {})})
+            # one that is to go for good: the README's way, typed; both places, or it comes back
+            typed, = re.findall(r"`git --git-dir FOLDER (update-ref -d refs/)kept/<date>/<name>`", fread(os.path.join(ROOT, "README.md")))
+            self.assertEqual([d for d in os.listdir(w.p["cache"]) if "someone--alpha.git" in fread(os.path.join(w.p["cache"], d, "config"))], [os.path.basename(cache)])
+            gone = name[len("refs/heads/"):] + "-2"
+            w.forge_push(cache, "someone--alpha", ":refs/heads/" + gone)
+            self.assertEqual(w.sync()[0], 0)
+            self.assertIn("refs/heads/" + gone, w.forge_refs("someone--alpha"))
+            w.forge_push(cache, "someone--alpha", ":refs/heads/" + gone)
+            subprocess.run(["git", "--git-dir", cache, *(typed + gone).split()], check=True, capture_output=True)
+            for _ in range(2):
+                w.gh.commit("someone/alpha", {"a": os.urandom(4).hex().encode()})
+                self.assertEqual(w.sync()[0], 0)
+                self.assertEqual({r: s for r, s in w.forge_refs("someone--alpha").items() if "kept/" in r}, {name: other})
+            self.assertEqual([quiet(mirror.main, x)[0] for x in (["status"], ["restore", "--check"])], [0, 0])
 
     def test_G7_2_restore_check_proves_every_copy_from_the_forge_alone(self):
         with World(self) as w:
