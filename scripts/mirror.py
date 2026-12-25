@@ -4240,11 +4240,20 @@ def forge_opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 
+def as_anyone(url, *args):
+    """M534: with no key, GitHub is asked as anyone asks it. git() asks no credential helper; but a login that the person wrote into
+    their git settings as a header (http.<...>.extraHeader), or into ~/.netrc, git would send along by itself, and so fetch a private
+    project with it. For this very address, the longest there is, the person's header lines are emptied and no Authorization is sent.
+    Git LFS reads ~/.netrc itself, and only after GitHub refused it once without: its fetch follows one of git's own that needed none."""
+    none = ["-c", f"http.{url}.extraHeader="]
+    return [*none, *(["-c", none[1] + "Authorization:"] if args[0] != "lfs" else [])] if args[0] in ("ls-remote", "fetch", "lfs") else []
+
+
 def github_call(cache, url, *args, key=None, timeout=GIT_TIMEOUT):
     """Every git call that names GitHub's address goes through here, and only here (row M74): the road held to the
     project's own full address, no transport but its scheme, and the key, when there is one, only in this one
     process's environment and only for that address (G3.4)."""
-    return git(cache, *args, env=github_env(key) if key else None, timeout=timeout, via=url)
+    return git(cache, *([] if key else as_anyone(url, *args)), *args, env=github_env(key) if key else None, timeout=timeout, via=url)
 
 
 def address_read(cache, url):

@@ -5488,7 +5488,7 @@
    "test": "test_G3_40_a_public_project_is_copied_with_no_key_and_goes_on_by_itself",
    "stand_in": "GitHub and the service manager; the forge, git and the copies are real",
    "seen": "2026-12-24, read in the code of 0.1.4, 0.1.5's line and 0.2.0's line, before a first copy on a real computer: key set was the only way to name a GitHub account, and it keeps a name only once GitHub has accepted a key for it. So a person whose projects are all public had no copy until they made a key, though GitHub shows such projects to everyone.",
-   "promise": "A person with public projects needs no key: key none and the account's name, then the go, and every public project of it is copied and kept current, with no key sent to GitHub. The go and status say that these are the public projects only. An answer of GitHub's that is refused, or a list that is empty, takes no copy away and calls none gone. A project made private later keeps its copy, and status names it, with the step that copies it again. An owner that has a key stays as it is.",
+   "promise": "A person with public projects needs no key: key none and the account's name, then the go, and every public project of it is copied and kept current, with no key sent to GitHub, and no login that git on this computer knows. The go and status say that these are the public projects only. An answer of GitHub's that is refused, or a list that is empty, takes no copy away and calls none gone. A project made private later keeps its copy, and status names it, with the step that copies it again. An owner that has a key stays as it is.",
    "proof_owed": "real computers and the real GitHub: a first copy of a public project with no key, a second one after new work, status, and a project back from the copy"
   }
  ],

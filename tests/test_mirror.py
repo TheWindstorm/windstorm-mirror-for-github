@@ -5939,6 +5939,44 @@ class G3(unittest.TestCase):
             rc, out = quiet(mirror.main, ["key", "none", "someone"])
             self.assertEqual((rc, "that key is not here now" in out, mirror.load_settings(w.p)["owners"]["someone"]), (2, True, {"kind": "user"}), out)
 
+    def test_G3_40_a_login_of_the_persons_own_is_never_sent_where_no_key_is_kept(self):
+        """M534: Git for Windows and a Mac bring a helper that knows the person's login; a header line and ~/.netrc hold one too."""
+        with World(self) as w:
+            self.public_world(w, "alpha")
+            w.gh.commit("someone/alpha", {".gitattributes": b"*.bin filter=lfs diff=lfs merge=lfs -text\n", "b.bin": w.gh.lfs_file(b"large" * 999)})
+            base = os.environ["WSM_GITHUB_GIT"].rstrip("/")
+            home = os.environ["HOME"]
+            asked, gc = os.path.join(home, "helper-asked"), os.path.join(home, ".gitconfig")
+            helper = f'helper = "!f() {{ echo $1 >> {asked}; echo username=u; echo password=mine; }}; f"\n'
+            with open(gc, "w") as f:
+                f.write(f'[credential]\n\t{helper}[credential "{base}"]\n\t{helper}'
+                        f'[http "{base}/someone/"]\n\textraHeader = "Authorization: Basic bWluZQ=="\n')
+            with open(os.path.join(home, ".netrc"), "w") as f:
+                f.write(f"machine {urllib.parse.urlsplit(base).hostname}\nlogin u\npassword mine\n")
+            os.chmod(os.path.join(home, ".netrc"), 0o600)
+            url = f"{base}/someone/alpha.git"
+
+            def by_hand():                      # git alone does send them: so the test's own settings are read
+                subprocess.run(["git", "ls-remote", url], env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=gc), capture_output=True)
+                return bool(w.gh.with_key), os.path.exists(asked)
+            self.assertEqual(by_hand(), (True, True))
+            w.gh.with_key.clear()
+            os.remove(asked)
+            self.assertEqual(quiet(mirror.main, ["key", "none", "someone"])[0], 0)
+            rc, out = w.first_sync()
+            self.assertEqual((rc, w.forge_refs("someone--alpha")), (0, w.gh_refs("someone/alpha")), out)
+            self.assertEqual((w.gh.with_key, os.path.exists(asked)), ([], False))
+            w.gh.repos["someone/alpha"]["private"] = True       # and turned private, the fetch itself is refused
+            for args in (["ls-remote", url], ["fetch", url]):
+                r = mirror.github_call(None if args[0] == "ls-remote" else self.bare(w), url, *args)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertEqual((w.gh.with_key, os.path.exists(asked)), ([], False))
+
+    def bare(self, w):
+        at = os.path.join(os.environ["HOME"], "bare.git")
+        subprocess.run(["git", "init", "-q", "--bare", at], check=True)
+        return at
+
     def test_G3_40_the_accounts_new_name_takes_the_place_of_the_old_one(self):
         with World(self) as w:
             self.public_world(w, "alpha", "beta")
