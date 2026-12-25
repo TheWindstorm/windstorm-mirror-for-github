@@ -65,9 +65,10 @@ words of your own. Never shorten, merge, reword or leave one out; your own words
 1. `M setup --dry-run`. Give the person its `tell the person` block whole: it says what setup would do, and it
    changes nothing. On Linux it also says, in plain words, what lingering means: the mirror keeps running when
    they are logged out and after a restart. That is a **Person** step: see "Lingering".
-2. Ask the person: "Do you want your private projects copied too, or only your public ones?" Only public ones need no key:
-   leave out the keys here, and in step 4 run `M key none <owner>` yourself for each owner (it asks for nothing secret).
-   Give the person its lines whole: private projects are then not seen and not copied.
+2. The question of the keys to make. Ask the person: "Do you want your private projects copied too, or only your public
+   ones?" Only public ones need no key: leave out the keys here, and in step 4 run `M key none <owner>` yourself for
+   each owner (it asks for nothing secret). Give the person its lines whole: private projects are then not seen and not
+   copied.
    **Person**, for private ones: the keys to make. One read-only key for each owner whose projects are to be copied: their own
    account, and each organisation they name. See "Making each key". They make each key now and keep it; they
    paste it only in step 4, after setup. Do not give them the `key set` line before step 3 has run: before
