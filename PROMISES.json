@@ -5473,6 +5473,23 @@
    "stand_in": "GitHub, the service manager, the system's name and the folders a Mac's launchd gives; the forge, Git LFS and the copy are real",
    "seen": "2026-12-24, read in the code of 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and looked at in part on a Mac (Intel, macOS 13.7.8): a job that launchd started there had only /usr/bin, /bin, /usr/sbin and /sbin to look in (log sha256 d8d5a306073b3411). git lfs's own installer puts it in /usr/local/bin, Homebrew on Apple silicon in /opt/homebrew/bin. So the timer's sync copied projects without their large files on a Mac that has git lfs, and said that git lfs was not installed; a sync typed in a terminal brought them. Then seen whole, 2026-12-24, on the same kind of Mac (Intel, macOS 13.7.8), in a job that launchd started, with git lfs's own program laid in /usr/local/bin for the time of the look (log sha256 f7d7959095ba88da): before the cure the sync left the one large file out and said that git lfs was not installed; with the cure the same sync put it into the copy, byte for byte; with no git lfs on that Mac the cured tool says that it was not found. The forge, git, git lfs and launchd were real, GitHub was a stand-in. Not seen: git lfs put there by its own installer or by Homebrew, a Mac with Apple silicon, a person logged in at the Mac's screen, the real GitHub. Kind: FALSE.",
    "promise": "On a Mac the timer's sync finds git lfs where its own installer or Homebrew puts it, so large files go into the copy without a sync typed by hand. The two folders come after all the others, so git stays the one it was. Where git lfs is not found, the tool says that it was not found, on every system."
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.6",
+   "ship_in": "0.1.6",
+   "moved_why": "",
+   "id": "M534",
+   "codon": "G3.40",
+   "test": "test_G3_40_a_public_project_is_copied_with_no_key_and_goes_on_by_itself",
+   "stand_in": "GitHub and the service manager; the forge, git and the copies are real",
+   "seen": "2026-12-24, read in the code of 0.1.4, 0.1.5's line and 0.2.0's line, before a first copy on a real computer: key set was the only way to name a GitHub account, and it keeps a name only once GitHub has accepted a key for it. So a person whose projects are all public had no copy until they made a key, though GitHub shows such projects to everyone.",
+   "promise": "A person with public projects needs no key: key none and the account's name, then the go, and every public project of it is copied and kept current, with no key sent to GitHub. The go and status say that these are the public projects only. An answer of GitHub's that is refused, or a list that is empty, takes no copy away and calls none gone. A project made private later keeps its copy, and status names it, with the step that copies it again. An owner that has a key stays as it is.",
+   "proof_owed": "real computers and the real GitHub: a first copy of a public project with no key, a second one after new work, status, and a project back from the copy"
   }
  ],
  "declined": []

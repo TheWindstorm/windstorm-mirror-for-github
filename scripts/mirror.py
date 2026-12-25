@@ -3326,13 +3326,13 @@ def github_api():
 
 
 def gh_get(key, path):
-    """One read from GitHub's REST API with one owner's key. Returns (status, headers, body). Never writes."""
+    """One read from GitHub's REST API with one owner's key, or with none (M534). Returns (status, headers, body). Never writes."""
     api = github_api()
     url = path if path.startswith("http") else api + path
     if urllib.parse.urlsplit(url)[:2] != urllib.parse.urlsplit(api)[:2]:
         return 0, {}, {"message": f"not asked: {urllib.parse.urlsplit(url).netloc} is not GitHub's API, and a key "
                                   "goes only there"}
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "User-Agent": USER_AGENT,
+    req = urllib.request.Request(url, headers={**({"Authorization": f"Bearer {key}"} if key else {}), "User-Agent": USER_AGENT,
                                                "Accept": "application/vnd.github+json",
                                                "X-GitHub-Api-Version": "2022-11-28"})
     try:
@@ -3406,6 +3406,26 @@ def key_path(p, owner):
     return os.path.join(p["keys"], owner.lower() + ".key")
 
 
+# M534 (G3.40): an owner copied with no key: only what GitHub shows to everyone. settings.json holds this kind for it.
+PUBLIC = "public"
+
+
+def public_owners(s):
+    """M534: the owners copied with no key, in small letters."""
+    return {o.lower() for o, v in (s.get("owners") or {}).items() if v.get("kind") == PUBLIC}
+
+
+def owner_key_read(p, owner, meta):
+    """M534: key_file_read's three answers for one owner; ('read', None) for one copied with no key: none is looked for."""
+    return ("read", None) if meta.get("kind") == PUBLIC else key_file_read(key_path(p, owner))
+
+
+def public_only_line(p, owner):
+    """M534: what the person hears before the go and in status, of an owner copied with no key."""
+    return (f"{owner}: public projects only. No key is kept for {owner}, so a private project of it is not seen and not copied. To copy "
+            f"those too, make a read-only key ({KEY_PAGE}) and, in a terminal window of your own: {own_command(p, 'key', 'set', owner)}")
+
+
 UNTAKEN = "\ufffd"              # what stands where a byte of what came in is not UTF-8 text (M222)
 
 
@@ -3474,6 +3494,60 @@ def check_key(key, owner):
     return kind, ""
 
 
+def cmd_key_none(args):
+    """M534 (G3.40): a public project needs no key. The owner's name is kept once GitHub's own public list for it was read and
+    shows a project; no other answer is taken for one, and an owner that has a key is left as it is."""
+    p, owner = paths(), args.owner
+    again = own_command(p, "key", "none", owner)
+    if not OWNER_RE.match(owner):
+        say(f"'{owner}' is not a GitHub account or organisation name.")
+        return 2
+    st = load_state(p)
+    if not st.get("port"):
+        say(f"Setup comes first, and it has not run on this computer: setup is your agent's step (or run setup yourself), then: {again}. "
+            "Nothing was kept.")
+        return 2
+    s = load_settings(p)
+    mine = {o: v for o, v in (s.get("owners") or {}).items() if o.lower() == owner.lower()}
+    kept = key_file_read(key_path(p, owner))[0] != "not there"
+    if kept or any(v.get("kind") != PUBLIC for v in mine.values()):
+        say(f"Nothing was changed: {owner} is copied with a key, which shows its public projects too"
+            + ("." if kept else f"; that key is not here now. To keep one, in a terminal window of your own: {own_command(p, 'key', 'set', owner)}"))
+        return 2
+    info = {}
+    listed, why, _ = list_owner(owner, PUBLIC, None, 0, info)
+    if info.get("spent_until"):
+        say(f"{public_spent(info['spent_until'])} Nothing was changed. After that time: {again}")
+        return 1
+    if listed is None:
+        say(f"{owner}: {why}. Nothing was changed. Once that is mended: {again}")
+        return 1
+    asked = ((st.get("keys") or {}).get(owner.lower()) or {}).get("none_shown")      # M503: the person's word on that line
+    if not listed and not (mine and asked):
+        say(f"GitHub shows no public project of {owner} now, so nothing was changed. A private one needs a key: in a terminal window of "
+            f"your own: {own_command(p, 'key', 'set', owner)}")
+        return 1
+    ids, was = {str(r["id"]) for r in listed}, set()
+    for o in public_owners(s) - {owner.lower()}:        # the account's old name goes, once GitHub itself says that there is none
+        if any(g in ids and (x.get("owner") or "").lower() == o for g, x in (st.get("repos") or {}).items()):
+            if gh_get(None, f"/users/{o}")[0] == 404:
+                was.add(o)
+    s["owners"] = {**{o: v for o, v in (s.get("owners") or {}).items() if o.lower() not in was | {owner.lower()}},
+                   owner: {"kind": PUBLIC, **({"none_ok": asked} if asked else {})}}
+    write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
+    say(f"Kept: {owner} is copied with no key. GitHub shows {len(listed)} public project(s) of it now.")
+    say(public_only_line(p, owner))
+    if not st.get("go"):
+        say("The go for the first copy is the person's own, in a terminal window of their own: "
+            f"{own_command(p, 'go')}. It shows what will be copied and waits for their Enter.")
+    return 0
+
+
+def public_spent(until):
+    """M534: GitHub gives an internet address that asks with no key a small allowance (60 calls an hour, 2026-12)."""
+    return (f"GitHub's allowance for this computer's internet address, without a key, is spent until {local_time(stamp_of(until))}.")
+
+
 def cmd_key_set(args):
     p = paths()
     owner = args.owner
@@ -3515,7 +3589,8 @@ def cmd_key_set(args):
         say(f"The key file it replaced could not be read ({old_why}); it holds the key you typed now.")
     s = load_settings(p)
     asked = ((load_state(p).get("keys") or {}).get(owner.lower()) or {}).get("none_shown")      # M503: the person's word on that line
-    s.setdefault("owners", {})[owner] = {"kind": kind, **({"none_ok": asked} if asked else {})}
+    s["owners"] = {o: v for o, v in (s.get("owners") or {}).items() if o.lower() != owner.lower() or v.get("kind") != PUBLIC}      # M534
+    s["owners"][owner] = {"kind": kind, **({"none_ok": asked} if asked else {})}
     write_file(p["settings"], json.dumps(s, indent=1) + "\n", 0o600)
     say(f"The key for {owner} ({'your account' if kind == 'user' else 'organisation'}) is kept in "
         f"{key_path(p, owner)}, readable only by your account and this computer's administrators. It is used for {owner}'s repositories and nothing else.")
@@ -3588,6 +3663,7 @@ def list_owner(owner, kind, key, floor=0, info=None):
     failed: half a list is never acted on as if it were whole."""
     n = page_size()
     url = (f"/user/repos?affiliation=owner&per_page={n}" if kind == "user"
+           else f"/users/{urllib.parse.quote(owner)}/repos?per_page={n}" if kind == PUBLIC
            else f"/orgs/{urllib.parse.quote(owner)}/repos?type=all&per_page={n}")
     repos, page, calls = [], 0, 0
     while url:
@@ -3601,7 +3677,10 @@ def list_owner(owner, kind, key, floor=0, info=None):
         if until and info is not None:
             info["spent_until"] = until
             return None, "GitHub's allowance is spent", calls
-        if code == 401:
+        if code == 404 and kind == PUBLIC:
+            return None, (f"GitHub shows no account of this name now (404). If it has another name: "
+                          f"{own_command(paths(), 'key', 'none', 'NEWNAME')}, with that name in the place of NEWNAME"), calls
+        if code == 401 and key:
             return None, (f"GitHub refused the key for {owner} (401): the key stopped working (it may have expired, "
                           f"been narrowed or lost an organisation's approval). Make a new one and run key set {owner}"), calls
         if code != 200 or not isinstance(body, list):
@@ -3614,8 +3693,13 @@ def list_owner(owner, kind, key, floor=0, info=None):
     return repos, None, calls
 
 
-def all_gone_line(p, owner, n, others):
+def all_gone_line(p, owner, n, others, public=False):
     """M503 (G4.37): GitHub's list for this owner was read and shows none of the projects copied from it: said, with its step."""
+    if public:                                      # M534: without a key, a project made private is not in the list either
+        return (f"{shown_as_is(owner)}: GitHub's public list shows none of the {n} project(s) copied from it, so none is refreshed, and the "
+                f"copies stay as they are. If they are private now, a key copies them again: {own_command(p, 'key', 'set', owner)}. If the "
+                f"account has another name now: {own_command(p, 'key', 'none', 'NEWNAME')}, with that name in the place of NEWNAME. If they "
+                f"are gone on purpose: {own_command(p, 'key', 'none', owner)}, once more; the next sync then calls them gone and keeps their copies")
     if others:
         return (f"{shown_as_is(owner)}: GitHub lists these projects under another name now: {shown_names(sorted(others))}. The account was renamed, "
                 f"so nothing of it is refreshed, and the copies stay as they are. The one next step: {own_command(p, 'key', 'set', sorted(others)[0])}"
@@ -4883,7 +4967,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
     if out is None:
         return f"the fetch from GitHub took longer than {limit} s, and so did the retry"
     if out.returncode != 0:
-        return "the fetch from GitHub failed: " + git_reason(out.stderr).replace(key, "<the key>")
+        return "the fetch from GitHub failed: " + git_reason(out.stderr).replace(key or "\0", "<the key>")
     held = refs_of(cache)
     second, why = (None, "") if held == first else github_listing(cache, url, key, limit)   # a name may have moved
     if held != first and second is None:
@@ -4902,7 +4986,7 @@ def copy_one(p, forge, key, rec, gh, report, limit=GIT_TIMEOUT, kept_days=None, 
         if out is None:
             large = f"the fetch of them took longer than {limit} s, and so did the retry"
         elif out.returncode != 0:
-            large = "GitHub did not give them: " + git_reason(out.stderr).replace(key, "<the key>")
+            large = "GitHub did not give them: " + git_reason(out.stderr).replace(key or "\0", "<the key>")
         lfs = True
     else:
         said = uses_lfs(cache)
@@ -5766,7 +5850,8 @@ def announce_first_copy(p, st, picked, complete, to_the_person=False):
           f"The copies go into the forge on this computer only, http://127.0.0.1:{st['port']}/, as private "
           f"repositories of its '{MIRROR_USER}' account. Nothing is ever written to GitHub.",
           restart_line(p, st), lfs_missing() if not has_git_lfs() else "",
-          *[key_end_line(o, (st.get("keys") or {}).get(o.lower(), {}).get("expires") or "") for o in sorted(complete, key=str.lower)],
+          *[public_only_line(p, o) if o in public_owners(load_settings(p)) else
+            key_end_line(o, (st.get("keys") or {}).get(o.lower(), {}).get("expires") or "") for o in sorted(complete, key=str.lower)],
           *open_folders(p), NOT_COPIED, PRIVATE_AS_THIS_COMPUTER], to_the_person)
     st["announced"] = st.get("announced") or now_utc()
     st["announced_list"] = names
@@ -5818,7 +5903,8 @@ def cmd_left_out(args):
     st, s = load_state(p), load_settings(p)
     owners = s.get("owners") or {}
     if not owners:
-        say("No GitHub key is kept yet. Run: key set <your GitHub account> (and one per organisation).")
+        say("No GitHub key is kept yet. Run: key set <your GitHub account> (and one per organisation). For public projects alone "
+            "no key is needed: key none <your GitHub account>.")
         return 2
     if epoch_of(st.get("github_wait_until")) > time.time():
         say(spent_line(st))
@@ -5826,14 +5912,14 @@ def cmd_left_out(args):
     names, problems = [], []
     for owner, meta in owners.items():
         kp = key_path(p, owner)
-        answer, key = key_file_read(kp)
+        answer, key = owner_key_read(p, owner, meta)
         if answer == "not there":
             problems.append(f"{owner}: no key is kept for it; run key set {owner}")
             continue
         if answer != "read":                    # M155: this owner is said, and the others go on
             problems.append(key_unread_line(p, owner, kp, key))
             continue
-        repos, why, _ = list_owner(owner, meta.get("kind", "user"), key, setting(s, "api_floor"), {})
+        repos, why, _ = list_owner(owner, meta.get("kind", "user"), key, setting(s, "api_floor") if key else 0, {})
         if repos is None:
             problems.append(f"{owner}: {why}")
             continue
@@ -5853,7 +5939,8 @@ def cmd_left_out(args):
 def spent_line(st):
     """G4.8: "spent" only when GitHub said so; under the skill's own floor, how much is left and the floor."""
     when, low = local_time(st["github_wait_until"]), st.get("github_wait_floor")
-    head = (f"GitHub's allowance for your keys is down to {low[0]}, under the floor of {low[1]} this skill keeps, so "
+    head = (public_spent(epoch_of(st["github_wait_until"])) + " The sync waits until then" if st.get("github_wait_public") else
+            f"GitHub's allowance for your keys is down to {low[0]}, under the floor of {low[1]} this skill keeps, so "
             f"the sync waits until {when}" if low else
             f"GitHub's allowance for your keys is spent until {when}. The sync waits until then")
     return head + (" and asks GitHub nothing before it; every copy is as it was. Nothing to do: the timer starts the "
@@ -5879,7 +5966,8 @@ def sync(p, args):
         say(spent_line(st))
         return 0
     if not owners:
-        say("No GitHub key is kept yet. Run: key set <your GitHub account> (and one per organisation).")
+        say("No GitHub key is kept yet. Run: key set <your GitHub account> (and one per organisation). For public projects alone "
+            "no key is needed: key none <your GitHub account>.")
         return 2
     # G3.12 (M59): nothing is announced that cannot then be done. The announcement asks the forge first, as the sync
     # does, and asks GitHub nothing when the forge does not answer.
@@ -5903,10 +5991,10 @@ def sync(p, args):
     state = st.setdefault("repos", {})
     began = now_utc()
     found, problems, report, calls = {}, [], [], 0
-    complete, others = set(), {}
+    complete, others, public = set(), {}, public_owners(s)
     for owner, meta in owners.items():
         kp = key_path(p, owner)
-        answer, key = key_file_read(kp)
+        answer, key = owner_key_read(p, owner, meta)
         if answer == "not there":
             problems.append(f"{owner}: no key is kept for it")
             continue
@@ -5914,12 +6002,17 @@ def sync(p, args):
             problems.append(key_unread_line(p, owner, kp, key))
             continue
         info = {}
-        repos, why, n = list_owner(owner, meta.get("kind", "user"), key, setting(s, "api_floor"), info)
+        repos, why, n = list_owner(owner, meta.get("kind", "user"), key, setting(s, "api_floor") if key else 0, info)
+        if info.get("spent_until") and not key and len(public) < len(owners):      # M534: the owners with a key go on as ever
+            calls += n
+            problems.append(f"{owner}: {public_spent(info['spent_until'])} Nothing was changed for {owner}; a later sync asks again by itself")
+            continue
         if info.get("spent_until"):
             # G4.8: one line for the whole sync, never a failed project; nothing more is asked of GitHub until the
             # reset, by this process or any later one (the time is kept in the state, so it survives a restart).
             st["github_wait_until"] = stamp_of(max(info["spent_until"], epoch_of(st.get("github_wait_until"))))
             st["github_wait_floor"] = info.get("below_floor")
+            st["github_wait_public"] = not key
             st["last_sync"] = {**ended_now(), "calls": calls + n, "copied": 0, "problems": 0,
                                "stopped": "under the floor of GitHub's allowance this skill keeps"
                                if info.get("below_floor") else "GitHub's allowance is spent"}
@@ -5956,13 +6049,13 @@ def sync(p, args):
             continue
         asked = st["keys"][low].pop("none_shown", None)
         new = {x.lower() for x in others[low]}      # the account's new name: once its key answers, what is not in that list either is gone
-        if not mine or any(g in found for g in mine) or new and new <= read or not new and (len(mine) == 1 or asked and owners[owner].get("none_ok") == asked):
+        if not mine or any(g in found for g in mine) or new and new <= read or not new and (len(mine) == 1 and low not in public or asked and owners[owner].get("none_ok") == asked):
             continue
         complete.discard(low)
         if new and new <= {x.lower() for x in owners}:       # its key is here and its list was not read: that is said above, with its step
             continue
         st["keys"][low]["none_shown"] = asked or now_utc()
-        problems.append(all_gone_line(p, owner, len(mine), others[low]))
+        problems.append(all_gone_line(p, owner, len(mine), others[low], low in public))
         for g in mine:
             state[g]["problem"] = "cannot refresh: " + problems[-1]
     # M501: whose each name is, by this list; for an owner whose list was not read now, or showed none at all, as the last one had it
@@ -6095,7 +6188,7 @@ def sync(p, args):
     for gid, rec in state.items():
         if gid not in found and rec.get("owner", "").lower() in complete and not rec.get("gone_since"):
             rec["gone_since"] = gone
-            report.append(f"{rec.get('full_name')}: {GONE_WORDS}; its copy is kept")
+            report.append(f"{rec.get('full_name')}: {gone_words(p, rec, public)}; its copy is kept")
     st["last_sync"] = {**ended_now(), "began": began, "calls": calls, "copied": done, "unchanged": unchanged,
                        "problems": len(problems), "full_pass": full_due}
     if full_due and not problems:
@@ -6115,7 +6208,7 @@ def sync(p, args):
                        if rec.get("left_out") and not rec.get("gone_since")), key=lambda x: x[0].lower())
     for name, refs in left_out:
         say(f"problem: {name}: {not_text_line(refs)}")
-    say(f"sync: {github_count_words(len(found), len(complete), len(owners))}, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
+    say(f"sync: {github_count_words(len(found), len(complete), len(owners), len(public))}, {done} copied now, {unchanged} unchanged, {len(problems)} problem(s), "
         f"{calls} GitHub API call(s)" + (", a full pass" if full_due else "")
         + (f", {len(lfs_missing)} cop{'y' if len(lfs_missing) == 1 else 'ies'} without its large files"
            if lfs_missing else "")
@@ -7749,7 +7842,9 @@ def cmd_status(args):
                         f"{setup_again(p)}, which says what this means and what is yours to choose")
     for owner in sorted((s.get("owners") or {})):
         kp = key_path(p, owner)
-        answer, why = key_file_read(kp)
+        answer, why = owner_key_read(p, owner, s["owners"][owner])
+        if s["owners"][owner].get("kind") == PUBLIC:            # M534
+            notes.append(public_only_line(p, owner))
         if answer == "could not be read":
             problems.append(key_unread_line(p, owner, kp, why))
         elif answer == "not there":                 # M92: as after a restore; said at once, never by age alone
@@ -7810,7 +7905,7 @@ def cmd_status(args):
                 cur = forge.by_id(rec["forge_id"]) if up and rec.get("forge_id") else None
                 if cur and cur["name"].lower() != copy_name(name).lower():
                     under = f" under the name {shown_as_is(cur['name'])}"
-            notes.append(f"note: {name}: {GONE_WORDS} since {rec['gone_since']}; its copy is kept{under}")
+            notes.append(f"note: {name}: {gone_words(p, rec, public_owners(s))} since {rec['gone_since']}; its copy is kept{under}")
             continue
         if not chosen(name, s)[0]:                  # M391: left out after it was copied: by your own word, no problem
             left += 1
@@ -7849,6 +7944,8 @@ def cmd_status(args):
                      f"kept as {'it was' if left == 1 else 'they were'} at {'its' if left == 1 else 'their'} last sync, and not "
                      "refreshed (to see the names, run: left-out)")
     for owner, k in sorted((st.get("keys") or {}).items()):
+        if owner in public_owners(s):               # M534: no key, so no end of one
+            continue
         exp = k.get("expires") or ""
         when = key_end_epoch(exp)
         if when is None:
@@ -8803,15 +8900,24 @@ RESTORED_NO_KEYS = ("Your GitHub keys are not in a backup. To keep the copies cu
 GONE_WORDS = "gone from GitHub (or no longer visible to its key)"
 
 
-def github_count_words(n, read, owners):
+def gone_words(p, rec, public):
+    """M534: a project made private is not in the list that GitHub shows without a key, and its line says so, with the way back."""
+    owner = rec.get("owner") or ""
+    if owner.lower() not in public:
+        return GONE_WORDS
+    return f"no longer in GitHub's public list (private now, or gone; if private, a key copies it again: {own_command(p, 'key', 'set', owner)})"
+
+
+def github_count_words(n, read, owners, public=0):
     """M92 (G6.40): the count of sync's line and of status's. A number stands only for owners whose list was read:
     none read is said as that, never as 0; some read names how many of how many. M257 (G6.44): the number is what
     the keys show, and is said as that; what GitHub holds beyond them the tool cannot know."""
     if not read:
         return "nothing read from GitHub"
+    show = "your keys show" if not public else "GitHub's public lists show" if public >= owners else "your keys and GitHub's public lists show"
     if read == owners:
-        return f"your keys show {n} on GitHub"
-    return f"your keys show {n} on GitHub for {read} of {owners} owners"
+        return f"{show} {n} on GitHub"
+    return f"{show} {n} on GitHub for {read} of {owners} owners"
 
 
 def status_count_words(st, s):
@@ -8822,7 +8928,7 @@ def status_count_words(st, s):
     if not kept:
         return "no count from GitHub yet (a sync makes it)"
     owners = {o.lower() for o in s.get("owners") or {}} | set(kept["owners"])
-    words = github_count_words(kept["shown"], len(kept["owners"]), len(owners))
+    words = github_count_words(kept["shown"], len(kept["owners"]), len(owners), len(public_owners(s)))
     return words + (f" ({kept['left_out']} of them left out by your lists, at the last count)" if kept["left_out"] else "")
 
 
@@ -9032,7 +9138,8 @@ def setup_from(p, args):
         up, shut = False, e
     ids = [r["forge_id"] for r in (st.get("repos") or {}).values() if r.get("forge_id")]
     n = len(ids)
-    owners = ", ".join(sorted((load_settings(p).get("owners") or {}))) or "(none)"
+    s = load_settings(p)
+    owners = ", ".join(sorted(o for o in s.get("owners") or {} if o.lower() not in public_owners(s)))
     name = os.path.basename(src)
     held = unread = 0
     if up:
@@ -9066,7 +9173,10 @@ def setup_from(p, args):
             say(NAMES_UNREAD.format(name=shown + so, said=said))
         else:
             say(not_as_listed_line(wrong, NOT_BACK.replace("{name}", (shown + so).replace("{", "{{").replace("}", "}}"))))
-    say(RESTORED_NO_KEYS.format(owners=owners))
+    if owners or not public_owners(s):
+        say(RESTORED_NO_KEYS.format(owners=owners or "(none)"))
+    for o in sorted(public_owners(s)):              # M534: it needs none
+        say(public_only_line(p, o))
     say("Your Gitea password is the one it had on the old computer.")
     if not ok:
         say(f"The forge's service did not start: {why}")
@@ -11136,6 +11246,9 @@ def main(argv=None):
     kset = ks.add_parser("set", help="keep one owner's read-only key, read from standard input")
     kset.add_argument("owner", help="your GitHub account, or one organisation")
     kset.set_defaults(fn=cmd_key_set)
+    knone = ks.add_parser("none", help="copy one owner's public projects with no key; its private ones are not seen")
+    knone.add_argument("owner", help="a GitHub account, or one organisation")
+    knone.set_defaults(fn=cmd_key_none)
     c = sub.add_parser("config", help="choose what is copied: include or exclude patterns of owner/name")
     c.add_argument("what", choices=["include", "exclude"])
     c.add_argument("patterns", nargs="*")

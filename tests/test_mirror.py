@@ -5810,6 +5810,156 @@ class G3(unittest.TestCase):
             else:
                 mirror.MAC_LAST_FOLDERS = saved_folders
 
+    def public_world(self, w, *names, owner="someone"):
+        for n in names:
+            w.gh.add_repo(owner, n, private=False)
+            w.gh.commit(f"{owner}/{n}", {"f": n.encode()})
+
+    def test_G3_40_a_public_project_is_copied_with_no_key_and_goes_on_by_itself(self):
+        """M534: a person with public projects only had to make a key for nothing: without one there was no copy at all."""
+        with World(self) as w:
+            self.public_world(w, "alpha", "beta")
+            w.gh.add_repo("someone", "secret")
+            w.gh.commit("someone/secret", {"f": b"private"})
+            self.assertIn("For public projects alone no key is needed: key none ", w.sync()[1])
+            rc, out = quiet(mirror.main, ["key", "none", "someone"])
+            self.assertEqual((rc, "Kept: someone is copied with no key. GitHub shows 2 public project(s) of it now." in out), (0, True), out)
+            only = "someone: public projects only. No key is kept for someone, so a private project of it is not seen and not copied."
+            rc, out = w.sync("--announce")
+            self.assertEqual((rc, only in out, "someone/secret" in out, "end date of the key" in out), (0, True, False, False), out)
+            rc, out = w.go()
+            self.assertEqual((rc, only in out, "They are: someone/alpha, someone/beta." in out), (0, True, True), out)
+            rc, out = w.sync()
+            self.assertEqual((rc, "sync: GitHub's public lists show 2 on GitHub, 2 copied now, 0 unchanged, 0 problem(s)" in out), (0, True), out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, only in out, "copies: GitHub's public lists show 2 on GitHub, 2 copied" in out, "key for someone" in out, "problem:" in out),
+                             (0, True, True, False, False), out)
+            new = w.gh.commit("someone/alpha", {"g": b"new work"})
+            rc, out = w.sync("--from-timer")
+            self.assertEqual((rc, "1 copied now, 1 unchanged" in out), (0, True), out)
+            self.assertEqual(w.forge_refs("someone--alpha")["refs/heads/main"], new)
+            self.assertEqual(quiet(mirror.main, ["restore", "--check"])[0], 0)
+            self.assertEqual((w.gh.with_key, w.gh.writes()), ([], []))      # GitHub was never sent a key, and nothing was written there
+            self.assertFalse(os.path.exists(mirror.key_path(w.p, "someone")))
+
+    def test_G3_40_a_public_list_that_is_refused_or_empty_is_never_no_projects(self):
+        """M534: the hour's 60 calls spent, an account that is not there any more, an empty list: no copy is called gone."""
+        with World(self) as w:
+            self.public_world(w, "alpha")
+            for name, words in (("nobody", "GitHub shows no account of this name now (404)"), ("empty", "GitHub shows no public project of empty now")):
+                w.gh.accounts.add("empty")
+                rc, out = quiet(mirror.main, ["key", "none", name])
+                self.assertEqual((rc, words in out, mirror.load_settings(w.p).get("owners") or {}), (1, True, {}), out)
+            w.gh.public_remaining = 0
+            rc, out = quiet(mirror.main, ["key", "none", "someone"])
+            self.assertEqual((rc, "without a key, is spent until" in out, mirror.load_settings(w.p).get("owners") or {}), (1, True, {}), out)
+            w.gh.public_remaining = 60
+            self.assertEqual(quiet(mirror.main, ["key", "none", "someone"])[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            held = w.forge_refs("someone--alpha")
+
+            def stands():
+                rec = next(iter(mirror.load_state(w.p)["repos"].values()))
+                self.assertEqual((rec.get("gone_since") or "", w.forge_refs("someone--alpha")), ("", held))
+
+            w.gh.public_remaining = 0                                   # spent: the sync waits, and no project fails
+            rc, out = w.sync()
+            self.assertEqual((rc, "without a key, is spent until" in out, "problem:" in out), (0, True, False), out)
+            stands()
+            st = mirror.load_state(w.p)
+            st.pop("github_wait_until")
+            mirror.save_state(w.p, st)
+            w.gh.public_remaining = 60
+            w.gh.accounts.add("someone")
+            r = w.gh.repos["someone/alpha"]
+            for how, words in (("private", "GitHub's public list shows none of the 1 project(s) copied from it"),
+                               ("gone", "GitHub shows no account of this name now (404)")):
+                r["private"] = True                                     # the list is read, and empty
+                if how == "gone":
+                    w.gh.accounts.clear()
+                    w.gh.repos.clear()
+                rc, out = w.sync()
+                self.assertEqual((rc, words in out), (1, True), out)
+                stands()
+                rc, out = quiet(mirror.main, ["status"])
+                self.assertEqual((rc, words in out), (1, True), out)
+            w.gh.accounts.add("someone")                                # they went on purpose: the person's word, and only then
+            self.assertEqual(w.sync()[0], 1)
+            rc, out = quiet(mirror.main, ["key", "none", "someone"])
+            self.assertEqual(rc, 0, out)
+            rc, out = w.sync()
+            self.assertEqual((rc, "someone/alpha: no longer in GitHub's public list" in out), (0, True), out)
+            self.assertEqual(w.forge_refs("someone--alpha"), held)
+
+    def test_G3_40_a_project_made_private_later_keeps_its_copy_and_status_names_it(self):
+        with World(self) as w:
+            self.public_world(w, "alpha", "beta")
+            self.assertEqual(quiet(mirror.main, ["key", "none", "someone"])[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            held = w.forge_refs("someone--beta")
+            w.gh.repos["someone/beta"]["private"] = True
+            words = "someone/beta: no longer in GitHub's public list (private now, or gone; if private, a key copies it again: "
+            rc, out = w.sync()
+            self.assertEqual((rc, words + mirror.own_command(w.p, "key", "set", "someone") in out), (0, True), out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, "note: " + words in out), (0, True), out)
+            self.assertEqual(w.forge_refs("someone--beta"), held)
+            new = w.gh.commit("someone/beta", {"g": b"after it was made private"})
+            rc, out = w.key_set("Someone")                              # the step it names; the name typed another way is the same owner
+            self.assertEqual((rc, list(mirror.load_settings(w.p)["owners"].items())), (0, [("Someone", {"kind": "user"})]), out)
+            rc, out = w.sync()
+            self.assertEqual((rc, "your keys show 2 on GitHub" in out), (0, True), out)
+            self.assertEqual(w.forge_refs("someone--beta")["refs/heads/main"], new)
+            self.assertNotIn("public projects only", quiet(mirror.main, ["status"])[1])
+
+    def test_G3_40_with_a_key_kept_nothing_changes_and_key_none_says_so(self):
+        """M534: an owner that has a key stays as it is, beside one that has none; the small allowance of the one never stops the other."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "secret")
+            w.gh.commit("someone/secret", {"f": b"private"})
+            self.public_world(w, "x", owner="acme")
+            w.gh.repos["acme/x"]["owner"]["type"] = "Organization"
+            self.assertEqual(w.key_set()[0], 0)
+            was = fread(w.p["settings"]), fread(mirror.key_path(w.p, "someone"))
+            for name in ("someone", "SomeOne"):
+                rc, out = quiet(mirror.main, ["key", "none", name])
+                self.assertEqual((rc, f"Nothing was changed: {name} is copied with a key" in out), (2, True), out)
+                self.assertEqual((fread(w.p["settings"]), fread(mirror.key_path(w.p, "someone"))), was)
+            self.assertEqual(quiet(mirror.main, ["key", "none", "acme"])[0], 0)
+            rc, out = w.first_sync()
+            self.assertEqual((rc, "sync: your keys and GitHub's public lists show 2 on GitHub, 2 copied now" in out), (0, True), out)
+            self.assertFalse([x for x in w.gh.with_key if "acme" in x], w.gh.with_key)       # someone's key is never sent for acme's
+            w.gh.public_remaining = 0
+            new = w.gh.commit("someone/secret", {"g": b"new work"})
+            rc, out = w.sync()
+            self.assertEqual((rc, "problem: acme: GitHub's allowance for this computer's internet address, without a key" in out), (1, True), out)
+            self.assertEqual(w.forge_refs("someone--secret")["refs/heads/main"], new)
+            self.assertFalse(mirror.load_state(w.p).get("github_wait_until"))
+            os.remove(mirror.key_path(w.p, "someone"))                  # as after a restore: its key is owed, never taken for none
+            rc, out = quiet(mirror.main, ["key", "none", "someone"])
+            self.assertEqual((rc, "that key is not here now" in out, mirror.load_settings(w.p)["owners"]["someone"]), (2, True, {"kind": "user"}), out)
+
+    def test_G3_40_the_accounts_new_name_takes_the_place_of_the_old_one(self):
+        with World(self) as w:
+            self.public_world(w, "alpha", "beta")
+            self.assertEqual(quiet(mirror.main, ["key", "none", "someone"])[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            here = list(w.gh.repos.values())
+            os.rename(os.path.join(w.gh.root, "someone"), os.path.join(w.gh.root, "someone-new"))
+            w.gh.repos.clear()
+            for r in here:
+                r["owner"]["login"], r["full_name"] = "someone-new", "someone-new/" + r["name"]
+                w.gh.repos[r["full_name"]] = r
+            rc, out = w.sync()
+            self.assertEqual((rc, mirror.own_command(w.p, "key", "none", "NEWNAME") in out), (1, True), out)
+            self.assertEqual(quiet(mirror.main, ["key", "none", "someone-new"])[0], 0)
+            self.assertEqual(list(mirror.load_settings(w.p)["owners"]), ["someone-new"])
+            rc, out = w.sync()
+            self.assertEqual((rc, "2 on GitHub" in out, "problem:" in out), (0, True, False), out)
+            rc, out = quiet(mirror.main, ["status"])
+            self.assertEqual((rc, "problem:" in out), (0, False), out)
+            self.assertEqual(w.forge_refs("someone-new--alpha"), w.gh_refs("someone-new/alpha"))
+
     def test_G3_36_the_two_folders_come_last_and_once_and_on_a_mac_only(self):
         """M533: launchd's own folders stay first, so git stays the one it was; a folder that is there already is not named twice."""
         saved_path, saved_system = os.environ["PATH"], mirror.system

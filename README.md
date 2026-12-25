@@ -178,6 +178,11 @@ away; not seen on a Mac.
   On Windows: Git for Windows, from https://git-scm.com.
   As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
   Macs that already had them.
+- **Only public projects? Then you need no key** (from 0.1.6). After setup, your agent runs `key none` and the owner's name, or
+  you do. Every public project of that account or organisation is copied and kept current. A private one is not seen,
+  so it is not copied and not named; `status` says "public projects only" as long as it is so. Without a key GitHub
+  answers 60 questions an hour for your whole internet connection; the mirror asks 4 an hour for an owner with up to
+  100 public projects. With `key set` later, the private ones join. Not seen by us yet on a real computer: this road.
 - **Make one read-only key for each owner whose projects are to be copied**: your own account, and each
   organisation you name. Each one is a fine-grained key with read-only access to Contents and Metadata. An
   organisation may have to approve a key before it works. The agent shows you the page and the settings. It never
