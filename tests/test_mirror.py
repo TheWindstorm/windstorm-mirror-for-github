@@ -14554,10 +14554,14 @@ class G7(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", name])
                 line = next(x for x in out.splitlines() if x.startswith("  git "))
                 self.assertIn(f"/{(aside if refs == old else 'someone--alpha')}.git push ", line)
+            went = max(r.get("gone_since") or "" for r in mirror.load_state(w.p)["repos"].values())
+            while mirror.now_utc() <= went:                   # two that went in the same second are told apart by nothing (seen 2026-12-25)
+                time.sleep(0.05)
             w.gh.delete("someone/alpha")                      # both gone now: the name means the one that went last
             self.assertEqual(w.sync()[0], 0)
             home = bare_home(root, "last")
-            self.assertEqual((quiet(mirror.main, ["restore", "--to", home, "someone/alpha"])[0], git_all_refs(home)), (0, new))
+            rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/alpha"])
+            self.assertEqual((rc, git_all_refs(home)), (0, new), out)
             self.assertEqual(quiet(mirror.main, ["restore", "--to", bare_home(root, "none"), "someone--alpha--was-1"])[0], 2)
             # made anew once more, and its first copy fails: the older one is not sent in its place, on neither road
             w.gh.add_repo("someone", "alpha")
