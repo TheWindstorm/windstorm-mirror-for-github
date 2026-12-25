@@ -10511,6 +10511,57 @@ class G6(unittest.TestCase):
                 rc, out = quiet(mirror.main, ["setup", "--linger"])
                 self.assertEqual(rc, 0, out)
 
+    def test_G6_95_a_mirror_reached_by_a_link_is_left_on_and_a_moved_one_is_no_copy(self):
+        """M531, two neighbours. The mirror's folder is typed through a link to it, while its service starts it by its plain name: uninstall
+        and setup stop, change nothing and print the line with the plain name. And a folder that was moved, with nothing at its old name, is
+        no copy: the record of it takes no road of a copy's."""
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            home = os.environ["WSM_HOME"]
+            link = home + " link"
+            keys = os.path.join(home, "config")
+            files = lambda: {os.path.join(r, x): fread_bytes(os.path.join(r, x)) for r, _, xs in os.walk(keys) for x in xs}   # noqa: E731
+            units = {f: fread_bytes(f) for f in mirror.service_expected(w.p)}
+            was, on = files(), set(w.home.units_up)
+            self.assertTrue(was and on)
+            try:
+                os.symlink(home, link)
+                os.environ["WSM_HOME"] = link
+                for args in (("uninstall",), ("setup", "--linger")):
+                    with self.subTest(world="reached by a link", args=args):
+                        rc, out = quiet(mirror.main, list(args))
+                        self.assertEqual((files(), set(w.home.units_up)), (was, on), out)
+                        self.assertEqual({f: fread_bytes(f) for f in units if os.path.exists(f)}, units, out)
+                        self.assertEqual(rc, 2, out)
+                        self.assertIn("Nothing was changed.", out)
+                        self.assertIn(f"run it with that home: WSM_HOME={shlex.quote(home)} ", out)
+            finally:
+                os.environ["WSM_HOME"] = home
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            home = os.environ["WSM_HOME"]
+            moved, units = home + " moved", list(mirror.service_expected(w.p))
+            try:
+                os.rename(home, moved)
+                os.environ["WSM_HOME"] = moved
+                with self.subTest(world="moved: nothing at the old name"):
+                    q = mirror.paths()
+                    self.assertFalse(mirror.copied_record(q, mirror.read_made(q)[0]))
+                    for args in (("setup", "--dry-run"), ("setup", "--linger"), ("uninstall",)):
+                        rc, out = quiet(mirror.main, list(args))
+                        self.assertNotIn("another home", out)
+                    self.assertEqual((rc, [f for f in units if os.path.exists(f)]), (0, []), out)
+            finally:
+                os.environ["WSM_HOME"] = home
+                if os.path.lexists(moved):
+                    os.rename(moved, home)
+
     def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
         """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
         code): a forge that could not start was started again and again under Restart=on-failure, so `enable --now`
