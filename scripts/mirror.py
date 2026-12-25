@@ -7273,8 +7273,9 @@ def own_addresses():
     return sorted(a.split("%")[0] for a in found if a), unread
 
 
-def answers_on(addresses, port):
-    """The addresses, other than this computer's loopback, on which something answers at this port."""
+def answers_on(addresses, port, slow=None):
+    """The addresses, other than this computer's loopback, on which something answers at this port. One that gave no
+    answer within the limit goes into `slow`: that is not read, and never closed (M139; a refused one is closed)."""
     open_on = []
     for a in addresses:
         if a == "::1" or a.startswith("127."):
@@ -7285,8 +7286,11 @@ def answers_on(addresses, port):
         try:
             with socket.socket(fam, socket.SOCK_STREAM) as s:
                 s.settimeout(0.5)
-                if s.connect_ex((a, int(port))) == 0:
+                got = s.connect_ex((a, int(port)))
+                if got == 0:
                     open_on.append(a)
+                elif slow is not None and got in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ETIMEDOUT):
+                    slow.append(a)
         except OSError:
             pass
     return open_on
@@ -7984,7 +7988,11 @@ def cmd_status(args):
     addrs, name_unread = own_addresses()
     if name_unread:
         notes.append("note: " + name_unread)
-    outside = answers_on(addrs, st["port"])
+    slow = []
+    outside = answers_on(addrs, st["port"], slow)
+    if slow:
+        notes.append(f"note: whether something answers on port {st['port']} at {', '.join(slow)} could not be read: no "
+                     "answer in half a second")
     wide = door_wide(st["port"]) if outside and up else None
     beside, outside = (outside, []) if wide is False else ([], outside)     # M360: a program beside the forge is no problem of it
     phase("addresses tried")
@@ -8085,12 +8093,16 @@ def cmd_status(args):
     say(f"disk: {free_mb} MB free (floor {floor_mb} MB)")
     others = [a for a in addrs if not (a == "::1" or a.startswith("127."))]
     if up:
-        say(f"network: the forge answers on 127.0.0.1 only (tried {len(others)} other address(es) of this computer)"
+        say((f"network: the forge answers on 127.0.0.1 only (tried {len(others)} other address(es) of this computer)"
+             if not slow else f"network: the forge answers on 127.0.0.1 (tried {len(others)} other address(es) of this "
+             f"computer; {len(slow)} could not be read, see the note above)")
             + (f"; a program that is not the forge answers on the same port number at {', '.join(beside)}" if beside else "")
             if not outside else f"network: {'the forge' if wide else 'a program'} answers on {', '.join(outside)} too")
     else:
-        say(f"network: the forge was not reached, so where it answers was not checked (nothing answers on this port "
-            f"at the {len(others)} other address(es) of this computer)" if not outside else
+        say("network: the forge was not reached, so where it answers was not checked (nothing answers on this port "
+            + (f"at the {len(others)} other address(es) of this computer)" if not slow else
+               f"at {len(others) - len(slow)} of the {len(others)} other address(es) of this computer; {len(slow)} could "
+               "not be read, see the note above)") if not outside else
             f"network: the forge was not reached; a program answers on this port at {', '.join(outside)}")
     last = st.get("last_sync") or {}
     say(f"last good sync: {st.get('last_good_sync') or 'none yet'}")
@@ -11219,7 +11231,7 @@ def one_run(fn):
 
 @one_run
 def main(argv=None):
-    # G1.28 (M208): on Windows the first act, before any other: what is not there yet, and when. Nothing is
+    # G1.28 (M208): on Windows the first act, before any other: what is not there yet. Nothing is
     # read or made before it: no lock, no process asked after, no folder.
     if (sys.argv[1:] if argv is None else list(argv)) == ["session-line"]:     # M272: the plugin's hook, silent on Windows
         return 0 if sys.platform == "win32" else cmd_session_line()
@@ -11232,8 +11244,8 @@ def main(argv=None):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors=errors)
         say(f"Stopped: Windstorm Mirror for GitHub {VERSION} does not run on Windows yet; none of its commands works "
-            "there. Nothing was made. Windows is planned for version 0.2.0; the README's Windows part says when. Until "
-            "then, run it on Linux or a Mac.")
+            "there. Nothing was made. Windows is planned for version 0.2.0; the README's first screen says what works on "
+            "Windows today. Until then, run it on Linux or a Mac.")
         return 3
     take_what_comes_in()            # G6.38 (M222), before any command reads what the person types or pipes in
     look_in_the_macs_folders_too()  # G3.36 (M533), before any command starts a program

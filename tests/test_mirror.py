@@ -3147,7 +3147,7 @@ class G1(unittest.TestCase):
             + [""])
         words = (f"Stopped: Windstorm Mirror for GitHub {mirror.VERSION} does not run on Windows yet; none of its "
                  "commands works there. Nothing was made. Windows is planned for version 0.2.0; the README's "
-                 "Windows part says when. Until then, run it on Linux or a Mac.")
+                 "first screen says what works on Windows today. Until then, run it on Linux or a Mac.")
 
         def run(home, cmd, direct=False):
             env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
@@ -16797,8 +16797,9 @@ class G8(unittest.TestCase):
         try:
             v4 = [a for a in others if ":" not in a]
             if v4:                                     # an address on a bridge that is down answers nothing at all
-                caught = mirror.answers_on(addrs, wide.getsockname()[1])
-                self.assertTrue(caught, "a listener on every address was not caught on any of them")
+                slow = []
+                caught = mirror.answers_on(addrs, wide.getsockname()[1], slow)
+                self.assertTrue(caught or slow, "a listener on every address was not caught on any of them")
                 self.assertTrue(set(caught) <= set(v4))
         finally:
             wide.close()
@@ -16829,19 +16830,74 @@ class G8(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertTrue(read, "status did not read this computer's addresses")
             now = [a for a in read[-1] if not (a == "::1" or a.startswith("127."))]
-            self.assertIn(f"network: the forge answers on 127.0.0.1 only (tried {len(now)} other address(es)", out)
+            self.assertIn("network: the forge answers on 127.0.0.1" + ("" if "no answer in half a second" in out else " only") + f" (tried {len(now)} other address(es)", out)
             for wide, code, told, network in (
                     (True, 1, "problem: the forge answers on 192.0.2.7, not only on 127.0.0.1: other computers may reach it",
                      "network: the forge answers on 192.0.2.7 too"),
                     (None, 1, "at 192.0.2.7; whether it is this mirror's forge could not be read", "network: a program answers on 192.0.2.7 too"),
                     (False, 0, "", "; a program that is not the forge answers on the same port number at 192.0.2.7")):
-                with self.subTest(a_listener_on_every_address=wide), mock.patch.object(mirror, "answers_on", lambda a, p: ["192.0.2.7"]), \
+                with self.subTest(a_listener_on_every_address=wide), mock.patch.object(mirror, "answers_on", lambda a, p, slow: ["192.0.2.7"]), \
                         mock.patch.object(mirror, "door_wide", lambda port: wide):
                     rc, out = status()
                     self.assertEqual(rc, code, out)
                     self.assertIn(told, out)
                     self.assertIn(network, out)
                     self.assertEqual("may reach it" in out, wide is True, out)
+
+    def test_G8_1_an_address_that_gives_no_answer_in_time_is_not_read_and_never_closed(self):
+        """M139 (seen 2026-12-23 on GitHub's Mac runner, run 51259931486: a program listened on every address, the
+        Mac's own address was not caught, and status said that nothing answers there): an address whose connection got
+        no answer within the limit is named in one note as not read, forge up or down, and no line counts it as
+        closed. A refused one stays closed, one that answers stays the problem it is. The stand-in answers in the
+        numbers a real socket gave (Python 3.9.25 and 3.13.13 on Linux: EAGAIN after 0.5 s, ECONNREFUSED)."""
+        from unittest import mock
+        real, says = socket.socket, {"192.0.2.7": errno.EAGAIN, "192.0.2.8": errno.ECONNREFUSED}
+
+        class Slow(real):
+            def connect_ex(self, to):
+                return says[to[0]] if to[0] in says else real.connect_ex(self, to)
+        with World(self) as w:
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            w.key_set()
+            self.assertEqual(w.first_sync()[0], 0)
+
+            def told():
+                mirror.DOOR_SEEN.clear()
+                with mock.patch.object(mirror.socket, "socket", Slow), \
+                        mock.patch.object(mirror, "own_addresses", lambda: (["127.0.0.1"] + sorted(says), "")):
+                    return status()
+            note = "note: whether something answers on port {} at {} could not be read: no answer in half a second"
+            rc, out = told()                                                 # 1. the forge up, one address slow
+            self.assertEqual(rc, 0, out)
+            self.assertEqual([x for x in out.splitlines() if "half a second" in x], [note.format(w.port, "192.0.2.7")])
+            self.assertIn("network: the forge answers on 127.0.0.1 (tried 2 other address(es) of this computer; 1 could "
+                          "not be read, see the note above)", out)
+            self.assertNotIn("127.0.0.1 only", out)
+            self.assertNotIn("problem:", out)
+            says["192.0.2.9"] = errno.EAGAIN                                 # 2. two slow: still one note
+            rc, out = told()
+            self.assertEqual(rc, 0, out)
+            self.assertEqual([x for x in out.splitlines() if "half a second" in x],
+                             [note.format(w.port, "192.0.2.7, 192.0.2.9")])
+            says["192.0.2.9"] = 0                                            # 3. one answers beside a slow one
+            with mock.patch.object(mirror, "door_wide", lambda port: True):
+                rc, out = told()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("problem: the forge answers on 192.0.2.9, not only on 127.0.0.1", out)
+            self.assertIn(note.format(w.port, "192.0.2.7"), out)
+            del says["192.0.2.9"]
+            w.home.forge_follows = False                                     # 4. the forge down
+            port = stop_forge(w.home)
+            rc, out = told()
+            self.assertEqual(rc, 1, out)
+            self.assertIn(note.format(port, "192.0.2.7"), out)
+            self.assertIn("(nothing answers on this port at 1 of the 2 other address(es) of this computer; 1 could not be "
+                          "read, see the note above)", out)
+            says["192.0.2.7"] = errno.ECONNREFUSED                           # 5. all refused: the words as before
+            rc, out = told()
+            self.assertNotIn("half a second", out)
+            self.assertIn("(nothing answers on this port at the 2 other address(es) of this computer)", out)
 
     def test_G8_4_the_forge_never_writes_what_may_log_in_to_this_computer(self):
         """M64 (seen 2026-11-23 with the real pinned Gitea): stock Gitea writes the account's ~/.ssh/authorized_keys
@@ -17787,16 +17843,22 @@ class G8(unittest.TestCase):
             w.gh.commit("someone/alpha", {"a": b"1"})
             self.assertEqual(w.key_set()[0], 0)
             self.assertEqual(w.first_sync()[0], 0)
-            read, caught, real_addrs, real_ans = [], [], mirror.own_addresses, mirror.answers_on
+            read, caught, late, real_addrs, real_ans = [], [], [], mirror.own_addresses, mirror.answers_on
 
             def addrs():                                 # G5.4 (M244): status reads (addresses, unread)
                 got = real_addrs()
                 read.append(got[0])
                 return got
 
-            def ans(a, p):
-                caught.append(real_ans(a, p))
+            def ans(a, p, slow):
+                caught.append(real_ans(a, p, slow))
+                late.append(list(slow))              # M139: no answer in time, on this computer, this time
                 return caught[-1]
+
+            def at_none():
+                n, m = others(), len(late[-1])
+                return (f"at {n - m} of the {n} other address(es) of this computer; {m} could not be read, see the note "
+                        "above)" if m else f"at the {n} other address(es) of this computer)")
 
             def others():
                 return len([a for a in read[-1] if not (a == "::1" or a.startswith("127."))])
@@ -17812,7 +17874,7 @@ class G8(unittest.TestCase):
                 self.assertEqual(caught[-1], [])
                 self.assertEqual(lines(out, "network: "), [
                     "network: the forge was not reached, so where it answers was not checked (nothing answers on this "
-                    f"port at the {others()} other address(es) of this computer)"])
+                    "port " + at_none()])
                 self.assertNotIn("the forge answers on", out)
                 wide = socket.socket(socket.AF_INET, socket.SOCK_STREAM)       # 2. another program, every address
                 wide.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -17827,14 +17889,16 @@ class G8(unittest.TestCase):
                     f"(pinned {mirror.GITEA_VERSION})"])
                 v4 = [a for a in read[-1] if ":" not in a and not a.startswith("127.")]
                 if v4:                                 # an address on a bridge that is down answers nothing at all
-                    self.assertTrue(caught[-1], "a listener on every address was not caught on any of them")
+                    self.assertTrue(caught[-1] or late[-1], "a listener on every address was not caught on any of them")
+                for a in late[-1]:
+                    self.assertIn(a, [x for x in lines(out, "note: ") if "half a second" in x][0])
                 for a in caught[-1]:
                     self.assertIn(f"problem: a program answers on port {port} at {a}, and it is not this mirror's "
                                   "forge as far as this computer says", out)
                 self.assertEqual(lines(out, "network: "), [
                     f"network: the forge was not reached; a program answers on this port at {', '.join(caught[-1])}"
                     if caught[-1] else "network: the forge was not reached, so where it answers was not checked "
-                    f"(nothing answers on this port at the {others()} other address(es) of this computer)"])
+                    "(nothing answers on this port " + at_none()])
                 self.assertNotIn("the forge answers on", out)
                 real_read = mirror.read_door                                   # 3. the door unread
 
@@ -17865,7 +17929,8 @@ class G8(unittest.TestCase):
                                                          f"{w.port}/ (pinned {mirror.GITEA_VERSION})"])
                 self.assertEqual(lines(out, "network: "), [
                     f"network: the forge answers on 127.0.0.1 only (tried {others()} other address(es) of this "
-                    "computer)"])
+                    "computer)" if not late[-1] else f"network: the forge answers on 127.0.0.1 (tried {others()} other "
+                    f"address(es) of this computer; {len(late[-1])} could not be read, see the note above)"])
             finally:
                 mirror.own_addresses, mirror.answers_on = real_addrs, real_ans
                 if wide:
@@ -19284,6 +19349,8 @@ class G9(unittest.TestCase):
             mirror.read_door = record
             stack.callback(setattr, mirror, "read_door", real_read)
             rc, out = quiet(mirror.main, ["upgrade-forge"])
+            if "what SQLite leaves of a write that was not ended" in out:      # M261's own line: its next step, once
+                rc, out = quiet(mirror.main, ["upgrade-forge"])
             mirror.read_door = real_read
             self.assertEqual(set(kinds) - {"mine", "none"}, set(), kinds)       # never "other" for our own forge
             self.assertEqual((kinds[0], kinds[-1]), ("mine", "mine"), kinds)     # 28.3.0 before, 28.4.0 after
