@@ -5829,6 +5829,7 @@ class G3(unittest.TestCase):
             self.assertEqual((rc, only in out, "someone/secret" in out, "end date of the key" in out), (0, True, False, False), out)
             rc, out = w.go()
             self.assertEqual((rc, only in out, "They are: someone/alpha, someone/beta." in out), (0, True, True), out)
+            time.sleep(1.1)                         # pushed_at has whole seconds: a push in a fetch's own second is fetched again
             rc, out = w.sync()
             self.assertEqual((rc, "sync: GitHub's public lists show 2 on GitHub, 2 copied now, 0 unchanged, 0 problem(s)" in out), (0, True), out)
             rc, out = quiet(mirror.main, ["status"])
@@ -10416,6 +10417,99 @@ class G6(unittest.TestCase):
                 finally:
                     other.kill()
                     other.wait()
+
+    def test_G6_95_setup_in_a_copy_never_takes_the_service_from_the_first_mirror(self):
+        """M531 (tried on 2026-12-24 with the code of 0.1.3, 0.1.4 and what 0.1.5 was to be): the mirror's folder was copied, and setup was
+        typed for the copy. Each stop named things to move out. The copied record stayed, and by that record the first mirror's service files
+        were this folder's own: setup ended 0, the service started an empty forge in the copy, and the first mirror stood still. The steps
+        are taken here as an older setup prints them; then the end of that road, a folder with nothing but the copied record, is asked by itself."""
+        from unittest import mock
+
+        def from_the_cache(p, *a, **k):         # nothing is fetched from the internet
+            if os.path.exists(p["bin"]):
+                return False
+            os.makedirs(os.path.dirname(p["bin"]), exist_ok=True)
+            shutil.copyfile(real_gitea(), p["bin"])
+            os.chmod(p["bin"], 0o755)
+            mirror.claim(p["bin"])
+            return True
+        with World(self) as w, mock.patch.object(mirror, "fetch_forge", from_the_cache):
+            w.gh.add_repo("someone", "alpha")
+            w.gh.commit("someone/alpha", {"a": b"1"})
+            self.assertEqual(w.key_set()[0], 0)
+            self.assertEqual(w.first_sync()[0], 0)
+            home, copy, record = os.environ["WSM_HOME"], os.environ["WSM_HOME"] + " copy", os.path.join("data", mirror.MADE_RECORD)
+            units = list(mirror.service_expected(w.p))
+            was = {f: fread_bytes(f) for f in units + [w.p["app_ini"], os.path.join(home, record)]}
+            runs = lambda: [pr.pid for pr in w.home.procs if pr.poll() is None]            # noqa: E731  (the forges this test started itself)
+
+            def typed(*args):
+                """The command for the copy: its words, after everything of the first mirror was looked at."""
+                ran_as, on, done = runs(), set(w.home.units_up), len(w.home.calls)
+                rc, out = quiet(mirror.main, list(args))
+                self.assertEqual({f: fread_bytes(f) for f in was if os.path.exists(f)}, was, "a file of the first mirror was changed: " + out)
+                self.assertEqual((runs(), set(w.home.units_up)), (ran_as, on), out)
+                self.assertEqual([c for c in w.home.calls[done:] if {"start", "stop", "enable", "disable", "restart", "bootout", "bootstrap", "kickstart"} & set(c)], [], out)
+                self.assertEqual(rc, 2, out)
+                return out
+
+            def stopped_at_once(out, cmd):
+                self.assertIn("Nothing was changed.", out)
+                self.assertNotIn("move those out", out)
+                self.assertIn(f"run it with that home: WSM_HOME={shlex.quote(home)} ", out)
+                self.assertIn(f" {cmd}", out)
+            try:
+                os.environ["WSM_HOME"] = copy
+                shutil.copytree(home, copy, symlinks=True, ignore=lambda d, ns: [x for x in ns if x.startswith("gitea.db-") or stat.S_ISSOCK(os.lstat(os.path.join(d, x)).st_mode)])
+                with self.subTest(left="the whole copy"):
+                    out = first_words = typed("setup", "--linger")
+                    for turn in range(5):
+                        named = re.search(r"things the skill did not make: (.*?)(?: and \d+ more)?\. The skill writes only into", out, re.S)
+                        if not named:
+                            break
+                        aside = os.path.join(w.home.tmp, f"my own folder, {turn}")
+                        os.mkdir(aside)
+                        for x in named.group(1).split(", "):
+                            os.rename(x, os.path.join(aside, os.path.relpath(x, copy).replace(os.sep, "+")))
+                        out = typed("setup", "--linger")
+                    stopped_at_once(first_words, "setup")
+                shutil.rmtree(copy)
+                os.makedirs(os.path.join(copy, "data"), 0o700)
+                shutil.copyfile(os.path.join(home, record), os.path.join(copy, record))
+                for args in (("setup",), ("setup", "--linger"), ("setup", "--linger", "--use-this-folder"), ("setup", "--dry-run"), ("uninstall",)):
+                    with self.subTest(left="the copied record alone", args=args):
+                        stopped_at_once(typed(*args), args[0])
+                with open(os.path.join(copy, record), encoding="utf-8") as fh:
+                    both = json.load(fh)
+                q = mirror.paths()
+                both["made"][os.path.abspath(q["forge"])] = "tree:forge"
+                with open(os.path.join(copy, record), "w", encoding="utf-8") as fh:
+                    json.dump(both, fh)
+                for args in (("setup", "--linger"), ("uninstall",)):
+                    with self.subTest(left="an older setup was cut half way in the copy: the record names both", args=args):
+                        stopped_at_once(typed(*args), args[0])
+                with self.subTest(world="the service starts the copy, as an older setup left it: it is the copy's own"):
+                    unit, text = units[0], fread(units[0])
+                    try:
+                        with open(unit, "w", encoding="utf-8") as fh:
+                            fh.write(mirror.plist_text(q) if mirror.system()[0] == "darwin" else mirror.unit_text(q))
+                        self.assertIsNone(mirror.other_install(q))
+                    finally:
+                        with open(unit, "w", encoding="utf-8") as fh:
+                            fh.write(text)
+                with self.subTest(world="the first mirror is not there any more: nothing is taken from anybody"):
+                    os.rename(home, home + " away")
+                    try:
+                        self.assertFalse(mirror.copied_record(mirror.paths(), mirror.read_made(mirror.paths())[0]))
+                    finally:
+                        os.rename(home + " away", home)
+            finally:
+                os.environ["WSM_HOME"] = home
+            with self.subTest(world="the first mirror itself"):
+                self.assertFalse(mirror.copied_record(w.p, mirror.read_made(w.p)[0]))
+                self.assertIsNone(mirror.other_install(w.p))
+                rc, out = quiet(mirror.main, ["setup", "--linger"])
+                self.assertEqual(rc, 0, out)
 
     def test_G6_60_started_is_said_only_from_the_service_managers_own_read(self):
         """M329 (seen 2026-12-16 on a stock Ubuntu 24.04.5 virtual machine, systemd 255; read the same in 0.1.2's
@@ -23465,6 +23559,7 @@ class G6Words(unittest.TestCase):
                 "END_WAIT",                                                      # (how long end-sync waits, M276)
                 "own_command", "setup_again", "setup_with", "cmd_line",          # (the command to run, as it runs;
                                                                                  # setup's own arguments kept, M246)
+                "public_spent",                                                  # (until when GitHub's allowance is spent: M534)
                 "SHOWN_CHANGED",                                                 # (what a ? stands for, M132)
                 "keepers_step",                                                  # (what to take off first: G1.35, G1.36)
                 "untaken",                                                       # (what of the input it could not take, M222)

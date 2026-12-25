@@ -6279,6 +6279,13 @@ def plist_job_args(f):
     return "read", args
 
 
+def copied_record(p, rec):
+    """M531: the record in this folder also speaks for another folder's mirror that is still there, or could not be read: it names that one's
+    forge, as in a copy of a mirror's folder. So what it says of the service's files may be that mirror's word, and what they start decides."""
+    own = os.path.abspath(p["forge"])
+    return any(k != own and v == "tree:forge" and entry_there(k) is not False for k, v in (rec or {}).items())
+
+
 def other_install(p):
     """G9.12: the service file this computer has for the skill, when it runs another home's copy than p's.
     None: there is none, or it runs p's own. Else (the copy it runs, or "" when that could not be read; the file;
@@ -6290,8 +6297,10 @@ def other_install(p):
     f = p["plist"] if system()[0] == "darwin" else p["unit"]
     if not os.path.exists(f):
         return None
-    state, unread = service_file_state(p, read_made(p)[0], f)
-    if state == "yes":                               # this home wrote these very bytes: its own, whatever is parsed
+    rec = read_made(p)[0]
+    state, unread = service_file_state(p, rec, f)
+    copied = copied_record(p, rec)                   # M531: then what the file starts decides, never the record
+    if state == "yes" and not copied:                # this home wrote these very bytes: its own, whatever is parsed
         return None
     argv = None
     if system()[0] == "darwin":
@@ -6305,7 +6314,7 @@ def other_install(p):
             argv = got[0]
     else:
         got = systemd_parsed(SERVICE + ".service")
-        if got is not None and not got[0] and state != "could not be read":
+        if got is not None and not got[0] and state != "could not be read" and not copied:
             # M153 (G9.17; seen in a stand-in trial in a made home): systemd was read, and the unit shows no start
             # line (masked, emptied, or cut down by hand): it runs nothing, so it is no other install, and the file's
             # own bytes decide (named and left by uninstall, setup's stop to move it). Only that answer: one that

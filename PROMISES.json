@@ -5490,6 +5490,22 @@
    "seen": "2026-12-24, read in the code of 0.1.4, 0.1.5's line and 0.2.0's line, before a first copy on a real computer: key set was the only way to name a GitHub account, and it keeps a name only once GitHub has accepted a key for it. So a person whose projects are all public had no copy until they made a key, though GitHub shows such projects to everyone.",
    "promise": "A person with public projects needs no key: key none and the account's name, then the go, and every public project of it is copied and kept current, with no key sent to GitHub, and no login that git on this computer knows. The go and status say that these are the public projects only. An answer of GitHub's that is refused, or a list that is empty, takes no copy away and calls none gone. A project made private later keeps its copy, and status names it, with the step that copies it again. An owner that has a key stays as it is.",
    "proof_owed": "real computers and the real GitHub: a first copy of a public project with no key, a second one after new work, status, and a project back from the copy"
+  },
+  {
+   "owner": "maintainer",
+   "proven": "",
+   "moved_by_person": "",
+   "exception": "",
+   "issue": "",
+   "first_ship_in": "0.1.5",
+   "ship_in": "0.1.5",
+   "moved_why": "",
+   "id": "M531",
+   "codon": "G6.95",
+   "test": "test_G6_95_setup_in_a_copy_never_takes_the_service_from_the_first_mirror",
+   "stand_in": "GitHub and the service manager, and the forge's program comes from the suite's own cache; the forge, its accounts, the folders and the copy are real. What a real systemd does with the same commands is walked on its own. On a Mac nothing was run: the code that decides is the same, read only",
+   "seen": "2026-12-24, found by asking what a copy's `setup` does after a backup's last line sends a person to it, then run with the code of 0.1.3 (d4f0d0dae24b3bc7e5eabee9866262e07e1a13b9), 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652) and what 0.1.5 is to be (db0f6b7f) on Linux, with a real forge and stand-ins for GitHub and the service manager, with the first mirror's service on and off. The mirror's folder was copied and setup was typed for the copy. It stopped, called the mirror's own files \"things the skill did not make\" and said to move them out and to run setup again. With what each stop named moved out, the copied record alone still said that the service files, which start the first mirror, were written by this folder's setup. So setup ended 0: the service started an empty forge in the copy, the first mirror's forge stood still, and nothing more was copied. Every file of the first mirror was as before. Its status and its sync ended 1 and sent the person to setup, which stopped and named the copy. uninstall for the copy, then setup for the first mirror, brought all back, with every version of the project. Kind: RUNS. Not seen on a person's computer. 0.1.4 goes out with it, by the maintainer's word of 2026-12-24. The test of this row is red with 0.1.5's program before the cure (2026-12-25, log sha256 566355a4a48636eb: the service's file named the copy) and green with it.",
+   "promise": "A record that was made for another folder proves nothing about the service. In a copy of a mirror's folder, setup and uninstall look at what the service's file really starts: where that is the first mirror, they stop at their first typing, change nothing, ask nobody to move a file, and name the first mirror's folder. The same holds where nothing but the copied record is left in the folder, with --use-this-folder and --dry-run, and where an older setup was cut half way in the copy. A folder that the service starts is always its own. Limit: the line that the stop prints is for the first mirror; uninstall's would take that one off."
   }
  ],
  "declined": []
