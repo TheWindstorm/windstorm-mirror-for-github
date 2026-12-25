@@ -54,6 +54,11 @@ claude plugin marketplace add https://github.com/TheWindstorm/windstorm-mirror-f
 claude plugin install windstorm-mirror-for-github@windstorm-mirror-for-github
 ```
 
+**Claude Code does not update this plugin by itself until you switch that on.** To do so, type `/plugin` in Claude Code,
+open the Marketplaces tab, choose `windstorm-mirror-for-github`, and choose "Turn on auto-update" (the words of Claude
+Code 2.1.355, read 2026-12-22). By Claude Code's documentation, a new version then comes within about ten minutes of
+your first message in a session, and works after `/reload-plugins` or the next start.
+
 Then start Claude Code again and say: **set up my GitHub mirror**.
 
 On a Mac, run setup from a session logged in at that Mac's screen: the forge runs as a launch agent, which starts
