@@ -3512,20 +3512,21 @@ def cmd_key_none(args):
     kept = key_file_read(key_path(p, owner))[0] != "not there"
     if kept or any(v.get("kind") != PUBLIC for v in mine.values()):
         say(f"Nothing was changed: {owner} is copied with a key, which shows its public projects too"
-            + ("." if kept else f"; that key is not here now. To keep one, in a terminal window of your own: {own_command(p, 'key', 'set', owner)}"))
+            + (", so there is nothing more to run for it." if kept
+               else f"; that key is not here now. To keep one, run, in a terminal window of your own: {own_command(p, 'key', 'set', owner)}"))
         return 2
     info = {}
     listed, why, _ = list_owner(owner, PUBLIC, None, 0, info)
     if info.get("spent_until"):
-        say(f"{public_spent(info['spent_until'])} Nothing was changed. After that time: {again}")
+        say(f"{public_spent(info['spent_until'])} Nothing was changed. After that time, run: {again}")
         return 1
     if listed is None:
-        say(f"{owner}: {why}. Nothing was changed. Once that is mended: {again}")
+        say(f"{owner}: {why}. Nothing was changed. Once that is mended, run: {again}")
         return 1
     asked = ((st.get("keys") or {}).get(owner.lower()) or {}).get("none_shown")      # M503: the person's word on that line
     if not listed and not (mine and asked):
         say(f"GitHub shows no public project of {owner} now, so nothing was changed. A private one needs a key: in a terminal window of "
-            f"your own: {own_command(p, 'key', 'set', owner)}")
+            f"your own, run: {own_command(p, 'key', 'set', owner)}")
         return 1
     ids, was = {str(r["id"]) for r in listed}, set()
     for o in public_owners(s) - {owner.lower()}:        # the account's old name goes, once GitHub itself says that there is none
