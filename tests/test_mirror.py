@@ -21527,7 +21527,7 @@ class G9(unittest.TestCase):
                 sys.stdin = saved
             self.assertEqual((rc, mirror.copies_on_disk(p)), (0, 0), out)
             self.assertIn("The copies are deleted: the 2 on the disk are gone.", out)
-            named = out.split("Not the skill's, so left where they are", 1)[1].split("\nFolders of the skill's", 1)[0]
+            named = out.split("Left where they are (nothing here shows that the skill made them)", 1)[1].split("\nFolders of the skill's", 1)[0]
             for x, f in mine:
                 self.assertEqual(fread(f), "mine")
                 self.assertIn(f"\n  {x}", named)

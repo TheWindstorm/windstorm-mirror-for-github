@@ -6,7 +6,7 @@ You can get one back from it. What to do now: on that computer, say to Claude Co
 Seen on Linux against the real GitHub with a broad login. Not yet seen: a Mac against the real GitHub, and the
 narrow key this page tells you to make.
 
-Status: 0.1.4 (2026-12-25)
+Status: 0.1.5 (2026-12-29)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -36,7 +36,7 @@ Stop at each step marked **Person**, say what it gives you to say, and wait for 
 does not tell you to do.
 
 ```bash
-git clone --branch v0.1.4 https://github.com/TheWindstorm/windstorm-mirror-for-github
+git clone --branch v0.1.5 https://github.com/TheWindstorm/windstorm-mirror-for-github
 ```
 
 **Or keep it as a Claude Code plugin**, so the skill is there in every session. To have it in a session, start
@@ -184,15 +184,16 @@ away; not seen on a Mac.
   files `sudo apt update && sudo apt install git-lfs`. On Fedora: `sudo dnf install git`, and for large files
   `sudo dnf install git-lfs`. On a Mac: git comes with Apple's developer tools, and `xcode-select --install` is Apple's command for
   them; git lfs comes from its own site, https://git-lfs.com, and setup and a `sync` you type
-  find it once it is installed (the automatic sync does not yet: row M533 below).
+  find it once it is installed (so does the automatic sync, where its own installer or Homebrew put it).
   On Windows: Git for Windows, from https://git-scm.com.
   As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
   Macs that already had them.
-- **Only public projects? Then you need no key** (from 0.1.6). After setup, your agent runs `key none` and the owner's name, or
-  you do. Every public project of that account or organisation is copied and kept current. A private one is not seen,
-  so it is not copied and not named; `status` says "public projects only" as long as it is so. Without a key GitHub
-  answers 60 questions an hour for your whole internet connection; the mirror asks 4 an hour for an owner with up to
-  100 public projects. With `key set` later, the private ones join. Not seen by us yet on a real computer: this road.
+- **Only public projects? Then you need no key** (from 0.1.5). After setup, your agent runs `key none` and the owner's
+  name, or you do. Every public project of that account or organisation is copied and kept current. A private one is
+  not seen, so it is not copied and not named; `status` says "public projects only" as long as it is so. Without a key
+  GitHub answers 60 questions an hour for your whole internet connection; the mirror asks 4 an hour for an owner with
+  up to 100 public projects. With `key set` later, the private ones join. Seen by us on 2026-12-25 on one real Linux
+  laptop, with GitHub itself and six public projects, with this road's code before its release; not on a Mac.
 - **Make one read-only key for each owner whose projects are to be copied**: your own account, and each
   organisation you name. Each one is a fine-grained key with read-only access to Contents and Metadata. An
   organisation may have to approve a key before it works. The agent shows you the page and the settings. It never
@@ -201,7 +202,7 @@ away; not seen on a Mac.
   agent: whatever runs inside an agent's session, even a command you start yourself, is shown to the agent. The
   key is then kept in a file only your account and this computer's administrators can read. An agent that runs as you could read that file; the
   skill tells it never to, and never to put a key in its output.
-- **Watch each key's end date yourself**, on GitHub's key page. 0.1.4 says a key is ending only in `status`, two
+- **Watch each key's end date yourself**, on GitHub's key page. 0.1.5 says a key is ending only in `status`, two
   weeks before, and only when it could read the end date; before your go it says, for each key, whether it could, and
   says so there when a key ends sooner than two weeks. A
   key that stops working is said as that, and its copies as not refreshed since their last good refresh.
@@ -291,6 +292,15 @@ Seen only in the test suite, on this computer and on GitHub's runners below: whe
 names, with git made to fail at one call, nothing of its copy moves (row M307); and the words for a removal your
 computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (row M309); and where a disk folds two names into one, `setup --from` names what did not come back, with that disk made by hand in the test (row M306): cured in the code, not tried on a Mac.
 
+On 2026-12-25, on a real Linux laptop, with GitHub itself, no key and the six public projects of our own organisation,
+with the code of 0.1.5's branch that morning (490c4ac): setup, with Gitea from its own site (2 minutes and a half);
+`key none` and the go; the first copy, begun by the mirror's own timer (7 minutes), after which all 684 branches and
+tags that GitHub listed stood in the copies at the same commit; `restore --check` (6 copies, 6 whole); and one project
+brought back with `restore --to` and found whole by git. Then, with nothing typed on that laptop, a branch pushed to
+GitHub was in the copy 11 minutes after the push. By our own script, not by a person's hand: the skill's files brought
+there, Enter pressed at the go, and git lfs installed before. Not seen there: a private project, a key, a restart of
+that laptop (row M534).
+
 - **Ubuntu 24.04.5 LTS on x86-64.** Seen on a stock virtual machine with nothing of ours on it, and in accounts
   with no administrator rights:
   - setup;
@@ -305,7 +315,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   - Gitea's own backup, put back by hand on a second Linux computer (not by this skill).
   Python 3.12, git 2.43, Gitea 28.4.0.
 - **The test suite, with the real Gitea 28.4.0**, on GitHub's runners: Ubuntu 24.04 on x86-64 with Python 3.9, 3.10 and
-  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 301 tests in each run. These runs use a stand-in for
+  3.13, and macOS 26 on Apple Silicon with Python 3.9 and 3.13, 358 tests in each run. These runs use a stand-in for
   GitHub. A person's setup has not been seen on either.
 - **macOS 13.7 on Intel: the Mac's own main account, on a Mac that carries Apple's developer tools.** Seen: two
   stand-in launch agents, shaped like the skill's forge and timer, coming back after a restart, with automatic
@@ -375,7 +385,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     the copies and the record that uninstall keeps. That text is built and tested; an agent following it was not seen
     by us;
   - Debian, Fedora and other Ubuntu versions;
-  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.4 prints one line there,
+  - Windows (no part of the mirror works there yet; planned for 0.2.0): every command of 0.1.5 prints one line there,
     in the tool's own words, that says so, ends with 3 and makes nothing. Seen before this release's last changes, in
     that line's earlier words: on 2026-12-11 on a Windows 11 test laptop, and on 2026-12-12, by the lines this
     page gives for Windows, on a Windows 11 Pro machine with Python from python.org's installer and git put within
@@ -386,7 +396,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     to 0.1.2 it was seen, above). The road that always works: look at `status`
     first, as the changelog's line on updating says, then Claude Code's own plugin update, then `setup`;
 - **Known, and not right yet:**
-  Every fault we know in 0.1.4 stands in one list, [docs/KNOWN-0.1.4.md](docs/KNOWN-0.1.4.md).
+  Every fault we know in 0.1.5 stands in one list, [docs/KNOWN-0.1.5.md](docs/KNOWN-0.1.5.md).
   If you meet one of these, report it at https://github.com/TheWindstorm/windstorm-mirror-for-github/issues; a
   report moves it into the next version.
 
@@ -442,11 +452,6 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
   Unless a line says otherwise, each was seen on Linux, with a stand-in for GitHub and, in many, one for systemd.
   Where a line says `setup --linger`, type `--no-linger` if you chose that at your setup.
 
-  - **a name on GitHub that went from one project to another**, because you deleted or renamed the first one: do not
-    use `restore --to` for that name. It can send the older project into the new home and say that all is well.
-    Neither is lost: after the next sync your forge has the project that has the name now as `OWNER--PROJECT`. The
-    older one is there as `OWNER--PROJECT--was-NUMBER`, or under its own new name if you renamed it. Clone the one
-    you want from there with git. Seen with 0.1.3 and 0.1.4. The cure is due in 0.1.5 (row M501);
   - **the disk of a second mirror** was connected here at some time, or stands in the place of this mirror's forge
     now. First look whose copies these are. On Linux, with the mirror in its usual folder:
 
@@ -496,101 +501,57 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     written over. Update the plugin with Claude Code. In a clone, type `git fetch --tags` and then `git checkout
     TAG`, with the release you want for TAG; where you changed `mirror.py`, git refuses and keeps your file as it
     is. Then run `setup`. Seen with 0.1.3 and 0.1.4. Due to be cured in a later version;
-  - if you keep two mirrors on one computer: a line that one of them prints does not say which mirror it is for.
-    Typed as it stands, it goes to the mirror in your usual folder, also when the path in it leads to the other
-    one's folder. For that other one, put its folder in front of the line yourself (`WSM_HOME=...`); type lines for
-    the one in your usual folder in a window without WSM_HOME. What such a line then does: (1) `uninstall
-    --delete-copies`, where you took both off and kept their copies, deletes the copies in your usual folder. Its
-    question names that folder, so stop unless it is the one you mean. (Seen with 0.1.3 and 0.1.4: once the number
-    was typed, every copy there was gone. While one of the two ran, the command stopped and changed nothing.) What
-    GitHub still has can be copied again; a project or an old commit that GitHub no longer has is lost for good. (2)
-    `uninstall` takes the mirror in your usual folder off, its GitHub key with it (its copies stay; seen with a
-    later version's code, and 0.1.4 prints the same line). If `uninstall` for one mirror tells you to unset WSM_HOME
-    and run `uninstall`, that line takes the OTHER mirror off, its key with it: do not type it unless you mean that
-    one. (3) `key set OWNER` replaces that mirror's key for OWNER without a question, and the old key is gone. The
-    copies stay, but projects that the new key cannot see are called gone from GitHub (or no longer visible to its
-    key), and their copies are not kept current. To put it right, make a new key at GitHub, and on Linux type
-    `python3 -I ~/.local/share/windstorm-mirror/mirror.py key set OWNER` in a window without WSM_HOME, give it that
-    key, and run `sync`: it covers those projects again, though `status` can go on calling them gone. An OWNER that
-    this mirror did not have is added to it, and the next sync copies that owner's projects without asking for your
-    go. (4) `config include` with no names empties that mirror's list, and the next sync copies what the list had
-    left out. Type the list again with `config include OWNER/PROJECT ...` (we did not run this last step). Point 3
-    was seen with 0.1.3 and 0.1.4, point 4 with 0.1.4, and read in the code of 0.1.3. From 0.1.5 the lines that
-    `uninstall` prints for its own mirror name its folder (row M513; in 0.1.3 too); the line that unsets WSM_HOME is
-    still there in 0.1.5. From 0.1.5 `config include` with no names empties no list; the cure of all other printed
-    lines is due in a later version;
+  - if you keep two mirrors on one computer: a line that one of them prints does not say which mirror it is for; only
+    `uninstall`'s own lines name their folder (row M513). Typed as it stands, it goes to the mirror in your usual
+    folder, also when the path in it leads to the other one's folder. For that other one, put its folder in front of
+    the line yourself (`WSM_HOME=...`); type lines for the one in your usual folder in a window without WSM_HOME. What
+    such a line then does: (1) `uninstall --delete-copies`, where you took both off and kept their copies, deletes the
+    copies in your usual folder. Its question names that folder, so stop unless it is the one you mean. (Seen with
+    0.1.3 and 0.1.4: once the number was typed, every copy there was gone. While one of the two ran, the command
+    stopped and changed nothing.) What GitHub still has can be copied again; a project or an old commit that GitHub no
+    longer has is lost for good. (2) `uninstall` takes the mirror in your usual folder off, its GitHub key with it
+    (its copies stay; seen with a later version's code, and 0.1.4 prints the same line). If `uninstall` for one mirror
+    tells you to unset WSM_HOME and run `uninstall`, that line takes the OTHER mirror off, its key with it: do not
+    type it unless you mean that one. (3) `key set OWNER` replaces that mirror's key for OWNER without a question, and
+    the old key is gone. The copies stay, but projects that the new key cannot see are called gone from GitHub (or no
+    longer visible to its key), and their copies are not kept current. To put it right, make a new key at GitHub, and
+    on Linux type `python3 -I ~/.local/share/windstorm-mirror/mirror.py key set OWNER` in a window without WSM_HOME,
+    give it that key, and run `sync`: it covers those projects again, though `status` can go on calling them gone. An
+    OWNER that this mirror did not have is added to it, and the next sync copies that owner's projects without asking
+    for your go. Point 3 was seen with 0.1.3 and 0.1.4. The line that unsets WSM_HOME, and the lines that the other
+    commands print, are due to be cured in 0.2.0;
   - if another account owns the folder of copies or its `cache`, do not type the number at `uninstall
     --delete-copies`: it deletes the copies there all the same, and it does not always say whose folder it is. `ls
     -ld` with the folder that the question names shows the owner (seen with stood-in owners only). If the mirror
-    prints a line with `sudo chown -R`, look first: `ls -ld` with the folder that line names shows its owner. Where
-    it is root, the line is right. Where it is another person's account, do not type it: it takes that person's
-    files over and can shut them out of them. Ask that person instead (the code for a later version printed that
-    line for a real second account's folder; it was read in the code of 0.1.0 to 0.1.4, and we did not type it).
-    Both are due to be cured in a later version;
-  - a project's copy stops when the branch it opens on is renamed or deleted on GitHub: new commits no longer reach
-    it. That branch is main or master where the project has one, as when master is renamed to main. Where it has
-    neither, it can be any branch, also a short-lived one that is deleted after its pull request. `sync` and `status`
-    name the project and that branch and end 1. What the copy already holds stays. Your other projects go on. Until
-    0.1.5: make a branch with that name again on GitHub and leave it there, and the next sync copies the project
-    again. The copy can open on another branch than GitHub does, so pick the one you want by name if you clone from
-    the copy. The cure is due in 0.1.5 (row M392);
-  - do not run `setup` while a backup is being made. What you add or change in the mirror's own forge during that
-    time can be missing from the backup, or the backup may not restore at all, and the backup does not say so. If it
-    happened, make the backup again. Your copies from GitHub were whole in each such backup we could restore (row
-    M423);
-  - on a Mac, the automatic sync does not find git lfs, so large files can be missing from those copies. Until
-    0.1.5, type `sync` yourself in a terminal once after your first copy, and again each time after you change such
-    files. The message that git lfs is not installed can be wrong there (row M533). Read in the code; on one Mac
-    (Intel), a Mac that carries Apple's developer tools, a job started in the same way in a test account looked only
-    in the system's own four folders; not seen with git lfs installed;
-  - large files (Git LFS) can be missing, and nothing says so. The mirror looks for their mark, `filter=lfs`, only
-    in the `.gitattributes` at the top of a project's branches and tags. Where the mark stands only in a subfolder,
-    or only in older commits: with git lfs on this computer your forge holds the large files, but `restore --to`
-    leaves them behind; without git lfs they are not copied at all, while `sync`, `status` and `restore --check` say
-    that all is well. Does it concern you? Type in a clone of the project: `git log --all --oneline -G'filter=lfs'
-    -- ':(glob)**/.gitattributes'`. If it prints nothing, no. If it prints something, install git lfs; a sync brings
-    the files, at the latest the next day's. To put such a project elsewhere, clone its copy in your forge with git
-    and `--mirror`, then type in that clone `git lfs fetch --all origin`, then `git lfs push --all NEW-ADDRESS`,
-    then `git push NEW-ADDRESS 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'`. A folder on this computer as
-    the new address gets no large files. The cure is due in 0.1.5 (row M499; in 0.1.3 too);
-  - a project with a file `.lfsconfig` that names a server of its own for its large files (`lfs.url`): the mirror
-    can send them to that server and not into your forge. Then either `sync`, `status` and `backup` say that all is
-    well while your forge and the backup hold none of them, or the project is not copied and the words blame your
-    forge. In our tests neither your GitHub key nor the forge's went to that server. In the first case you can send
-    them into your forge by hand: in the project's folder in `cache`, type `git -c
-    lfs.url=FORGE/mirror/OWNER--PROJECT.git/info/lfs lfs push --all FORGE/mirror/OWNER--PROJECT.git`, with your
-    forge's address for FORGE and your own login there. We ran such a line: the large files were in the forge, and
-    none went to the other server. The cure is due in 0.1.5 (row M502; in 0.1.3 too);
+    prints a line with `sudo chown -R`, look first: `ls -ld` with the folder that line names shows its owner. Where it
+    is root, the line is right. Where it is another person's account, do not type it: it takes that person's files
+    over and can shut them out of them. Ask that person instead (the code for a later version printed that line for a
+    real second account's folder; it was read in the code of 0.1.0 to 0.1.5, and we did not type it). Both are due to
+    be cured in a later version;
   - if the forge itself is ended in the very moment it creates a project's copy (the computer is switched off during
     the first copy, say), that one project can stay without a copy: every sync and `status` name it and end 1, but
     `restore --check` ends 0 and does not name it. `restore --check` looks only at copies that are there; `status`
-    says which projects have none. Nothing is lost, and your other projects go on. Seen in a test that set this
-    state by hand; how often it happens is not known. 0.1.3 was not tried. The cure is due in 0.1.6 (row M532);
-  - if a project's copy is gone from your forge (deleted on the forge's page, say), a later sync, at the latest the
-    next day's, makes it anew from GitHub and drops the old commits that were kept under `kept/`, from the skill's
-    own git history too; it says that all is well. So before the next sync, copy the mirror with the lines above
-    this list. In that copy `grep -l github.com/OWNER/PROJECT.git ~/mirror-copy/copies/cache/*/config` names a file;
-    the folder it lies in is that project's history. Clone that folder with git and `--mirror`: the old commits are
-    in it, under `refs/kept`. If the sync has run already: git can still have such commits for a while, but not for
-    sure: stop the mirror at once, copy the folder `cache`, and ask us with an issue here. The cure is due in 0.1.5
-    (row M500; in 0.1.3 too);
-  - if your GitHub account gets another name, nothing is copied any more, and `sync` and `status` end well: they say
-    that every project is gone from GitHub (or no longer visible to its key), and that the copies are kept. Run `key
-    set` with the new name; the same key does. The next sync gives the copies their new names and goes on. From
-    0.1.5 the mirror says so when it happens (row M503; in 0.1.3 too). If your projects were already called gone
-    before you moved to 0.1.5, it stays silent there too: run `key set` with the new name;
-  - if the forge's folder was deleted (`forge` in `~/.local/share/windstorm-mirror`, or `data/forge` where WSM_HOME
-    is set), `setup` makes a new forge without the accounts it needs. After `setup` alone, each sync says that the
-    forge does not answer. After `uninstall` and then `setup`, each sync can say that the projects are unchanged and
-    end well, for up to a day, while the forge holds no copy. Of a project that went from GitHub in that time,
-    `sync` and `status` say that its copy is kept, and there is none. So copy the mirror first, with the lines above
-    this list: here they cannot say that the copy is whole, since the forge is missing, but `~/mirror-copy` then
-    holds all that is left. Look at which folder it is: `grep tree:forge
-    ~/.local/share/windstorm-mirror/windstorm-mirror-made.json` prints a line that begins with the folder's own
-    name. What was seen to end well after that: `uninstall`; delete the file
-    `~/.local/share/windstorm-mirror/state.json`; `setup --linger`; `key set` for each owner; your lists of projects
-    to copy or to leave out again, if you had any; `go`. The cure is due in a later version (rows M471, M472 and
-    M473; in 0.1.3 too);
+    says which projects have none. Nothing is lost, and your other projects go on. Seen in a test that set this state
+    by hand; how often it happens is not known. 0.1.3 was not tried. The way back: open the forge's page on this
+    computer, sign in, delete the unfinished copy of that one project there (its name is OWNER--PROJECT, and it is
+    empty), and the next sync copies it. The cure is due in 0.2.0 (row M532);
+  - if your GitHub account got another name while you had an older version, and `status` calls your projects gone from
+    GitHub (or no longer visible to its key), 0.1.5 stays silent about the new name and copies nothing new of them.
+    Run `key set` with the new name; the same key does. Due to be cured in 0.2.0;
+  - of a project that GitHub does not give any more, or that you left out, two lines promise too much: `status` can
+    say that the next sync makes its copy again, and `restore --check` that the next sync puts an old commit back. No
+    sync does either while GitHub does not give the project. Due to be cured in 0.2.0;
+  - if the forge's folder was deleted (`forge` in `~/.local/share/windstorm-mirror`, or `data/forge` where WSM_HOME is
+    set), `setup` makes a new forge without the accounts it needs. After `setup` alone, each sync says that the forge
+    does not answer. After `uninstall` and then `setup`, each sync can say that the projects are unchanged and end
+    well, for up to a day, while the forge holds no copy. Of a project that went from GitHub in that time, `sync` and
+    `status` say that its copy is kept, and there is none. So copy the mirror first, with the lines above this list:
+    here they cannot say that the copy is whole, since the forge is missing, but `~/mirror-copy` then holds all that
+    is left. Look at which folder it is: `grep tree:forge ~/.local/share/windstorm-mirror/windstorm-mirror-made.json`
+    prints a line that begins with the folder's own name. What was seen to end well after that: `uninstall`; delete
+    the file `~/.local/share/windstorm-mirror/state.json`; `setup --linger`; `key set` for each owner; your lists of
+    projects to copy or to leave out again, if you had any; `go`. The cure is due in a later version (rows M471, M472
+    and M473; in 0.1.3 too);
   - if the forge's database alone is lost (`forge/data/gitea.db`), do not run `uninstall` and then `setup` over what
     is left. The new forge does not know the copies that lie there; within a day a sync asks it for them, and Gitea
     then deletes each copy's folder, with the old commits kept in it, and makes it anew from GitHub. That sync names
@@ -643,19 +604,6 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     too). If a project on your include list gets another name on GitHub, it is left out from then on, and `status`
     says only that its copy is old, from half an hour on: run `config include` with the new name and all the others
     (row M509; in 0.1.3 too). The cure is due in later versions;
-  - new in 0.1.4: if you change the include list or an exclude pattern after your go (`go`) and before the first
-    copy was made, `status` goes on saying that your go is kept and that the next sync makes the copy. Where the new
-    include list matches no project, no sync makes it, and `status` ends well. Look at two of its other lines: `0
-    copied`, and `last good sync: none yet`. Give the right names with `config include` (every name in one command):
-    the next timed sync then makes the copies, or `status` asks you for `go` again, for the new list. Nothing is
-    copied without a go for the list as it is. The cure is due in 0.1.5 (row M488);
-  - before you restore a backup, type `gzip -t THE-FILE`. If it prints nothing, the file is whole. If it prints an
-    error, do not restore it: use another backup, and keep the older ones. `setup --from` itself does not see it
-    where a backup file was damaged after it was made (a failing disk or stick, a copy that went wrong): it can say
-    that the copies are back, and `restore --check` can find them whole, while the text of an issue you keep in the
-    forge is another one. Of 400 copies of a backup of ours with one changed bit each, it let 393 through, and 30 of
-    those gave other content or a broken database. `gzip -t` named all 400. The cure is due in 0.1.5 (row M486; in
-    0.1.3 too);
   - if `backup`, `restore` or `uninstall` tells you to remove one of its folders by hand, look first: `mount | grep
     -F 'NAME'`, with the last part of the folder's name for NAME. While that prints a line, delete nothing there: a
     disk is still mounted, and you would delete what is on it. Go on only when it prints nothing. Never mount a disk
@@ -671,17 +619,19 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     work there the mirror then refuses that project. Give them another name on GitHub, and the next sync goes on: in
     a clone made with git and `--mirror`, type `git push ADDRESS refs/heads/kept/DAY/X:refs/heads/old-DAY/X
     :refs/heads/kept/DAY/X`. The cure is due in a later version (row M505; in 0.1.3 too);
-  - `backup` typed with WSM_HOME naming a copy of the mirror's folder takes the projects from the folder the copy
-    was made from: the forge's settings in the copy still name that first folder. It says "That backup is made and
-    whole", then a problem about the forge's port, which does not name the other mirror, and ends 1. That is so
-    whether the first mirror's forge runs or is off; if it is off, `backup` starts it. Do not run the `setup` it
-    names there, and do not move files out of the copy: setup can then take the first mirror's place, and the first
-    mirror stops getting new work from GitHub without a word.
+  - `backup` typed with WSM_HOME naming a copy of the mirror's folder takes the projects from the folder the copy was
+    made from: the forge's settings in the copy still name that first folder. It says "That backup is made and whole",
+    then a problem about the forge's port, which does not name the other mirror, and ends 1. That is so whether the
+    first mirror's forge runs or is off; if it is off, `backup` starts it. Type the folder's name as it was at setup,
+    not another name for it (a link, say): with another name, where the forge does not stop as well, the backup can be
+    one of a running forge, and it is still called whole. The `setup` it names stops in a copy from 0.1.5 on, and
+    changes nothing.
 
-    **If you did it already**, the first mirror's `status` says "the forge does not answer on 127.0.0.1:" with a
+    **If you ran `setup` in a copy with 0.1.4 or an older version**, it can have taken the first mirror's place, and
+    the first mirror gets no new work from GitHub. Its `status` says "the forge does not answer on 127.0.0.1:" with a
     number, and sends you to `setup`. It also says that systemd does not hold the services as setup wrote them, and
-    names `uninstall`. That `setup` alone stops and changes nothing; do not type `uninstall` for the first mirror.
-    The first mirror's folder is the one you copied FROM.
+    names `uninstall`. That `setup` alone stops and changes nothing; do not type `uninstall` for the first mirror. The
+    first mirror's folder is the one you copied FROM.
 
     Look first which folder the service starts:
 
@@ -728,21 +678,14 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `tar -xzOf THE-FILE gitea-dump.tar.gz | tar -tzf - | grep -o 'repos/mirror/[^/]*[.]git' | sort -u`
 
     The first prints the folder the projects were taken from: `~/.local/share/windstorm-mirror/forge` written out in
-    full for the usual folder, or `data/forge` in the folder that WSM_HOME named. The second names the projects.
-    Where two folders hold the same projects, only the first line tells them apart. Neither line says how old the
-    copies in the file are, or whether the file is whole (`gzip -t` does that). We typed both on Linux only. Seen
-    with 0.1.4. The cure is due in 0.1.6 (row M459), and in a later version (rows M478 and M531);
-  - if you moved the mirror's folder and nothing stands at the old place, `backup` with WSM_HOME naming the new
-    place makes no backup. It says `No backup was made`, ends 1, and leaves empty folders under the old name. Before
-    you move the mirror back, look first that nothing stands at the old name. If something does, move it to another
-    place first, or `mv` puts the mirror inside it. The cure is due in 0.1.6 (row M459);
-  - never type `uninstall --delete-copies` while a disk of the mirror's is not connected and the mirror's record
-    (`state.json`) is lost. It asks for no number then, takes away the settings, the keys and the skill's own git
-    history of each project (`cache`) on this computer, and says that nothing is kept. The copies and the forge's
-    database are STILL on that disk, untouched: connect it. What stood in that history alone is gone, and all of it
-    is lost if the disk does not come back. Where the record alone is lost, it calls your own copies not made by the
-    mirror and tells you to move them: do not, and type no number there. The cure is due in 0.1.5 (row M490; in
-    0.1.3 too);
+    full for the usual folder, or `data/forge` in the folder that WSM_HOME named. The second names the projects. Where
+    two folders hold the same projects, only the first line tells them apart. Neither line says how old the copies in
+    the file are, or whether the file is whole (`gzip -t` does that). We typed both on Linux only. Seen with 0.1.4.
+    The cure is due in 0.2.0 (row M459), and in a later version (row M478);
+  - if you moved the mirror's folder and nothing stands at the old place, `backup` with WSM_HOME naming the new place
+    makes no backup. It says `No backup was made`, ends 1, and leaves empty folders under the old name. Before you
+    move the mirror back, look first that nothing stands at the old name. If something does, move it to another place
+    first, or `mv` puts the mirror inside it. The cure is due in 0.2.0 (row M459);
   - `uninstall --delete-copies` does not say which copies are the last ones, and its question does not name them:
     look at `status` first, it names each project that is gone from GitHub. Where a project's copy is missing in the
     forge, that project's old commits, which GitHub does not have any more, go with the skill's own git history.
@@ -758,17 +701,19 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     project's history. Clone that folder with git. The clone looks empty at first: `git switch main` in it (or
     master, or the project's own branch) shows the files. The cure is due in a later version (row M475; in 0.1.3
     too);
-  - if you set the mirror up by a link and that link is gone, or you moved the mirror's folder, or its disk now
-    comes up under another name, `uninstall` typed with the folder's plain or new name says that the mirror is off
-    this computer too, and leaves your GitHub key there. Make a link at the old place, to where the folder is now
-    (look first that nothing stands at the old place: move what stands there, such as the empty folders that
-    `backup` can leave, to another place first, or the link is made inside it), and run uninstall with WSM_HOME
-    naming that link: that takes the key. Do not type `--delete-copies` before that link is there: with the folder's
-    new name, `uninstall --delete-copies` takes away the mirror's own record and says that the copies are deleted
-    while they are there, and after that the link does not take the key any more. With the link made first,
-    `uninstall --delete-copies` takes all of it (row M464). For a disk's own place, such as one under /media or
-    /Volumes, making that link can need an administrator's password. Seen with a folder that was moved, not with a
-    disk. The cure is due in 0.1.6 (row M459), for `--delete-copies` in a later version (row M464);
+  - for `uninstall`, type the folder's name as it was at setup, not another name for it. After an `uninstall` that
+    says files were left, look whether `config/keys` is among them, and delete it yourself. If you set the mirror up
+    by a link and that link is gone, or you moved the mirror's folder, or its disk now comes up under another name,
+    `uninstall` typed with the folder's plain or new name says that the mirror is off this computer too, and leaves
+    your GitHub key there. Make a link at the old place, to where the folder is now (look first that nothing stands at
+    the old place: move what stands there, such as the empty folders that `backup` can leave, to another place first,
+    or the link is made inside it), and run uninstall with WSM_HOME naming that link: that takes the key. Do not type
+    `--delete-copies` before that link is there: with the folder's new name, `uninstall --delete-copies` takes away
+    the mirror's own record and says that the copies are deleted while they are there, and after that the link does
+    not take the key any more. With the link made first, `uninstall --delete-copies` takes all of it (row M464). For a
+    disk's own place, such as one under /media or /Volumes, making that link can need an administrator's password.
+    Seen with a folder that was moved, not with a disk. The cure is due in 0.2.0 (row M459), for `--delete-copies` in
+    a later version (row M464);
   - `uninstall` can leave a GitHub key behind and not say that it is one. It does so where the folder with the
     settings and the keys is on a disk that is not connected: `uninstall --delete-copies` takes the copies away,
     says that nothing is kept, and names no key. It does so too where the copies are on a disk (`XDG_DATA_HOME`) and
@@ -790,16 +735,15 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     mirror up, set it to the same value in every terminal before you type any line of the mirror's, also one that it
     printed itself: without it the mirror looks at your usual folder, and there `setup --use-this-folder` makes a
     new mirror. The cure is due in a later version (row M482, and row M483 for the printed lines; in 0.1.3 too);
-  - do not run `uninstall` in a copy of the mirror's folder (one made with `cp -a`, say). It switches off the live
-    mirror, takes away its service files and says that the mirror is off this computer. The live folder keeps its
-    copies, its record and its key, and nothing is copied any more. To see which folder is the live one, before such
-    an `uninstall` and after it: `grep tree:forge FOLDER/data/windstorm-mirror-made.json`. In the live folder and in
-    its copy it prints the same line, and the line begins with the live folder's name. If it has happened, run
-    `setup --linger` for the live mirror, with WSM_HOME as you typed it at its own setup (with none if you set
-    none): that puts the services back, and every copy and key stays. To be rid of a copy, first run that `grep` in
-    the folder you mean to delete. Only when the line names the OTHER folder, and that other folder is there, delete
-    the one you looked in, by hand. A GitHub key that is in no other mirror of yours works until you delete it on
-    GitHub too. The cure is due in a later version (row M465);
+  - `uninstall` typed in a copy of the mirror's folder (one made with `cp -a`, say) changes nothing from 0.1.5 on
+    while the first mirror is there (seen in tests on Linux, with a stand-in for systemd). The line it prints takes
+    the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
+    FOLDER/data/windstorm-mirror-made.json` in the folder you mean to delete: the line it prints begins with the name
+    of the folder the mirror was set up in. Only when it names the OTHER folder, and that other folder is there,
+    delete the one you looked in, by hand. A GitHub key that is in no other mirror of yours works until you delete it
+    on GitHub too. If you ran `uninstall` in a copy with 0.1.4 or an older version, it switched the first mirror off:
+    run `setup --linger` for the first mirror, with WSM_HOME as you typed it at its own setup (with none if you set
+    none); every copy and key stays. The cure of the rest is due in a later version (row M465);
   - if `~/.config/systemd/user` cannot be opened because its rights were changed, do not run `uninstall` for a
     second mirror: it switches the first mirror's forge and sync off and says they were already gone. No copy is
     lost. Open the folder again with `chmod 700 ~/.config/systemd/user`; they start again at your next login. Due to
@@ -821,20 +765,6 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     The cure is due in a later version (row M484; in 0.1.3 too);
   - type `uninstall` with WSM_HOME as you did at setup. Without it, it says that nothing is kept, while every copy
     lies there untouched. The cure is due in a later version (row M495; in 0.1.3 too);
-  - a project's copy stops in the same way when a branch is deleted and another is made whose name needs its place,
-    such as feature and then feature/x. Until 0.1.5: name the new one feature-x on GitHub, and the next sync copies
-    the project again. The same happens when a branch is only renamed in its upper and lower case (Dev to dev) and
-    the copy lies on a disk that takes the two for one name, as a Mac's usual disk does. Renaming it back to its old
-    letters on GitHub frees the project (seen on macOS 13.7.8, on a Mac that carries Apple's developer tools, in a
-    test account, with a stand-in for GitHub). Another new name does not free it when the branch is the one the
-    project opens on. The cure is due in 0.1.5 (row M387);
-  - a project that has a branch named kept stops in the same way when any of its branches, kept included, is deleted
-    or has its history rewritten: the copy keeps old commits under names that begin with kept/, and git cannot hold
-    those beside a branch named kept. `sync` and `status` name the project and end 1; what the copy already holds
-    stays, and your other projects go on. Until 0.1.5: put the branch back on GitHub with its old commits in it, and
-    the next sync copies the project again. A new branch of that name without those commits does not help. From 0.1.5
-    a deleted kept no longer stops the copy. While kept stands and another branch is deleted or rewritten, it still
-    stops, and `sync` says to rename kept on GitHub, which frees it;
   - while one of your projects cannot be copied, every sync fetches all your projects from GitHub again, not only the
     changed ones, and, if no sync has ended without a problem yet, from four projects on, says each time that it
     is a first copy. Nothing is lost by it. The
@@ -869,6 +799,10 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     feature/x, or, on a disk that takes upper and lower case for one, Master to master), the copy keeps the old branch
     as it was, deletes nothing, and does not bring the new one; the project's other branches go on. The sync and
     `status` say so and end 1 until the branch has another name on GitHub;
+  - a project that has a branch named kept stops when another of its branches is deleted or has its history rewritten:
+    the copy keeps old commits under names that begin with kept/, and git cannot hold those beside a branch named
+    kept. `sync` and `status` name the project and end 1; what the copy already holds stays, and your other projects
+    go on. `sync` says to rename kept on GitHub, which frees it. The cure is due in 0.3.0 (row M410);
   - a project whose branches on GitHub include one named `kept/...` is copied once. At the latest from the first sync
     after something changes on GitHub, every sync of that project reads it from GitHub again, then stops with exit 1
     and leaves its copy as it was; its line says so in plain words, and that the way to have it refreshed again is to
@@ -876,11 +810,21 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `restore --to` brings the project back without them, names them, gives one git line for each that brings it over
     from the copy's own folder in your forge (run each as it is printed), and exits 1. A name holding a backtick, a
     dollar-parenthesis or a character no one can see gets no such line, only a line that lists them, so that no line
-    this tool prints runs anything when passed on through a shell. Seen with a stand-in for GitHub. A branch named
-    `kept` itself stops its project in the same way, once there is an old commit to keep. Not changed yet:
+    this tool prints runs anything when passed on through a shell. Seen with a stand-in for GitHub. Not changed yet:
     it waits for a report from a person who meets it;
   - `restore --check` counts a clone from the forge that failed as a difference in the copy, where it should say
     the copy could not be read. Not changed yet: it waits for a report from a person who meets it;
+  - in the first moments after the computer or the forge starts, up to about 90 seconds, `status` can say that the
+    forge does not answer and send you to `setup`. Do not run setup for it: wait two minutes and run `status` again.
+    The cure is due in 0.2.0 (row M539);
+  - a project whose download from GitHub takes longer than 10 minutes is not copied: `sync` and `status` name it, with
+    "took longer than 600 s". Each such sync leaves up to two half downloads behind; they can fill the disk. Once less
+    than 2 GB is free, no project is copied any more. If you see that line, open `settings.json` in
+    `~/.config/windstorm-mirror` (on an Apple computer in `~/Library/Application Support/windstorm-mirror/config`;
+    with WSM_HOME set, in its folder `config`), put `"git_timeout_s": 7200,` right after the first `{` and save it:
+    the limit is then two hours. If `git_timeout_s` already stands there, change its number instead. Half downloads
+    that are there already stay for now: their names begin with `tmp_pack_`, in the folder `cache` of the mirror's
+    data. Seen with a stand-in for GitHub and a shorter limit. The cure is due in 0.2.0;
   - when `git lfs` does not answer, a sync makes the copy without its large files and marks it, as if git lfs were not
     installed; the next sync that hears git lfs mends it. Not changed yet: it waits for a report from a person who
     meets it;
@@ -888,37 +832,25 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     `sync.lock` as a thing the skill did not make, if a sync starts while setup reads the folders. Leave that file
     where it is: it is the running sync's. Wait until the sync has ended, then run the same setup line again. Seen
     once, in a test of the coming Windows version; on the systems this version runs on it is read in the code, not seen.
-    The cure comes in a later version (row M318);
-  - two runs of `setup --use-this-folder` within the same second: the second sets its unreadable record aside under the
-    first one's name, and the first is gone. No copy and no project is touched. Wait a second between two runs. Seen in
-    a test on Linux, not on a person's computer. The cure is due in 0.1.5 (row M370);
+    The cure is due in 0.2.0 (row M318);
   - on Linux, `setup` (and `setup --from`) can end as done, with code 0, while the timer that starts the syncs is not
     on, so nothing is copied by itself: it takes systemd's code for the switch-on as the answer, and systemd ends with 0
     for a timer it did not start. A setting of your own on that timer that leaves it no time to run does that. After
     setup, run `status`: it says "the sync timer is not running". Take that setting off
     (`systemctl --user cat windstorm-mirror-sync.timer` shows every file the timer is read from), then run
     `systemctl --user daemon-reload` and `systemctl --user restart windstorm-mirror-sync.timer`. Seen with systemd 255
-    on a timer made for the try, not on a person's computer. The cure comes in a later version (#417);
+    on a timer made for the try, not on a person's computer. The cure is due in 0.2.0 (#417);
   - on Linux, while a sync that the timer started runs, `status` says "the sync timer is on but has no next run" as a
     problem, and ends with 1. It is no problem then: systemd sets the next run when that sync ends. Nothing needs
     doing: run `status` again after the sync, which in a first copy can take long. Where the line is there while no
-    sync runs, it is true, but for a computer that has been up for more than 30 days (the next point). Seen with
-    systemd 255 on a timer made for the try. The cure comes in a later version (#418);
-  - on Linux, once the computer has been up for more than 30 days, `status` says that the sync timer has no next run, and
-    ends 1. That is false: the syncs run all the same. The line "last good sync" shows it. Do not set the mirror up again
-    and do not restart the computer for it. The cure is due in 0.1.5 (row M390);
+    sync runs, it is true. Seen with
+    systemd 255 on a timer made for the try. The cure is due in 0.2.0 (#418);
   - for a copy of this skill that no catalog installed, such as a clone, `status` says "no release check" in its
     version line. That is not true: read the line "newer release" below it, which says whether a newer one is out. The
-    cure comes in a later version (#419);
-  - on Linux and on a Mac, a program of yours that listens on the forge's port number at another address stops the
-    mirror. If setup says that who holds the forge's port cannot be read, run setup again: it picks a new port. If sync
-    says that another program holds the forge's port, a program of yours may be listening on the same port number at
-    another address (::1 or a network address): stop it, or run setup again. Seen on Linux; the rest is read in the
-    code, and it was not seen on a Mac that carries Apple's developer tools, in any account of ours. The cure is due
-    in 0.1.5 (row M360);
+    cure is due in 0.2.0 (#419);
   - on Python 3.13 and newer, a backup that cannot be written (a full disk, a file-size limit) can also print a few lines
     of Python's own, ending "RuntimeError: lost gzip_file". They change nothing: no backup was made, as the backup itself
-    says, and the part it began is removed. The cure comes in a later version (row M361);
+    says, and the part it began is removed. The cure is due in 0.2.0 (row M361);
   - on Linux and on a Mac, a sync cut off in its middle (a power cut, a kill) can leave one of git's own lock files in
     the skill's cache of a project. From then on each sync and `status` name that project as a problem and its copy is
     not refreshed; the other projects go on. The line ends in one of two ways, by the git you have: `Unable to create
@@ -932,22 +864,6 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     On a Mac: `find ~/Library/Application\ Support/windstorm-mirror/cache -name '*.lock' -type f -mmin +10 -ok rm {} \;`.
     Seen on Linux; for a Mac it is read in the code, and it was not seen on a Mac that carries Apple's developer tools,
     in any account of ours. The cure is due in 0.2.0 (row M372);
-  - `status` writes the record it read at its start back at its end (0.1.3 does too). If `status` runs at the moment a
-    sync ends, it can go on naming the sync before; the copies are not touched, and the next sync puts it right. Seen
-    once; the cause is read in the code, and so is the rest here, which was not seen on a person's computer: a `go` you
-    give while `status` runs can be lost, and until you give it once more nothing is copied, not by the timer and not
-    by a sync you run (both, and `status`, say that your go is waited for); after an `uninstall` that ends while
-    `status` runs, one file, state.json, stands in the skill's folder again, and you may delete it; and `setup`, run
-    again while a sync ends, does to that sync's record what `status` does. The cure is due in 0.1.5 (row M377);
-  - on a Mac, where the mode of a folder stops `uninstall --delete-copies` or `upgrade-forge`, the step is printed on
-    one line, "chmod u+rwx FOLDER, then run the same command again: python3 ..." (`upgrade-forge`: "chmod u+rwx FOLDER.
-    Then run upgrade-forge again: python3 ..."). Do not paste that line whole: the folder keeps its mode, and the
-    skill's own file, mirror.py, gets the new one in its place (your account may do more with it, no other account
-    is let in, and nothing is deleted). Type the chmod with the folder alone, without the comma or full stop behind it, press
-    Return, then type the second command, from python3 on; a step that begins with "sudo chown" the same way. Seen on
-    macOS 27.2.1, on a Mac that carries Apple's developer tools, in the test account above that is not an
-    administrator, with the chmod line typed against a folder and a file made for it; on Linux that line pasted whole
-    ends with an error and changes nothing. Since 0.1.0. The cure is due in 0.1.5 (row M378);
   - an answer of GitHub's that arrives cut off part-way, or that is not the answer asked for (a web page from a
     proxy in between, or no HTTP at all), ends `sync` in a Python traceback when it is an owner's list of projects;
     every owner's list is read before any project, so no project is refreshed in that sync. `status` (where it asks
@@ -957,7 +873,7 @@ computer refuses, with Python 3.12.13 here and Python 3.13 on GitHub's runners (
     comes to any other question of a command's to your forge ends that command in a traceback too: `sync` at its
     first question, `status`, `restore`, `go`, `setup`. Your copies are kept as they were. What to do: run the same
     command again; if it stops the same way each time, report it. Seen with stand-ins for GitHub and for the forge
-    that break their answers off; not seen from GitHub or a real forge. The cure comes in a later version (#421);
+    that break their answers off; not seen from GitHub or a real forge. The cure is due in 0.2.0 (#421);
   - `upgrade-forge` has nothing to do in this version: every release so far runs Gitea 28.4.0. Three faults in it
     would show with a release that brings another Gitea, and are due to be cured in that one:
     on a disk that is full at its last step it lets go of the kept copy of the forge's old database too
@@ -1096,7 +1012,7 @@ If setup has not run, on Linux or a Mac, in the folder you downloaded the skill 
 python3 -I scripts/mirror.py --version
 ```
 
-Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.4`.
+Each prints the skill's name and its version, as `Windstorm Mirror for GitHub 0.1.5`.
 
 An issue is public: leave out every key, the path to a key, and any name you keep private (you may write `~` for
 your home folder).

@@ -62,7 +62,7 @@ import urllib.error
 import urllib.request
 import zlib
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 USER_AGENT = f"windstorm-mirror-for-github/{VERSION} (+https://github.com/TheWindstorm/windstorm-mirror-for-github)"
 
 # G1.1: the forge is stock Gitea at one pinned version. The checksums were read on 2026-11-22 from Gitea's own
