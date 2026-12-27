@@ -63,7 +63,7 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   later version, before its cure, the same after 12 seconds, and after 45 seconds all were whole. That is what we
   saw, and no promise of a safe time. Not tried on a Mac. In every version so far. What can be lost for good is an
   old commit that GitHub no longer has and that only your mirror kept, if it was copied shortly before the cut. The
-  cure is due in 0.1.6, by January 5, 2027 (row M547): what a sync calls copied is then on the disk, on Linux, and
+  cure is due in 0.2.0, by January 8, 2027 (row M547): what a sync calls copied is then on the disk, on Linux, and
   each sync looks at the copies and names a damaged one. It is planned to mend a copy too, but only what such a cut
   broke, only where GitHub still has the project and you still copy it, and only where the disk has room for a whole
   copy of it first. Any other damaged copy that it finds it names, with the next step, and does not mend.
@@ -82,7 +82,7 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   `~/.local/share/windstorm-mirror/mirror.py`. A project is broken if the second line names it, or if the first says
   of it that an "object file … is empty" or "bad object". If neither names one, we know of nothing more to do; type
   both again after the next new commits. If a line says that `settings.json` is empty, do the step it names first.
-  A broken project you can mend on Linux yourself, one project after the other. Or leave it as it is: 0.1.6 is to
+  A broken project you can mend on Linux yourself, one project after the other. Or leave it as it is: 0.2.0 is to
   name it with the next step, and to mend it only if that part is ready by then. To mend it yourself, copy the mirror
   first, with the lines at the top of this list. Then type `systemctl --user stop windstorm-mirror-sync.timer`, and
   `systemctl --user is-active windstorm-mirror-sync.service`, again and again until it no longer says `activating`:
@@ -115,10 +115,10 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   - "Git finds all of it again": type the two lines from above once more, `sync` and then `restore --check`. They
     decide: they also look at branches and at large files.
   - "Not whole yet": something is still missing, most often an old commit that GitHub no longer has. Leave this copy
-    as it is: 0.1.6 is to name it, with the next step. Until it is whole it can take no new commits.
+    as it is: 0.2.0 is to name it, with the next step. Until it is whole it can take no new commits.
   - "Nothing was changed": git could not fetch the project (it is gone from GitHub, or git has no login for it), or
-    its folders were not found. Does GitHub still have it? Then leave it as it is: 0.1.6 is to name it with the next
-    step. Is it gone from GitHub? Then your mirror may hold the last copy: 0.1.6 is to name it, not to mend it. Delete
+    its folders were not found. Does GitHub still have it? Then leave it as it is: 0.2.0 is to name it with the next
+    step. Is it gone from GitHub? Then your mirror may hold the last copy: 0.2.0 is to name it, not to mend it. Delete
     nothing of it, keep the copy of the whole mirror that you made with the lines at the top of this list, and open an
     issue.
 
@@ -599,8 +599,8 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
 
   If GitHub still shows the project, the next `sync` takes its copy up again where everything in it is on GitHub too.
   Any other copy it moves aside whole, as `OWNER--NAME--was-NUMBER`, and makes a new one from GitHub (read in the
-  code): `restore --to` then gives the new one, and the old commits are in the one moved aside. In 0.1.6 the sentence
-  is to say what is known; `restore --to` itself is to find such a copy in 0.2.0;
+  code): `restore --to` then gives the new one, and the old commits are in the one moved aside. In 0.2.0 the sentence
+  is to say what is known, and `restore --to` itself is to find such a copy;
 - on Linux, where setup switched lingering on (programs of yours then start with the computer, before you sign in),
   `uninstall` switches it off again and does not look whether another program of yours has come to need it. One
   that does then starts after a restart only once you sign in. Nothing of the mirror's is lost. If you have a
