@@ -184,7 +184,9 @@ away; not seen on a Mac.
   files `sudo apt update && sudo apt install git-lfs`. On Fedora: `sudo dnf install git`, and for large files
   `sudo dnf install git-lfs`. On a Mac: git comes with Apple's developer tools, and `xcode-select --install` is Apple's command for
   them; git lfs comes from its own site, https://git-lfs.com, and setup and a `sync` you type
-  find it once it is installed (so does the automatic sync, where its own installer or Homebrew put it).
+  find it once it is installed (so does the automatic sync, where its own installer or Homebrew put it: new in 0.1.5.
+  Seen once on an Intel Mac, in a test's own job that the system started, with an earlier commit of 0.1.5 and git lfs in
+  `/usr/local/bin`; not yet seen with the mirror's own timer, nor with Homebrew's folder on Apple Silicon).
   On Windows: Git for Windows, from https://git-scm.com.
   As of 2026-12-06, not seen by us: a Mac without Apple's developer tools; `xcode-select --install` was run only on
   Macs that already had them.
@@ -736,8 +738,8 @@ that laptop (row M534).
     printed itself: without it the mirror looks at your usual folder, and there `setup --use-this-folder` makes a
     new mirror. The cure is due in a later version (row M482, and row M483 for the printed lines; in 0.1.3 too);
   - `uninstall` typed in a copy of the mirror's folder (one made with `cp -a`, say) changes nothing from 0.1.5 on
-    while the first mirror is there (seen in tests on Linux, with a stand-in for systemd). The line it prints takes
-    the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
+    while the first mirror is there (seen on Linux with the real service manager; on a Mac not yet seen). The line it
+    prints takes the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
     FOLDER/data/windstorm-mirror-made.json` in the folder you mean to delete: the line it prints begins with the name
     of the folder the mirror was set up in. Only when it names the OTHER folder, and that other folder is there,
     delete the one you looked in, by hand. A GitHub key that is in no other mirror of yours works until you delete it

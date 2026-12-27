@@ -1,6 +1,6 @@
 # Known faults in release 0.1.5, and what to do meanwhile
 
-This list belongs to release 0.1.5 of Windstorm Mirror for GitHub (the tag v0.1.5). It is the README's own list, "Known, and not right yet", in a file by itself, and five smaller ones more.
+This list belongs to release 0.1.5 of Windstorm Mirror for GitHub (the tag v0.1.5). It is the README's own list, "Known, and not right yet", in a file by itself, and nine more.
 
 **Before an uninstall, a new setup, a move, or a repair by hand: copy the mirror first.** A project that is gone
 from GitHub is only in your mirror, and some faults below can cost you that one. First end every command of the
@@ -54,6 +54,78 @@ Support/windstorm-mirror/cache` too, before you go on.
 Unless a line says otherwise, each was seen on Linux, with a stand-in for GitHub and, in many, one for systemd.
 Where a line says `setup --linger`, type `--no-linger` if you chose that at your setup.
 
+- **a power cut, a hard switch-off or a pulled disk while a sync runs, or within the first minute after it,** can
+  leave empty files in the copies that this sync wrote. The syncs after it then say "unchanged, 0 problem(s)" over
+  such a copy, or can no longer copy that project. Nothing on GitHub is touched. Seen on Linux (Ubuntu 24.04, ext4)
+  in virtual machines, not on a real computer. A machine switched off from outside, as in a power cut, 2 seconds
+  after a sync that said "0 problem(s)" had none of its 24 copies whole with this version, and only 6 of 24 whole
+  with 0.1.4. With only the mirror's disk taken away 2 seconds after a sync it was none of 24 too; with the code of a
+  later version, before its cure, the same after 12 seconds, and after 45 seconds all were whole. That is what we
+  saw, and no promise of a safe time. Not tried on a Mac. In every version so far. What can be lost for good is an
+  old commit that GitHub no longer has and that only your mirror kept, if it was copied shortly before the cut. The
+  cure is due in 0.1.6, by January 5, 2027 (row M547): what a sync calls copied is then on the disk, on Linux, and
+  each sync looks at the copies and names a damaged one. It is planned to mend a copy too, but only what such a cut
+  broke, only where GitHub still has the project and you still copy it, and only where the disk has room for a whole
+  copy of it first. Any other damaged copy that it finds it names, with the next step, and does not mend.
+
+  Until then, after every such cut: after a pulled disk connect it again first, and on Linux type
+  `systemctl --user restart windstorm-mirror-forge.service`. Wait two minutes after the start, then type these two
+  lines, one after the other. The first is an ordinary sync; if it says that another sync is running, wait until that
+  one has ended and type it again. The second changes nothing in your copies, and names each copy that it finds not
+  whole:
+
+  `python3 -I ~/.local/share/windstorm-mirror/mirror.py sync`
+
+  `python3 -I ~/.local/share/windstorm-mirror/mirror.py restore --check`
+
+  On a Mac type `~/"Library/Application Support/windstorm-mirror/mirror.py"` in the place of
+  `~/.local/share/windstorm-mirror/mirror.py`. A project is broken if the second line names it, or if the first says
+  of it that an "object file … is empty" or "bad object". If neither names one, we know of nothing more to do; type
+  both again after the next new commits. If a line says that `settings.json` is empty, do the step it names first.
+  A broken project you can mend on Linux yourself, one project after the other. Or leave it as it is: 0.1.6 is to
+  name it with the next step, and to mend it only if that part is ready by then. To mend it yourself, copy the mirror
+  first, with the lines at the top of this list. Then type `systemctl --user stop windstorm-mirror-sync.timer`, and
+  `systemctl --user is-active windstorm-mirror-sync.service`, again and again until it no longer says `activating`:
+  then no sync runs. Copy these lines into a text editor, put the project's name in the place of OWNER/NAME, and
+  paste them all at once:
+
+      N=OWNER/NAME; A=~/.local/share/windstorm-mirror
+      C="$A/forge/data/gitea-repositories/mirror/$(echo "$N" | sed 's,/,--,' | tr A-Z a-z).git"
+      H=$(grep -il "/$N.git\$" "$A"/cache/*/config); H=${H%/config}
+      F=$(mktemp -d ~/mend.XXXXXX)
+      [ -d "$C/objects" ] && [ -s "$H/config" ] && [ -d "$H/objects" ] &&
+      git clone -q --mirror "https://github.com/$N.git" "$F/new" && {
+        find "$C/objects" "$H/objects" -type f -size 0 -delete
+        for to in "$C" "$H"; do for from in "$F/new" "$C" "$H"; do
+          [ "$from" = "$to" ] || cp -Rn "$from/objects/." "$to/objects/" 2> /dev/null; done; done
+        git --git-dir "$C" fsck --full && echo "Git finds all of it again: $N" || echo "Not whole yet: $N"; } || echo "Nothing was changed: $N"
+
+  The lines fetch the project from GitHub into a new folder `~/mend.` and six letters, with the login your own git
+  has for a private one, and put back what is missing. They need free room for about three copies of the project:
+  look with `df -h ~ ~/.local/share` before you begin. They delete only files with no byte in them, and write over
+  nothing.
+
+  We ran these lines with this version, with a stand-in for GitHub, on 24 copies that were all broken by taking the
+  disk away: where that stand-in still had every new commit, git found all of it again in 24 of 24, and the next sync
+  and `restore --check` ended well. In a second try, 12 of the 24 copies also held a commit that had been deleted on
+  the stand-in just before the disk went. Those 12 stayed "Not whole yet" and took no new commits; the other 12 were
+  whole again and took them.
+
+  What you read at the end:
+  - "Git finds all of it again": type the two lines from above once more, `sync` and then `restore --check`. They
+    decide: they also look at branches and at large files.
+  - "Not whole yet": something is still missing, most often an old commit that GitHub no longer has. Leave this copy
+    as it is: 0.1.6 is to name it, with the next step. Until it is whole it can take no new commits.
+  - "Nothing was changed": git could not fetch the project (it is gone from GitHub, or git has no login for it), or
+    its folders were not found. Does GitHub still have it? Then leave it as it is: 0.1.6 is to name it with the next
+    step. Is it gone from GitHub? Then your mirror may hold the last copy: 0.1.6 is to name it, not to mend it. Delete
+    nothing of it, keep the copy of the whole mirror that you made with the lines at the top of this list, and open an
+    issue.
+
+  The lines leave one new folder for each project; `ls -d ~/mend.*` lists them. Whatever you read, at the end
+  delete them, since each holds a copy of a project, and type
+  `systemctl --user start windstorm-mirror-sync.timer`. If you set WSM_HOME or XDG_DATA_HOME, your folders are
+  elsewhere: `A=` in the first line is then the folder that holds `state.json`;
 - **the disk of a second mirror** was connected here at some time, or stands in the place of this mirror's forge
   now. First look whose copies these are. On Linux, with the mirror in its usual folder:
 
@@ -338,8 +410,8 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   printed itself: without it the mirror looks at your usual folder, and there `setup --use-this-folder` makes a
   new mirror. The cure is due in a later version (row M482, and row M483 for the printed lines; in 0.1.3 too);
 - `uninstall` typed in a copy of the mirror's folder (one made with `cp -a`, say) changes nothing from 0.1.5 on
-  while the first mirror is there (seen in tests on Linux, with a stand-in for systemd). The line it prints takes
-  the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
+  while the first mirror is there (seen on Linux with the real service manager; on a Mac not yet seen). The line it
+  prints takes the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
   FOLDER/data/windstorm-mirror-made.json` in the folder you mean to delete: the line it prints begins with the name
   of the folder the mirror was set up in. Only when it names the OTHER folder, and that other folder is there,
   delete the one you looked in, by hand. A GitHub key that is in no other mirror of yours works until you delete it
@@ -499,6 +571,41 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   its files and then stops, saying the forge's service did not start; `uninstall` then takes off what setup made,
   except the folder of copies, which it keeps and names, as it always does. Not changed yet: it waits for a report
   from a person who meets it;
+- If the disk or folder that holds the mirror goes away while a sync is running, that sync makes a new folder
+  at the same name, can download projects into it again, and says that the forge has no such repository. The
+  copies made before are on the disk that went away. Wait until that sync has ended, move the new folder
+  aside, and bring the disk or link back: the next sync goes on. On Linux, after a disk that was unplugged or
+  failed, type `systemctl --user restart windstorm-mirror-forge.service` first: the forge can still run from the
+  disk that was away, and every sync then says that another program holds its port. Planned to be fixed in 0.2.0;
+- `restore --to` a repository on a computer of your own can say "There is no copy of OWNER/NAME in the forge" although
+  the copy lies there: so it does where the mirror's list of projects (in its `state.json`) was lost. Nothing is sent
+  then, and no copy is lost. Delete nothing of the mirror. On Linux, with the mirror in its usual folder, this line
+  shows the copies that are there:
+
+  `ls ~/.local/share/windstorm-mirror/forge/data/gitea-repositories/mirror`
+
+  Open the one you want without the tool, before the next `sync` if you can. With its name from that list in the place
+  of OWNER--NAME, this line makes a new folder NAME with the project and its history, and needs no login:
+
+  `git clone --no-local ~/.local/share/windstorm-mirror/forge/data/gitea-repositories/mirror/OWNER--NAME.git NAME`
+
+  For a project with large files (Git LFS) type this line instead. `status` names the PORT, and git asks for your own
+  login to the forge: your account's name there, and its password (the first one is in
+  `~/.config/windstorm-mirror/forge-password`):
+
+  `git clone -c lfs.url=http://127.0.0.1:PORT/mirror/OWNER--NAME.git/info/lfs http://127.0.0.1:PORT/mirror/OWNER--NAME.git NAME`
+
+  With git lfs installed and set up (`git lfs install`), the large files of its newest state come with it.
+
+  If GitHub still shows the project, the next `sync` takes its copy up again where everything in it is on GitHub too.
+  Any other copy it moves aside whole, as `OWNER--NAME--was-NUMBER`, and makes a new one from GitHub (read in the
+  code): `restore --to` then gives the new one, and the old commits are in the one moved aside. In 0.1.6 the sentence
+  is to say what is known; `restore --to` itself is to find such a copy in 0.2.0;
+- on Linux, where setup switched lingering on (programs of yours then start with the computer, before you sign in),
+  `uninstall` switches it off again and does not look whether another program of yours has come to need it. One
+  that does then starts after a restart only once you sign in. Nothing of the mirror's is lost. If you have a
+  program that starts by itself, type `loginctl enable-linger` after `uninstall`: that puts it back. Read in the
+  code, not met by a person. In every version so far; the cure is due in 0.2.0;
 - on Linux, uninstall can sit without a word while systemd stops the forge's service. With the service as setup
   writes it, systemd's own default ends that stop after 90 seconds (read in systemd's settings, not seen by us); a
   stop setting of your own for that service can make it longer (seen once: 17 minutes without a word, with a
