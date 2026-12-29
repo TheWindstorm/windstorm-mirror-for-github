@@ -6,7 +6,7 @@ You can get one back from it. What to do now: on that computer, say to Claude Co
 Seen on Linux against the real GitHub with a broad login. Not yet seen: a Mac against the real GitHub, and the
 narrow key this page tells you to make.
 
-Status: 0.1.5 (2026-12-29)
+Status: 0.1.5 (2026-12-31)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -738,7 +738,7 @@ that laptop (row M534).
     printed itself: without it the mirror looks at your usual folder, and there `setup --use-this-folder` makes a
     new mirror. The cure is due in a later version (row M482, and row M483 for the printed lines; in 0.1.3 too);
   - `uninstall` typed in a copy of the mirror's folder (one made with `cp -a`, say) changes nothing from 0.1.5 on
-    while the first mirror is there (seen on Linux with the real service manager; on a Mac not yet seen). The line it
+    while the first mirror is there (seen so far on Linux, with the real service manager). The line it
     prints takes the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
     FOLDER/data/windstorm-mirror-made.json` in the folder you mean to delete: the line it prints begins with the name
     of the folder the mirror was set up in. Only when it names the OTHER folder, and that other folder is there,

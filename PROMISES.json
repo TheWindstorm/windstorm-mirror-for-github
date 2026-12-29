@@ -5190,7 +5190,7 @@
    "owner": "maintainer",
    "proven": "Seen once, 2026-12-27, STEERED, on a fresh Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, git 2.43.0) with the real Gitea 28.4.0, a stand-in for GitHub and no real key, at ac6c7b770f339b9a0e66f3201651878ddca991ba. Two projects were copied by 0.1.4's code; then one had its default branch renamed, the other lost the short-lived branch its copy opened on. 0.1.4's next sync ended 1 for both and copied nothing new. This version's first sync healed both: GitHub's branches at GitHub's commits, the copies open on GitHub's defaults, the old branches gone and their old commits read back in the copies; status and restore --check ended 0. Not seen: a forge that refuses one of the steps, a sync cut between two of them, a default that cannot stand beside the old one, a branch named kept. In two halves: the rename and the delete were seen on GitHub on 2026-12-23 (UTC; log 8ba9947ce3386ba4); the copy following them was seen in this walk, against a stand-in for GitHub and a real Gitea. Log sha256 1db3abd0493c4552.",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-27: only one real rename copied whole: the rename was seen on GitHub (2026-12-23) and the copy following it in the walk of 2026-12-27 against a stand-in for GitHub; the two were not yet seen in one run. That is to be seen on 2026-12-29.",
+   "exception": "By the maintainer's word, 2026-12-27: only one real rename copied whole: the rename was seen on GitHub (2026-12-23) and the copy following it in the walk of 2026-12-27 against a stand-in for GitHub; the two were not yet seen in one run. That is to be seen by 2027-01-07.",
    "issue": "",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
@@ -6072,7 +6072,7 @@
    "owner": "maintainer",
    "proven": "",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-27: only this version's final code and the mirror's own timer on a Mac. On 2026-12-24, on macOS 13.7.8 (Intel), with the program of an earlier commit of this release's line (d26e9a4cc16896744a5f427ff044229ced79d5b5), a sync in a job that launchd started, with the PATH launchd gives, found git lfs in /usr/local/bin and copied the large file byte for byte (log sha256 f7d7959095ba88da); GitHub was a stand-in. That job was the test's own, not the mirror's timer, which is to be seen on 2026-12-30 with this version's final code; /opt/homebrew/bin was not tried.",
+   "exception": "By the maintainer's word, 2026-12-27: only this version's final code and the mirror's own timer on a Mac. On 2026-12-24, on macOS 13.7.8 (Intel), with the program of an earlier commit of this release's line (d26e9a4cc16896744a5f427ff044229ced79d5b5), a sync in a job that launchd started, with the PATH launchd gives, found git lfs in /usr/local/bin and copied the large file byte for byte (log sha256 f7d7959095ba88da); GitHub was a stand-in. That job was the test's own, not the mirror's timer, which is to be seen by 2027-01-07 with this version's final code; /opt/homebrew/bin was not tried.",
    "issue": "",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
@@ -6083,7 +6083,7 @@
    "stand_in": "GitHub, the service manager, the system's name and the folders a Mac's launchd gives; the forge, Git LFS and the copy are real",
    "seen": "2026-12-24, read in the code of 0.1.4; on a Mac (Intel, macOS 13) a job started by launchd was seen with only /usr/bin, /bin, /usr/sbin and /sbin to look in (log sha256 d8d5a306073b3411); not seen with git lfs installed. Kind: FALSE. Not seen on a person's computer.",
    "promise": "On a Mac the timer's sync finds git lfs where its own installer or Homebrew puts it, so large files go into the copy without a sync typed by hand. The two folders come after all the others, so git stays the one it was. Where git lfs is not found, the tool says that it was not found, on every system.",
-   "proof_owed": "on a Mac with git lfs installed: a sync that the timer started takes a large file into the copy. To be seen on 2026-12-30, where a test Mac has git lfs"
+   "proof_owed": "on a Mac with git lfs installed: a sync that the timer started takes a large file into the copy. To be seen by 2027-01-07, where a test Mac has git lfs"
   },
   {
    "owner": "maintainer",
@@ -6106,7 +6106,7 @@
    "owner": "maintainer",
    "proven": "Seen once, 2026-12-25 (US Eastern; 2026-12-26 in UTC), STEERED, on a fresh virtual Ubuntu 24.04.5 with the real service manager (systemd 255), the real Gitea 28.4.0 and a stand-in for GitHub, at ac6c7b770f339b9a0e66f3201651878ddca991ba: a mirror set up with WSM_HOME had copied one project, and its whole folder was copied with cp -a. `setup --linger` and `uninstall`, each typed with WSM_HOME naming the copy, both ended 2, said that nothing was changed and named the first mirror's folder. The first mirror's three service files kept their checksums, its forge was the same process, and the copy's files were the same (its keys and lock files were not compared). The first mirror's next sync came by its own timer, ended 0 and brought a commit made after that. Beside it 0.1.4's `uninstall`, typed so, took the first mirror's three service files and stopped it. The tool typed was the downloaded one, not the copy's own. Not seen: a Mac, --use-this-folder, --dry-run, a folder with only the copied record, and a copy in which an older setup was cut half way. Log sha256 91fe8851551dd900.",
    "moved_by_person": "",
-   "exception": "By the maintainer's word, 2026-12-27: the Mac half only: on a Mac what launchd holds of the first mirror is read in the code, not yet seen with the skill on a Mac; it is to be seen on 2026-12-30. This does not cover the Linux half, which is proven by its own walk.",
+   "exception": "By the maintainer's word, 2026-12-27: the Mac half only: on a Mac what launchd holds of the first mirror is read in the code, not yet seen with the skill on a Mac; it is to be seen by 2027-01-07. This does not cover the Linux half, which is proven by its own walk.",
    "issue": "",
    "first_ship_in": "0.1.5",
    "ship_in": "0.1.5",
@@ -6117,7 +6117,7 @@
    "stand_in": "GitHub and the service manager, and the forge's program comes from the suite's own cache; the forge, its accounts, the folders and the copy are real. What a real systemd does with the same commands is walked on its own. On a Mac nothing was run: the code that decides is the same, read only",
    "seen": "2026-12-24, on Linux with the code of 0.1.4 (68fd79a3aae8ff4ed5debd35a5821f5ceee71652; log sha256 63294325b0565203 with the first mirror's forge on, c25fcfd0cc6da17d with it off) and with 0.1.5's line (db0f6b7f30277174ed618185936545adcccc9c97; 7c4489683f857ec4 and 7df54cc14ac3336f), a real forge, and stand-ins for GitHub and for the service manager: backup was typed for a copy of the mirror's folder, and its last line said to run setup. setup in the copy stopped twice, each time naming files that the skill had made there as not its own. After what both stops named was moved out of the copy, setup ended 0: the service files name the copy from then on, and the first mirror's forge is off, also after the service was started anew. setup did not name the first mirror. The first mirror's copies, record and keys were unchanged; status and sync typed for it end 1 and say that its forge does not answer, and nothing copies it any more by itself. Where the copy was emptied whole, or another new folder was named, setup stopped and named the mirror that runs. Kind: RUNS. Not seen on a person's computer.",
    "promise": "A record that was made for another folder proves nothing about the service. In a copy of a mirror's folder, setup and uninstall look at what the service's file really starts: where that is the first mirror, they stop at their first typing, change nothing, ask nobody to move a file, and name the first mirror's folder. The same holds where nothing but the copied record is left in the folder, with --use-this-folder and --dry-run, and where an older setup was cut half way in the copy. A folder that the service starts is always its own. Limit: the line that the stop prints is for the first mirror; uninstall's would take that one off.",
-   "proof_owed": "on a Mac, with the real launchd: setup and uninstall typed for a copy of the mirror's folder. To be seen on 2026-12-30"
+   "proof_owed": "on a Mac, with the real launchd: setup and uninstall typed for a copy of the mirror's folder. To be seen by 2027-01-07"
   },
   {
    "owner": "maintainer",
@@ -6159,7 +6159,7 @@
    "issue": "",
    "first_ship_in": "0.2.0",
    "ship_in": "0.2.0",
-   "moved_why": "By the maintainer's word, 2026-12-27: 0.1.5 goes out as it stands and names the fault with its way out; this cure comes in 0.2.0, by 2027-01-08.",
+   "moved_why": "By the maintainer's word, 2026-12-29: 0.1.5 goes out as it stands and names the fault with its way out; this cure comes in 0.2.0, by 2027-01-07.",
    "id": "M547",
    "codon": "G4.43",
    "test": "",

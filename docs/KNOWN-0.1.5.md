@@ -63,7 +63,7 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   later version, before its cure, the same after 12 seconds, and after 45 seconds all were whole. That is what we
   saw, and no promise of a safe time. Not tried on a Mac. In every version so far. What can be lost for good is an
   old commit that GitHub no longer has and that only your mirror kept, if it was copied shortly before the cut. The
-  cure is due in 0.2.0, by January 8, 2027 (row M547): what a sync calls copied is then on the disk, on Linux, and
+  cure is due in 0.2.0, by January 7, 2027 (row M547): what a sync calls copied is then on the disk, on Linux, and
   each sync looks at the copies and names a damaged one. It is planned to mend a copy too, but only what such a cut
   broke, only where GitHub still has the project and you still copy it, and only where the disk has room for a whole
   copy of it first. Any other damaged copy that it finds it names, with the next step, and does not mend.
@@ -410,7 +410,7 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   printed itself: without it the mirror looks at your usual folder, and there `setup --use-this-folder` makes a
   new mirror. The cure is due in a later version (row M482, and row M483 for the printed lines; in 0.1.3 too);
 - `uninstall` typed in a copy of the mirror's folder (one made with `cp -a`, say) changes nothing from 0.1.5 on
-  while the first mirror is there (seen on Linux with the real service manager; on a Mac not yet seen). The line it
+  while the first mirror is there (seen so far on Linux, with the real service manager). The line it
   prints takes the FIRST mirror off: type it only if you mean that one. To be rid of a copy, run `grep tree:forge
   FOLDER/data/windstorm-mirror-made.json` in the folder you mean to delete: the line it prints begins with the name
   of the folder the mirror was set up in. Only when it names the OTHER folder, and that other folder is there,

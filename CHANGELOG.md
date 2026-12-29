@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.5 (2026-12-29)
+## 0.1.5 (2026-12-31)
 
 - G3.40 (row M534, #426): only public projects need no key: `key none` and the owner's name, then your go, and every public project of that account or organisation is copied and kept current, with no key sent to GitHub. `status` says "public projects only". Before, no copy was made without a key.
 - G6.95 (row M531): `setup` or `uninstall` typed in a copy of the mirror's folder, or through a link to it, stops and names the first mirror's folder. Before, `setup` in a copy could take the first mirror's place, so that the first one got no new work from GitHub, and `uninstall` there switched the first one off. Seen in 0.1.3 and 0.1.4. If it happened to you, the README says how to put it right.
@@ -37,7 +37,7 @@
 - G6.78 (row M390): on Linux, `status` reads the timer's next run on a computer that has been up for more than 30 days. Before, it said that the timer had none, and ended 1, while the syncs ran.
 - G3.25 (row M391): a project you leave out after it was copied is a note in `status` and no longer a problem. Its copy stays.
 - G3.32 (row M489): while your include list matches no project that GitHub shows, no sync can copy anything: `status` calls that a problem, says since when, and names the step. A list set right ends it at once.
-- Not in this release: rows M308, M312, M313, M314, M315, M318, M328 and M332, and what the issues #412, #413, #415 to #419 and #421 name, due in 0.2.0. Until then what the README's list says of them stands. Row M547, a power cut or a pulled disk during a sync or within the first minute after it, which can break the copies it wrote, is due in 0.2.0, by 2027-01-08: [docs/KNOWN-0.1.5.md](docs/KNOWN-0.1.5.md) has what to do until then.
+- Not in this release: rows M308, M312, M313, M314, M315, M318, M328 and M332, and what the issues #412, #413, #415 to #419 and #421 name, due in 0.2.0. Until then what the README's list says of them stands. Row M547, a power cut or a pulled disk during a sync or within the first minute after it, which can break the copies it wrote, is due in 0.2.0, by 2027-01-07: [docs/KNOWN-0.1.5.md](docs/KNOWN-0.1.5.md) has what to do until then.
 - Updating from 0.1.4: Claude Code's own plugin update; the next automatic sync takes the new release over by itself, or run `setup` once. A mirror that was set up from a folder you cloned does not update itself: get the new release there, then run `setup`.
 
 ## 0.1.4 (2026-12-25)
