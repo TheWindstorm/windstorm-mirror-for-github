@@ -284,6 +284,9 @@ Where a line says `setup --linger`, type `--no-linger` if you chose that at your
   on one of these folders or inside it: the mirror deletes its work folders by itself. The `mount` line: tried on
   Linux and on one Mac (Intel), a Mac that carries Apple's developer tools, in a test account. To be cured in a
   later version;
+- on a Mac with Apple's git 2.39.3, a project whose push is larger than 2 GB is not copied: every sync names it.
+  And a push that you type yourself there, larger than 1 MB, needs the room too: type `git -c
+  http.postBuffer=2147483648 push …`. The mirror's own pushes and the lines it prints carry it (row M550);
 - after the forge's folder was lost, a new mirror does not have the old commits that were kept under `kept/`. They
   are in the skill's own git history, in the folder `cache` that you moved away, and a plain clone of it does not
   show them: give git `-c 'remote.origin.fetch=+refs/kept/*:refs/remotes/origin/kept/*'` with the clone, and `git

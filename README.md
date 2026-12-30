@@ -246,6 +246,8 @@ left out; where one is not, each sync and `status` name the project as a problem
 A copy opens on the branch GitHub opens on: when the default branch of a project changes on GitHub, the copy's follows
 at that project's next copy. One you set by hand in your forge is set back.
 
+On a Mac, Apple's git (seen: 2.39.3) does not send a push larger than 1 MB unless it is given more room, so every push of the mirror's, and every push line it prints for you, gives it room for 2 GB, for that one command and never in your git settings. Seen on macOS 13.7.8 (Intel): a push of 150 MB into the forge went through with that room. 2 GB is the limit the mirror sets, not a size we tried.
+
 ## Two rules
 
 The mirror is for you. It listens on this computer only, and the skill never opens it to the network or runs a

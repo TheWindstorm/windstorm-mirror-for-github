@@ -8429,6 +8429,64 @@ class G4(unittest.TestCase):
             self.assertEqual((rec.get(ours), rec.get(theirs)), ("file", "file"), "an entry was lost")
             self.assertEqual(mirror.not_ours(p), [])
 
+    def test_G4_44_on_a_mac_every_push_by_git_is_given_room_to_go_whole(self):
+        """M550 (seen 2026-12-30 on macOS 13.7.8 with Apple's git 2.39.3 and curl 8.7.1): of a push larger than http.postBuffer, 1 MiB where
+        nothing is set, that git sends only the first 4 bytes, and the copy stayed empty. GitHub's runners carry a newer git, so this test
+        reads what the skill hands to git: the number on a Mac and nothing elsewhere, on every push by git, and the step where one breaks off."""
+        room = ["-c", f"http.postBuffer={2 ** 31}"]
+        for name, want in ((("darwin", "x86_64"), room), (("darwin", "arm64"), room), (("linux", "x86_64"), [])):
+            with stood_in_system(name):
+                self.assertEqual(mirror.push_opts(), want, name)
+        cut = "fatal: the remote end hung up unexpectedly"
+        with stood_in_system(("darwin", "x86_64")):
+            self.assertIn("larger than 2 GB", mirror.broke_off(cut))
+            self.assertIn("git clone --mirror", mirror.broke_off(cut))
+            self.assertEqual(mirror.broke_off("pre-receive hook declined"), "pre-receive hook declined")
+        with stood_in_system(("linux", "x86_64")):
+            self.assertEqual(mirror.broke_off(cut), cut)
+        with World(self) as w:
+            handed, saved_run, saved_opts, saved_said = [], mirror.run, mirror.push_opts, mirror.broke_off
+
+            def seen(cmd, *a, **k):
+                handed.append(list(cmd))
+                return saved_run(cmd, *a, **k)
+
+            def cut_off(cmd, *a, **k):
+                if "push" in cmd and "forge" in cmd and "lfs" not in cmd:
+                    return subprocess.CompletedProcess(cmd, 1, "", cut + "\n")
+                return saved_run(cmd, *a, **k)
+
+            root = tempfile.mkdtemp(prefix="wsm-home-")
+            TEMPS.append(root)
+            home = bare_home(root, "alpha")
+            mirror.run, mirror.push_opts = seen, lambda: ["-c", "wsm.room=stood"]
+            try:
+                G7.world_with_copies(self, w)
+                rc, out = quiet(mirror.main, ["restore", "--to", home, "someone/alpha"])
+            finally:
+                mirror.run, mirror.push_opts = saved_run, saved_opts
+            self.assertEqual((rc, lsremote(home)), (0, w.gh_refs("someone/alpha")), out)
+            pushes = [c for c in handed if "push" in c and "lfs" not in c]
+            self.assertEqual({"forge" if "forge" in c else "home" if "home" in c else "other" for c in pushes}, {"forge", "home"}, pushes)
+            self.assertEqual([c for c in pushes if "wsm.room=stood" not in c[:c.index("push")]], [], "a push without the room")
+            # The line a person types to put a project on GitHub carries the same on a Mac, and nothing elsewhere.
+            for name, begins in ((("darwin", "x86_64"), f"  git -c http.postBuffer={2 ** 31} --git-dir "), (("linux", "x86_64"), "  git --git-dir ")):
+                with stood_in_system(name):
+                    rc, out = quiet(mirror.main, ["restore", "--to", "https://github.com/someone/new.git", "someone/alpha"])
+                typed = [l for l in out.splitlines() if l.startswith("  git ") and " push " in l]
+                self.assertEqual((rc, len(typed)), (2, 1), out)
+                self.assertTrue(typed[0].startswith(begins), typed[0])
+            # A push that git breaks off all the same is named with the step.
+            w.gh.commit("someone/alpha", {"b": b"2"})
+            mirror.run, mirror.broke_off = cut_off, lambda why: why + " [the step]"
+            try:
+                rc, out = quiet(mirror.main, ["sync"])
+            finally:
+                mirror.run, mirror.broke_off = saved_run, saved_said
+            self.assertEqual(rc, 1, out)
+            self.assertIn(cut + " [the step]", out)
+
+
 class G5(unittest.TestCase):
     def test_G5_1_a_rewritten_or_deleted_branch_is_kept_before_the_copy_follows(self):
         with World(self) as w:
@@ -15319,7 +15377,7 @@ class G7(unittest.TestCase):
                           "unless the change only moves a branch forward; nothing there is taken away.", out)
             self.assertNotIn("--mirror", out)
             lines = [l for l in out.splitlines() if l.startswith("  ")]
-            self.assertEqual(lines, [f"  git --git-dir {shlex.quote(folder)} push {shlex.quote(url)} "
+            self.assertEqual(lines, [f"  {mirror.typed_git()} --git-dir {shlex.quote(folder)} push {shlex.quote(url)} "
                                      "'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'"], out)
             self.assertNotIn("<", out)                                 # nothing for the person to fill in
             self.assertNotIn("clone", out)
@@ -23713,7 +23771,8 @@ class G6Words(unittest.TestCase):
                                                                            # M167, M177
                    "restore_over_stop",                                    # M277: a restore onto a mirror that is there
                    "systemd_not_now",                                      # M107: a Linux "Not now" after systemd calls
-                   "old_copy_stays"):                                      # M267: upgrade-forge before its first stop
+                   "old_copy_stays",                                       # M267: upgrade-forge before its first stop
+                   "broke_off"):                                           # M550: the step it adds after git's words
             for r in ast.walk(funcs[fn]):
                 if isinstance(r, ast.Return) and r.value is not None and words(r.value):
                     self.assertTrue(self.NEXT.search(words(r.value)), (fn, words(r.value)[:90]))
@@ -23737,11 +23796,12 @@ class G6Words(unittest.TestCase):
                 "keepers_step",                                                  # (what to take off first: G1.35, G1.36)
                 "untaken",                                                       # (what of the input it could not take, M222)
                 "paths", "MIRROR_USER",                                          # (a folder; the forge account's name)
+                "typed_git",                                                     # (git, as a printed push line begins it: M550)
                 "<old_copy>"}                                                    # old_copy_stays, read above (M267)
         self.assertEqual(built - data - {"<away>", "<cut>", "set_up_first", "not_written", "in_this_home", "full_stop_words", "unsaved_step", "LINGER_CHOICE", "linger_choice", "git_missing_sentence", "check_key", "<far>",
                                          "lock_run", "lock_run_said", "said", "now", "HardStop",
                                          "<other>", "<over>", "door_line", "<bus>", "kept_step", "kept_stop_words",
-                                         "systemd_not_now", "<in_it>"},
+                                         "systemd_not_now", "<in_it>", "broke_off"},
                          set(),
                          "a stop line is built from something this test does not check")
 

@@ -2,6 +2,7 @@
 
 ## 0.1.5 (2026-12-31)
 
+- G4.44 (row M550, #438): on a Mac every push by git gives it room for 2 GB, for that one command and never in your git settings: the mirror's pushes into the forge, `restore --to`, and the push lines it prints for you to type. Before, with Apple's git 2.39.3 (seen on macOS 13.7.8, Intel), no project whose push was over about 1 MB was copied: every sync said "the remote end hung up unexpectedly". In every release so far. Where git still breaks a push off there, the line says what to do.
 - G3.40 (row M534, #426): only public projects need no key: `key none` and the owner's name, then your go, and every public project of that account or organisation is copied and kept current, with no key sent to GitHub. `status` says "public projects only". Before, no copy was made without a key.
 - G6.95 (row M531): `setup` or `uninstall` typed in a copy of the mirror's folder, or through a link to it, stops and names the first mirror's folder. Before, `setup` in a copy could take the first mirror's place, so that the first one got no new work from GitHub, and `uninstall` there switched the first one off. Seen in 0.1.3 and 0.1.4. If it happened to you, the README says how to put it right.
 - G3.36 (row M533): on a Mac the automatic sync finds git lfs where its own installer or Homebrew puts it. Before, large files could be missing from the copies that sync made, and its message that git lfs is not installed could be wrong.

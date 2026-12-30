@@ -4211,6 +4211,35 @@ def road(url):
 THIS_COMPUTER = "127.0.0.1,localhost"
 
 
+# M550: the most git is given to hold of one push on a Mac (see push_opts): 2 GB.
+MAC_PUSH_BUFFER = 2 ** 31
+
+
+def push_opts():
+    """M550 (G4.44): what git takes before the word push. Apple's git 2.39.3 with macOS's own curl 8.7.1 sends only
+    the first 4 bytes of a push larger than http.postBuffer, 1 MiB where nothing is set (seen on macOS 13.7.8), so no
+    project above that was copied. A push that fits goes whole. Set for the one command, never in the person's git
+    settings, and on a Mac alone. The memory follows what is sent, not this number (measured on that Mac: the program
+    that sends held 6 MiB for a 3 MiB push with it)."""
+    return ["-c", f"http.postBuffer={MAC_PUSH_BUFFER}"] if system()[0] == "darwin" else []
+
+
+def typed_git():
+    """M550: "git", as a printed line that pushes begins it: on a Mac with the room push_opts gives, or the line the
+    person types fails there as the mirror's own push did."""
+    return " ".join(["git", *push_opts()])
+
+
+def broke_off(why):
+    """M550: where git broke a push off in the sending, its own words give no reason and no step. On a Mac, where one
+    cause is known, both are said."""
+    if "hung up unexpectedly" not in why or system()[0] != "darwin":
+        return why
+    return (why + ". On a Mac, Apple's git can break off a push like this where it is larger than 2 GB: run sync again, "
+            "and if it comes back for this project, copy that one yourself with git clone --mirror and report it "
+            "(README, Report a problem)")
+
+
 def forge_call(forge, cache, *args, env=None, timeout=GIT_TIMEOUT):
     """Every git call that names the skill's own forge's address goes through here, and only here (row M76): the
     forge is on this computer, so no proxy of the person's is asked to reach it: no_proxy names this computer, and
@@ -4222,6 +4251,8 @@ def forge_call(forge, cache, *args, env=None, timeout=GIT_TIMEOUT):
             f"fatal: unable to access 'http://127.0.0.1:{forge.port}/': nothing listens on 127.0.0.1:{forge.port}")
     e = dict(forge.git_env(), **(env or {}))
     e.update(no_proxy=THIS_COMPUTER, NO_PROXY=THIS_COMPUTER)     # the call reaches only this computer
+    if args[:1] == ("push",):                                    # M550: every push of ours into the forge
+        args = (*push_opts(), *args)
     return git(cache, *args, env=e, timeout=timeout)
 
 
@@ -4813,7 +4844,7 @@ def room_for_kept(forge, cache, rec, name, held_by, fold, limit):
     def push(spec):
         out = twice(lambda: forge_call(forge, cache, "push", "--quiet", "forge", spec, timeout=limit))
         return "" if out is not None and out.returncode == 0 else (
-            "the forge did not take a change" + (": " + (forge_refusal(out.stderr) or "it gave no reason") if out else " in time"))
+            "the forge did not take a change" + (": " + (broke_off(forge_refusal(out.stderr)) or "it gave no reason") if out else " in time"))
     why = push(f"+{sha}:refs/heads/{to}")
     back = {} if why else forge_refs_of(forge, name)
     if not why and (back is None or back.get("refs/heads/" + to) != sha):
@@ -4872,8 +4903,9 @@ def push_into(p, forge, cache, rec, gh, held_by, name, moved, report, stays, fol
         """"" when the forge took it, else why not."""
         out = twice(lambda: forge_call(forge, cache, "push", "--quiet", "--atomic", "forge", *some, timeout=limit))
         if out is None:
-            return f"the push into the forge took longer than {limit} s, and so did the retry"
-        return "" if out.returncode == 0 else forge_refusal(out.stderr) or "it gave no reason"
+            return (f"the push into the forge took longer than {limit} s, and so did the retry; for a very large project, "
+                    "raise git_timeout_s in settings.json")
+        return "" if out.returncode == 0 else broke_off(forge_refusal(out.stderr)) or "it gave no reason"
 
     def names_of(refs):
         return shown_names([written(x)[len("refs/heads/"):] if x.startswith("refs/heads/") else "tag " + written(x)[len("refs/tags/"):]
@@ -8375,7 +8407,7 @@ def restore_to(p, st, forge, url, repository):
             say(f"  git clone --mirror {forge.base}/{forge.user}/{stem}.git {here}")
             say(f"  git --git-dir {here} -c lfs.url={forge.base}/{forge.user}/{stem}.git/info/lfs lfs fetch --all origin")
             say(f"  git --git-dir {here} -c lfs.url={large_at} -c lfs.pushurl={large_at} lfs push --all {shlex.quote(url)}")
-            say(f"  git --git-dir {here} push {shlex.quote(url)} {spec}")
+            say(f"  {typed_git()} --git-dir {here} push {shlex.quote(url)} {spec}")
             say("The first two ask for your own login to your forge, the last two for your own login to GitHub. They send every "
                 "large file, then every branch and tag of the copy, with its kept refs, and change nothing in the copy. Where that "
                 "repository already holds a name of the copy's, git refuses that name and says so, unless the change only moves a "
@@ -8385,7 +8417,7 @@ def restore_to(p, st, forge, url, repository):
         say("This skill never writes to GitHub, so it will not restore there. To put this project back on GitHub "
             "yourself, make a new, empty repository there (made with no README or licence file in it), then run this "
             "line in a terminal:")
-        say(f"  git --git-dir {shlex.quote(folder)} push {shlex.quote(url)} " + " ".join(shlex.quote(s) for s in PUT_BACK_SPEC))
+        say(f"  {typed_git()} --git-dir {shlex.quote(folder)} push {shlex.quote(url)} " + " ".join(shlex.quote(s) for s in PUT_BACK_SPEC))
         say("Run it as it stands: it sends every branch and tag of the copy, with its kept refs, from the copy's own "
             "folder in your forge to the new repository, with your own login to GitHub, and changes nothing in the "
             "copy. Where that repository already holds a name of the copy's, git refuses that name and says so, "
@@ -8434,10 +8466,10 @@ def restore_to(p, st, forge, url, repository):
                     + ". Check that the new home takes large files, then run restore --to again.")
                 return 1
         specs = ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*", "^refs/heads/kept/*"]
-        out = run(["git", "--git-dir", into, "-c", "core.hooksPath=/dev/null", "push", "--quiet", "--atomic", "home",
-                   *specs], env=mine, timeout=3600)
+        out = run(["git", "--git-dir", into, "-c", "core.hooksPath=/dev/null", *push_opts(), "push", "--quiet", "--atomic",
+                   "home", *specs], env=mine, timeout=3600)
         if out.returncode != 0:
-            say("The push to the new home failed: " + " / ".join(x.strip() for x in shown_lines(out.stderr)[-4:])
+            say("The push to the new home failed: " + broke_off(" / ".join(x.strip() for x in shown_lines(out.stderr)[-4:]))
                 + ". Run restore --to again into a new, empty repository; if it fails the same way, git's words are "
                   "the reason.")
             return 1
@@ -8486,12 +8518,12 @@ def restore_to(p, st, forge, url, repository):
             if not shows_as_is(url):
                 say(RESTORE_TO_HIDDEN)
                 say(f"  git --git-dir {shlex.quote(folder)} for-each-ref refs/heads/kept/")
-                say("Each can be sent from the copy's own folder in your forge with git push, naming the new home and "
+                say(f"Each can be sent from the copy's own folder in your forge with {typed_git()} push, naming the new home and "
                     "the name yourself; that changes nothing in the copy.")
                 return 1
             for r in left:
                 if r not in hidden:
-                    say(f"  git --git-dir {shlex.quote(folder)} push {shlex.quote(url)} {shlex.quote(r)}")
+                    say(f"  {typed_git()} --git-dir {shlex.quote(folder)} push {shlex.quote(url)} {shlex.quote(r)}")
             if hidden:
                 say(RESTORE_HIDDEN.format(n=len(hidden)))
                 say(f"  git --git-dir {shlex.quote(folder)} for-each-ref refs/heads/kept/")
