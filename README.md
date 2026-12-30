@@ -10,6 +10,8 @@ Status: 0.1.4 (2026-12-25)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
+**Known fault on some Macs** (found 30 December 2026): with Apple's git 2.39.3, seen on macOS 13.7.8 (Intel), a project over about 1 MB is not copied; `status` counts it as behind. Nothing on GitHub is touched. What helps now: [0.1.4's release page](https://github.com/TheWindstorm/windstorm-mirror-for-github/releases/tag/v0.1.4).
+
 ## Set it up
 
 Say this to Claude Code, on the computer that will hold the copy. It is built for a person's own Claude Code, and
