@@ -4236,8 +4236,8 @@ def broke_off(why):
     if "hung up unexpectedly" not in why or system()[0] != "darwin":
         return why
     return (why + ". On a Mac, Apple's git can break off a push like this where it is larger than 2 GB: run sync again, "
-            "and if it comes back for this project, copy that one yourself with git clone --mirror and report it "
-            "(README, Report a problem)")
+            "and type status: it says whether the forge answers. If it comes back for this project, copy that one "
+            "yourself with git clone --mirror and report it (README, Report a problem)")
 
 
 def forge_call(forge, cache, *args, env=None, timeout=GIT_TIMEOUT):

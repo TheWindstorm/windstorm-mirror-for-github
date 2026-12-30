@@ -8433,7 +8433,8 @@ class G4(unittest.TestCase):
         """M550 (seen 2026-12-30 on macOS 13.7.8 with Apple's git 2.39.3 and curl 8.7.1): of a push larger than http.postBuffer, 1 MiB where
         nothing is set, that git sends only the first 4 bytes, and the copy stayed empty. GitHub's runners carry a newer git, so this test
         reads what the skill hands to git: the number on a Mac and nothing elsewhere, on every push by git, and the step where one breaks off."""
-        room = ["-c", f"http.postBuffer={2 ** 31}"]
+        needs_a_home()                       # it stands a Mac and a Linux in the stand-in home: not on Windows
+        room =["-c", f"http.postBuffer={2 ** 31}"]
         for name, want in ((("darwin", "x86_64"), room), (("darwin", "arm64"), room), (("linux", "x86_64"), [])):
             with stood_in_system(name):
                 self.assertEqual(mirror.push_opts(), want, name)
@@ -8441,6 +8442,7 @@ class G4(unittest.TestCase):
         with stood_in_system(("darwin", "x86_64")):
             self.assertIn("larger than 2 GB", mirror.broke_off(cut))
             self.assertIn("git clone --mirror", mirror.broke_off(cut))
+            self.assertIn("type status: it says whether the forge answers", mirror.broke_off(cut))
             self.assertEqual(mirror.broke_off("pre-receive hook declined"), "pre-receive hook declined")
         with stood_in_system(("linux", "x86_64")):
             self.assertEqual(mirror.broke_off(cut), cut)
