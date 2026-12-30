@@ -15192,8 +15192,7 @@ class G7(unittest.TestCase):
         """M448 (found by a reader on 2026-12-23): a terminal gives Ctrl+C, and a window that closes its signal, to every program of
         the command's group. The tool passed the second one over, and the service manager's program that was starting the forge
         ended by it: the line said that the forge did not start. Here a real group gets both, the second while that program runs."""
-        if os.name != "posix":
-            raise unittest.SkipTest("a terminal's signals to a group are for Linux and macOS")
+        needs_a_command_that_runs()          # a terminal's signals to a group are for Linux and macOS
         for sig in (signal.SIGINT, signal.SIGHUP):
             with self.subTest(signal=sig.name), tempfile.TemporaryDirectory(prefix="wsm group ") as tmp:
                 ready, up, done = (os.path.join(tmp, x) for x in ("ready", "up", "done"))
