@@ -22679,6 +22679,7 @@ class G9(unittest.TestCase):
         """M513 (seen 2026-12-23 in a dress of a guest kit): uninstall of a second mirror, typed where systemd could not be reached, changed
         nothing and printed a line without that mirror's folder. Typed in a terminal without WSM_HOME, the line took the first mirror, the one
         in the account's usual folder, off this computer: its service files and its GitHub key went."""
+        needs_a_home()                       # before Linux is stood in: not on Windows
         from unittest import mock
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
