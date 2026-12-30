@@ -10,7 +10,7 @@ Status: 0.1.5 (2026-12-31)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
-**Known fault on some Macs** (found 30 December 2026): with Apple's git 2.39.3, seen on macOS 13.7.8 (Intel), a project over about 1 MB is not copied; `status` counts it as behind. Nothing on GitHub is touched. What helps now: [0.1.4's release page](https://github.com/TheWindstorm/windstorm-mirror-for-github/releases/tag/v0.1.4).
+**Known fault in 0.1.4 and earlier, on some Macs** (found 30 December 2026): with Apple's git 2.39.3, seen on macOS 13.7.8 (Intel), a project over about 1 MB was not copied; `status` counts it as behind. 0.1.5 cures it. To take it: Claude Code's own plugin update, then `setup` once; where you cloned the skill yourself, get 0.1.5 there, then `setup`.
 
 ## Set it up
 
