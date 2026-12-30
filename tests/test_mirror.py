@@ -5009,8 +5009,12 @@ def run_of_the_skill(tmp, *argv, text=SLEEPS):
     ends it."""
     script = os.path.join(tmp, "a run of the skill", "mirror.py")
     os.makedirs(os.path.dirname(script), exist_ok=True)
-    with open(script, "w") as f:
-        f.write(text + "\n")
+    have = None                            # a run that is still starting reads this file: never emptied to write the same
+    with contextlib.suppress(FileNotFoundError):
+        have = fread(script)
+    if have != text + "\n":
+        with open(script, "w") as f:
+            f.write(text + "\n")
     pr = subprocess.Popen([sys.executable, "-I", script, *argv])
     for _ in range(500 if sys.platform.startswith("linux") else 0):     # its command line is empty for a moment after its start
         with contextlib.suppress(OSError):
@@ -9050,6 +9054,7 @@ class G5(unittest.TestCase):
                 w.gh.repos[f"someone/{n}"]["default_branch"] = "main"
                 w.gh.commit(f"someone/{n}", {"m": b"2"}, branch="main")
             folds, now = os.path.exists(w.home.tmp.swapcase()), mirror.push_into
+            print(f"\nM387: system {sys.platform}; the disk this test ran on folds letter case: {'yes' if folds else 'no'}", flush=True)   # read in the Mac job
 
             def before(p, forge, cache, rec, gh, *more):    # Linux's disk takes Dev beside dev, in one push; a disk that folds letter case
                 return (now if folds and gh["full_name"] == "someone/letter" else self.one_push)(p, forge, cache, rec, gh, *more)  # does not
