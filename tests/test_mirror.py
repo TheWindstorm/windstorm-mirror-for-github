@@ -5794,8 +5794,9 @@ class G3(unittest.TestCase):
                 mirror.MAC_LAST_FOLDERS = (own,)
                 os.environ["PATH"] = few
                 self.assertFalse(mirror.has_git_lfs(), "the control: git lfs is found without the two folders")
-                self.assertEqual(quiet(mirror.main, ["sync", "--announce"])[0], 0)
-                self.assertFalse(mirror.has_git_lfs(), "this computer is no Mac, and a folder was added")
+                with stood_in_system(("linux", "x86_64")):          # the control, on a Mac too: no Mac, no folder added
+                    self.assertEqual(quiet(mirror.main, ["sync", "--announce"])[0], 0)
+                    self.assertFalse(mirror.has_git_lfs(), "this computer is no Mac, and a folder was added")
                 with stood_in_system(("darwin", "x86_64")):
                     rc, out = w.first_sync()
                 self.assertEqual(rc, 0, out)
@@ -6001,6 +6002,7 @@ class G3(unittest.TestCase):
 
     def test_G3_36_the_two_folders_come_last_and_once_and_on_a_mac_only(self):
         """M533: launchd's own folders stay first, so git stays the one it was; a folder that is there already is not named twice."""
+        needs_a_home()
         saved_path, saved_system = os.environ["PATH"], mirror.system
         four, two = mirror.SERVICE_PATHS["darwin"], "/usr/local/bin:/opt/homebrew/bin"
         cases = (("darwin", four, four + ":" + two), ("darwin", four + ":" + two, four + ":" + two),
@@ -10525,7 +10527,8 @@ class G6(unittest.TestCase):
             keys = os.path.join(home, "config")
             files = lambda: {os.path.join(r, x): fread_bytes(os.path.join(r, x)) for r, _, xs in os.walk(keys) for x in xs}   # noqa: E731
             units = {f: fread_bytes(f) for f in mirror.service_expected(w.p)}
-            was, on = files(), set(w.home.units_up)
+            running = lambda: set(w.home.loaded if mirror.system()[0] == "darwin" else w.home.units_up)   # noqa: E731
+            was, on = files(), running()
             self.assertTrue(was and on)
             try:
                 os.symlink(home, link)
@@ -10533,7 +10536,7 @@ class G6(unittest.TestCase):
                 for args in (("uninstall",), ("setup", "--linger")):
                     with self.subTest(world="reached by a link", args=args):
                         rc, out = quiet(mirror.main, list(args))
-                        self.assertEqual((files(), set(w.home.units_up)), (was, on), out)
+                        self.assertEqual((files(), running()), (was, on), out)
                         self.assertEqual({f: fread_bytes(f) for f in units if os.path.exists(f)}, units, out)
                         self.assertEqual(rc, 2, out)
                         self.assertIn("Nothing was changed.", out)
@@ -10570,6 +10573,7 @@ class G6(unittest.TestCase):
         answers (running, failed, could not be read), and a forge that never answered never ends setup 0. Every
         systemd answer below is RECORDED (RECORDED_SD); the Mac's failed job is MADE UP until its real-Mac sitting."""
         needs_a_home()                       # a Linux or macOS service manager in the stand-in home: not on Windows
+        from unittest import mock
         sd = "journalctl --user -u " + mirror.SERVICE + " -n 20 --no-pager"
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
@@ -10582,6 +10586,8 @@ class G6(unittest.TestCase):
         # on GitHub's macOS runner: "Who holds the forge's port ... could not be read", and no backup was made)
         backup = backup_of_one_copy(self)
         stack.enter_context(stood_in_system(("linux", "x86_64")))
+        # the pin too: the forge placed and run here is this computer's own build (stood_in_system)
+        stack.enter_context(mock.patch.dict(mirror.PINS, {("linux", "x86_64"): mirror.PINS[HOST_SYSTEM]}))
         # (a) setup, the forge's start failing again and again: did not start, systemd's words, the left line, 1;
         # and the run after it the same. The wait ends at the first read that says so, not at its end.
         with Home(linger="yes") as h:
@@ -22674,6 +22680,10 @@ class G9(unittest.TestCase):
         nothing and printed a line without that mirror's folder. Typed in a terminal without WSM_HOME, the line took the first mirror, the one
         in the account's usual folder, off this computer: its service files and its GitHub key went."""
         from unittest import mock
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(stood_in_system(("linux", "x86_64")))       # a systemd world, on a Mac too, the pin included
+        stack.enter_context(mock.patch.dict(mirror.PINS, {("linux", "x86_64"): mirror.PINS[HOST_SYSTEM]}))
         with World(self) as w:
             files = mirror.service_files(w.p)
             for flags in ([], ["--delete-copies"]):
