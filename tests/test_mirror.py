@@ -15204,17 +15204,28 @@ class G7(unittest.TestCase):
         project gets four lines, which are run here as printed, with the person's own login to the forge added and an empty repository in a
         real Gitea as the new home; a fresh clone of that home has the large file. M502: and they go to that home where the project's own .lfsconfig names
         another server, for all of git lfs or for its pushes."""
+        needs_a_home()                       # it stands a Mac and a Linux in the stand-in home: not on Windows
         from unittest import mock
         with World(self) as w:
             self.world_with_copies(w, lfs=True)
             w.gh.commit("someone/beta", {".lfsconfig": b"[lfs]\n\turl = http://127.0.0.1:9/other\n\tpushurl = http://127.0.0.1:9/pushes\n"})
             self.assertEqual(w.sync()[0], 0)
             url = "https://github.com/someone/new.git"
+            # M550: the line that pushes by git gets the room on a Mac and nowhere else. Both are written out here, so that a
+            # number the program loses is red on every system that runs this, not only on a Mac.
+            push = f"--git-dir put-back.git push {url} 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'"
+            mac, other = f"git -c http.postBuffer={2 ** 31} {push}", f"git {push}"
+            for name, want in ((("darwin", "x86_64"), mac), (("linux", "x86_64"), other)):
+                with stood_in_system(name):
+                    rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/beta"])
+                typed = [x.strip() for x in out.splitlines() if x.startswith("  ")]
+                self.assertEqual((rc, typed[-1:]), (2, [want]), (name, out))
             rc, out = quiet(mirror.main, ["restore", "--to", url, "someone/beta"])
             self.assertEqual(rc, 2, out)
             self.assertIn("This project keeps large files with Git LFS.", out)
             lines = [x.strip() for x in out.splitlines() if x.startswith("  ")]
-            self.assertEqual([x.split()[:2] for x in lines], [["git", "clone"]] + [["git", "--git-dir"]] * 3, out)
+            self.assertEqual([x.split()[:2] for x in lines[:3]], [["git", "clone"]] + [["git", "--git-dir"]] * 2, out)
+            self.assertEqual(lines[3:], [mac if mirror.system()[0] == "darwin" else other], out)
             root = tempfile.mkdtemp(prefix="wsm-home-")
             TEMPS.append(root)
             here = os.path.join(root, "here")
