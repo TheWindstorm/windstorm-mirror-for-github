@@ -15,6 +15,12 @@ on Linux and macOS, `python3 -I <that path>`. After `setup`, the same script is 
 `~/.local/share/windstorm-mirror/mirror.py` (Linux) or `~/Library/Application Support/windstorm-mirror/mirror.py`
 (macOS; that path holds a space, so in a command it is quoted, as the tool prints it); the timer runs that copy.
 
+A person can keep a second mirror in a folder of its own; then a command's first line says `WSM_HOME is set`. Put that
+folder, written out in full, in front of every line you run or give the person on Linux or a Mac, a printed one too:
+`WSM_HOME='<that folder>' python3 -I ...`. Without it the line means the mirror in the usual folders, and can change
+that one or take it off. Leave alone only a line that already begins with `WSM_HOME=` or `env`, or whose words say to
+unset it.
+
 On Windows, `M` is a whole line in the form of the shell it runs in, with the path in double quotes.
 In Git Bash, `M` means `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I "<that path>"`;
 if `py` is not found, `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python -I "<that path>"`.
@@ -59,7 +65,11 @@ words of your own. Never shorten, merge, reword or leave one out; your own words
 1. `M setup --dry-run`. Give the person its `tell the person` block whole: it says what setup would do, and it
    changes nothing. On Linux it also says, in plain words, what lingering means: the mirror keeps running when
    they are logged out and after a restart. That is a **Person** step: see "Lingering".
-2. **Person**: the keys to make. One read-only key for each owner whose projects are to be copied: their own
+2. The question of the keys to make. Ask the person: "Do you want your private projects copied too, or only your public
+   ones?" Only public ones need no key: leave out the keys here, and in step 4 run `M key none <owner>` yourself for
+   each owner (it asks for nothing secret). Give the person its lines whole: private projects are then not seen and not
+   copied.
+   **Person**, for private ones: the keys to make. One read-only key for each owner whose projects are to be copied: their own
    account, and each organisation they name. See "Making each key". They make each key now and keep it; they
    paste it only in step 4, after setup. Do not give them the `key set` line before step 3 has run: before
    setup, `key set` refuses and keeps nothing.
@@ -84,7 +94,8 @@ words of your own. Never shorten, merge, reword or leave one out; your own words
 8. `M restore --check`. Show the person its total. It proves every copy from the forge alone.
 
 To copy only some repositories, before step 5: `M config include <owner/name> ...` or
-`M config exclude <owner/name> ...` (patterns like `someone/*` work).
+`M config exclude <owner/name> ...` (patterns like `someone/*` work). Name every pattern each time: a new list takes
+the place of the one before. With no pattern the command only shows the list; `--clear` empties it.
 
 ## The person's steps
 
@@ -138,9 +149,12 @@ Continue, never press it. Stop, and tell the person it is theirs to read and dec
 - A key expires or is refused: the person makes a new one (same page) and runs `key set <owner>` again, in a
   terminal window of their own, as in step 4.
 - `M backup <folder>`: the forge's own backup in one file only the person's account and the computer's administrators can read. It holds the forge's secrets;
-  say so. On a new computer: `M setup --from <that file>`, then new keys.
+  say so. With many or large copies it takes long, and the forge is off until it is done: give it no short time limit.
+  On a new computer: `M setup --from <that file>`, then new keys.
+- Setup and backup never run beside each other: setup says what runs, waits up to a minute and then ends with 3, and a backup
+  asked for while setup runs ends with 3 too. Run it again when that has ended; nothing is wrong.
 - `M restore --to <url> <owner/name>`: one copy into a new, empty home the person names. It refuses GitHub: to put
-  a project back on GitHub, the person pushes it themselves (the skill prints how).
+  a project back on GitHub, the person pushes it themselves (the skill prints how, large files too).
 - After an update of the plugin, the next timed sync puts the newer version in place of the copy of the tool that the
   syncs run, by itself. `M status` says when it did, or as a problem when the syncs stay at the older version, with
   why. Run the one step that line prints; it keeps every copy. Where the plugin is not marked enabled in its scope's

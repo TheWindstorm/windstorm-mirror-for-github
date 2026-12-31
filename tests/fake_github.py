@@ -51,6 +51,7 @@ class FakeGitHub:
         self.lfs = {}                         # oid -> bytes, served through the LFS batch API
         self.lock = threading.Lock()
         self.server = None
+        self.with_key, self.accounts, self.public_remaining = [], set(), 60      # M534
 
     # ---- the world on "GitHub" ----
     def add_repo(self, owner, name, private=True, archived=False, fork=False, owner_type="User"):
@@ -162,6 +163,12 @@ class FakeGitHub:
             def log_message(self, *a):
                 pass
 
+            def open_to_all(self, u):
+                """M534: asked with no key at all, for a public project's git or large files."""
+                full = u.path.strip("/").split(".git")[0]
+                r = fake.repos.get(full)
+                return "Authorization" not in self.headers and bool(r) and not r["private"]
+
             def authed(self):
                 h = self.headers.get("Authorization", "")
                 if h.startswith(("token ", "Bearer ")):
@@ -206,6 +213,8 @@ class FakeGitHub:
                 u = urllib.parse.urlsplit(self.path)
                 with fake.lock:
                     fake.log.append((method, u.path + ("?" + u.query if u.query else "")))
+                    if "Authorization" in self.headers:
+                        fake.with_key.append(u.path)
                 if "/info/lfs/" in u.path or u.path.startswith("/lfs-objects/"):
                     return self.lfs_api(method, u)
                 if ".git/" in u.path or u.path.endswith(".git"):
@@ -225,6 +234,25 @@ class FakeGitHub:
                     with fake.lock:
                         fake.release_calls.append(bool(self.headers.get("Authorization")))
                     return self.send_json(200, fake.release) if fake.release else self.send_json(404, {"message": "Not Found"})
+                parts = u.path.strip("/").split("/")
+                if method == "GET" and "Authorization" not in self.headers and parts[0] == "users":
+                    with fake.lock:                   # M534: what GitHub shows to everyone, for its own small allowance
+                        fake.public_remaining -= 1
+                        fake.rate_remaining = max(fake.public_remaining, 0)
+                    if fake.public_remaining < 0:
+                        return self.send_json(403, {"message": "API rate limit exceeded (stand-in)"})
+                    mine = [r for r in fake.repos.values() if r["owner"]["login"].lower() == parts[1].lower()]
+                    if parts[1].lower() not in {x.lower() for x in fake.accounts} and not mine:
+                        return self.send_json(404, {"message": "Not Found"})
+                    if len(parts) == 2:
+                        return self.send_json(200, {"login": parts[1]})
+                    q = urllib.parse.parse_qs(u.query)
+                    page, per = int(q.get("page", ["1"])[0]), min(int(q.get("per_page", ["30"])[0]), fake.page_cap)
+                    shown = sorted((r for r in mine if not r["private"]), key=lambda r: r["id"])
+                    more = {}
+                    if page * per < len(shown):
+                        more["Link"] = f'<http://{self.headers["Host"]}{u.path}?per_page={per}&page={page + 1}>; rel="next"'
+                    return self.send_json(200, shown[(page - 1) * per: page * per], more)
                 if not self.authed():
                     return self.send_json(401, {"message": "Bad credentials"})
                 if method != "GET":
@@ -268,7 +296,8 @@ class FakeGitHub:
                 return self.send_json(200, chunk, extra)
 
             def lfs_api(self, method, u):
-                if not self.authed():
+                if not self.authed() and not self.open_to_all(u) and not (
+                        u.path.startswith("/lfs-objects/") and not self.headers.get("Authorization")):
                     return self.send_json(401, {"message": "Bad credentials"})
                 if u.path.startswith("/lfs-objects/"):
                     data = fake.lfs.get(u.path.rsplit("/", 1)[1])
@@ -289,7 +318,7 @@ class FakeGitHub:
                     if o["oid"] in fake.lfs:
                         objs.append({"oid": o["oid"], "size": o["size"], "authenticated": True, "actions": {"download": {
                             "href": f"http://{self.headers['Host']}/lfs-objects/{o['oid']}",
-                            "header": {"Authorization": self.headers.get("Authorization", "")}}}})
+                            "header": {k: v for k, v in self.headers.items() if k == "Authorization"}}}})
                     else:
                         objs.append({"oid": o["oid"], "size": o["size"], "error": {"code": 404, "message": "not found"}})
                 data = json.dumps({"transfer": "basic", "objects": objs}).encode()
@@ -300,7 +329,7 @@ class FakeGitHub:
                 self.wfile.write(data)
 
             def git(self, method, u):
-                if not self.authed():
+                if not self.authed() and not self.open_to_all(u):
                     self.send_response(401)
                     self.send_header("WWW-Authenticate", 'Basic realm="GitHub"')
                     self.end_headers()
