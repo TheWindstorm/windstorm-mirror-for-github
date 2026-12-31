@@ -3,10 +3,10 @@
 **A second, always-current copy of all your GitHub projects on a computer you own.**
 
 You can get one back from it. What to do now: on that computer, say to Claude Code the line under "Set it up" below.
-Seen on Linux against the real GitHub with a broad login. Not yet seen: a Mac against the real GitHub, and the
-narrow key this page tells you to make.
+Seen on Linux against the real GitHub with a broad login; on an Intel Mac with public projects and no key. Not yet
+seen: a Mac with a key or with Apple silicon against the real GitHub, and the narrow key this page tells you to make.
 
-Status: 0.1.5 (2026-12-31)
+Status: 0.1.5 (2027-01-01)
 
 This is not made, endorsed or supported by GitHub. GitHub is a trademark of GitHub, Inc.
 
@@ -350,6 +350,8 @@ that laptop (row M534).
   Seen again on that Mac (2026-12-04), in a test account never logged in at its screen and reached by key only:
   the dry run, setup and status each said the forge starts only once that account is logged in at the Mac's screen,
   with that step, and uninstall took what setup wrote.
+  On an Intel Mac (macOS 13.7.8), on 2026-12-31 (UTC), in a test account logged in at its screen, public projects
+  were copied from the real GitHub with no key, by the mirror's own timer and by a `sync` typed there.
   No copy from GitHub has yet been made on a Mac by a person's own account: on GitHub's macOS runners the tests
   make first copies and run restore --check with the real pinned Gitea, against a stand-in for GitHub.
 - **The plugin commands above**, with no GitHub key and no GitHub login, on Ubuntu 24.04, not signed in: Claude Code

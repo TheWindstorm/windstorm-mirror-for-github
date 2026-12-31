@@ -6169,7 +6169,7 @@
   },
   {
    "owner": "maintainer",
-   "proven": "",
+   "proven": "Seen 2026-12-31 (UTC; the evening of 2026-12-30 in US Eastern time) on a Mac (macOS 13.7.8, Intel, Apple's git 2.39.3, Python 3.9.6) with the real Gitea 28.4.0 and the real GitHub, public projects with no key, in a test account logged in at its screen with no global git setting, at 8b5cf69aed415865f67a6f1bfdcf952f3b476761. First round: the mirror's own timer started the first sync, which copied eight public projects, among them curl/curl (400 branch and tag lines). Every branch and tag read from the copies was at GitHub's commit but one branch, pushed at GitHub seven seconds before the sync was recorded as ended, where the copy held the commit before that push. A sync typed next brought it and a ninth project, curl/curl-fuzzer, and all nine matched (log sha256 da55fe54ac1a0b9d and 7cba00ad577343e4). Second round: the mirror was taken off and set up anew, with no http setting of git's in any config or in the environment and nothing in the forge; one sync typed by hand copied the eight projects of the first sync, and every branch and tag matched (log sha256 dfd47df97c21aded). A Mac with Apple silicon, a newer macOS, a private project and a key were not part of it. This walk is to be made again for each later release.",
    "moved_by_person": "",
    "exception": "",
    "issue": "#438",
@@ -6182,7 +6182,7 @@
    "stand_in": "the system's name, the number given to git, and a push broken off; the forge and git are real",
    "seen": "2026-12-30, on a Mac (macOS 13.7.8, Intel, Apple's git 2.39.3, curl 8.7.1, Python 3.9.6) with the real Gitea 28.4.0: of the first copy of seven public test projects one was copied and six, each over about 1 MB, were not: \"the remote end hung up unexpectedly\", at every sync. Recorded on the wire: git sent its 4-byte probe, then a chunked request that held 4 bytes and ended. 0.1.4's own push call did the same. With http.postBuffer raised all seven were copied; a pack larger than the number failed the same way. Kind: LOSES. Not seen on Linux.",
    "promise": "On a Mac every push by git, into the mirror's own forge and to a new home, is given room for 2 GB, for that one command and never in the person's git settings, so a project up to that size goes whole, also with Apple's git 2.39.3. A push that git breaks off all the same says what to do.",
-   "proof_owed": "on a Mac with Apple's git 2.39.3 and no git setting: this release's code copies every test project, by the timer's own sync and by one typed by hand, once for each release"
+   "proof_owed": ""
   }
  ],
  "declined": []

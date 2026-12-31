@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.5 (2026-12-31)
+## 0.1.5 (2027-01-01)
 
 - G4.44 (row M550, #438): on a Mac every push by git gives it room for 2 GB, for that one command and never in your git settings: the mirror's pushes into the forge, `restore --to`, and the push lines it prints for you to type. Before, with Apple's git 2.39.3 (seen on macOS 13.7.8, Intel), no project whose push was over about 1 MB was copied: every sync said "the remote end hung up unexpectedly". In every release so far. Where git still breaks a push off there, the line says what to do.
 - G3.40 (row M534, #426): only public projects need no key: `key none` and the owner's name, then your go, and every public project of that account or organisation is copied and kept current, with no key sent to GitHub. `status` says "public projects only". Before, no copy was made without a key.
